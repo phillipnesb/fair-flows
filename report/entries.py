@@ -436,6 +436,9 @@ shortfall $\sum (c \tsub f_i)$ is the exact price, and nothing cheaper works."""
  ('Reserve.total_add_shortfall Reserve.self_sufficient_iff', r'S + D = n\,c + E;\ \ D \le E \iff n\,c \le S;\ \ 55 + 7 = 30 + 32', r'\text{one comparison of the checksum with } n\,c \text{ decides it}'),
  ('Reserve.backstopDraw_le_length_of_total Reserve.backstopDraw_of_short_total', r'n\,c \le S \Rightarrow \text{draw} \le n;\ \ S \le n\,c \Rightarrow \text{draw} = n\,c - S', r'\text{the backstop register supplies exactly the missing checksum}'),
  ('Reserve.fund_then_sweep_floor Reserve.fund_then_sweep_total', r'S(\text{funded, then shared}) = S(\text{before}) + \text{draw};\ \ f \ge c \text{ throughout}', r'\text{funding followed by any sweep: one debit, no register below } c'),
+ ('Reserve.spread_ge Reserve.spread_self Reserve.spread_floor Reserve.spread_le', r'g_k = \max(f_k, f_i):\ \ g_k \ge f_k,\ g_i = f_i;\ \ f_i \ge c \Rightarrow g_k \ge c', r'\text{a copy overwrites the smaller register; the source register is unchanged}'),
+ ('Reserve.spread_floor_iff Reserve.spread_total_ge', r'\text{reachable} \iff \exists i,\ f_i \ge c;\ \ S(g) \ge S(f)', r'\text{copying needs no debit: the checksum only grows}'),
+ ('Reserve.ex_spread', r'(40,3,12) \to (40,40,40):\ 55 \to 120,\ \text{nothing paid}', r'\text{kernel-checked by evaluation}'),
  ('Reserve.ex_levy', r'(40,3,12),\ c=10:\ \text{levy } (6,0,0),\ \text{backstop } 1,\ \to (34,10,12)', r'\text{kernel-checked by evaluation}'),
  ('Reserve.ex_reserve', r'\text{floor } 10,\ (40,3,12):\ \text{shortfall } 7,\ \text{reserve } 20 \to 13', r'\text{kernel-checked by evaluation}'),
 ], 'B')

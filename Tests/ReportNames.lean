@@ -268,6 +268,7 @@ import CosmicCovenant
 #check @CosmicCovenant.Reserve.backstop_runs_out
 #check @CosmicCovenant.Reserve.ex_levy
 #check @CosmicCovenant.Reserve.ex_reserve
+#check @CosmicCovenant.Reserve.ex_spread
 #check @CosmicCovenant.Reserve.exists_lt_of_sumOver_lt
 #check @CosmicCovenant.Reserve.floor_requires_total
 #check @CosmicCovenant.Reserve.fund_floor
@@ -285,6 +286,12 @@ import CosmicCovenant
 #check @CosmicCovenant.Reserve.short_total_leaves_someone_below
 #check @CosmicCovenant.Reserve.shortfall_eq_zero
 #check @CosmicCovenant.Reserve.shortfall_least
+#check @CosmicCovenant.Reserve.spread_floor
+#check @CosmicCovenant.Reserve.spread_floor_iff
+#check @CosmicCovenant.Reserve.spread_ge
+#check @CosmicCovenant.Reserve.spread_le
+#check @CosmicCovenant.Reserve.spread_self
+#check @CosmicCovenant.Reserve.spread_total_ge
 #check @CosmicCovenant.Reserve.sumOver_div_le
 #check @CosmicCovenant.Reserve.sumOver_le_mul_div_add
 #check @CosmicCovenant.Reserve.sumOver_mul_right

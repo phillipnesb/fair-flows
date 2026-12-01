@@ -9,6 +9,8 @@ theorem of the Lean library. Pure Python 3 standard library, integers only.
                    (Commons.lossy_ledger, lossy_floor, lossy_pair_descent)
   Steward          a commons with a protected ecosystem share that no trade can lower
                    (Commons.protected_never_decreases)
+  spread           for a good that can be copied: one holder at the floor is enough, nothing is
+                   paid (Reserve.spread_floor_iff)
   shortfall, levy, fund   what a floor costs when someone starts below it, and who pays:
                    a levy in proportion to what each holds above the floor, then an outside
                    backstop (Reserve.levy_le_excess, fund_floor, fund_ledger, backstopDraw_le)
@@ -95,6 +97,14 @@ def fund(floor, holdings):
     pay = levy(floor, holdings)
     after = {k: max(x - pay[k], floor) for k, x in holdings.items()}
     return after, shortfall(floor, holdings) - sum(pay.values())
+
+
+def spread(holdings, source):
+    """For a good that can be copied (a message, a method, a proof): everyone copies from
+    `source`. Each account ends with the larger of its own and the source's; the source keeps
+    what it had and nothing is paid (Reserve.spread_floor_iff)."""
+    top = holdings[source]
+    return {k: max(x, top) for k, x in holdings.items()}
 
 
 # --- design formulas -------------------------------------------------------------------------

@@ -100,7 +100,12 @@ def core():
         check(C.fund(floor, after) == (after, 0), 'a second round changes nothing and draws nothing (fund_of_floor, backstopDraw_fund)')
         if sum(h.values()) < n * floor:
             check(draw > 0, 'a group below n x floor cannot fund itself (short_total_leaves_someone_below)')
+        src = rng.choice(sorted(h)); g = C.spread(h, src)
+        check(all(g[k] >= h[k] for k in h) and g[src] == h[src], 'copying takes from no one and the source keeps its own (spread_ge, spread_self)')
+        check((min(g.values()) >= floor) == (h[src] >= floor), 'copying from a holder reaches the floor exactly when that holder is at it (spread_floor_iff)')
+        check(max(g.values()) == max(h.values()), 'copying cannot create what nobody holds (spread_le)')
     h = {'a': 40, 'b': 3, 'c': 12}
+    check(C.spread(h, 'a') == {'a': 40, 'b': 40, 'c': 40}, 'matches Reserve.ex_spread')
     check((C.shortfall(10, h), C.levy(10, h), C.fund(10, h)) == (7, {'a': 6, 'b': 0, 'c': 0}, ({'a': 34, 'b': 10, 'c': 12}, 1)), 'matches Reserve.ex_levy')
 
 

@@ -31,6 +31,9 @@ that, and states the cost exactly.
   `n · c` (`self_sufficient_iff`); below that the backstop pays exactly the missing total
   (`backstopDraw_of_short_total`). Funding then sharing keeps the floor and an exact ledger
   (`fund_then_sweep_floor`, `fund_then_sweep_total`).
+* **Goods that can be copied.** A message, a method or a proof is not used up when given.
+  For such a good the floor is reachable exactly when one holder already has it
+  (`spread_floor_iff`), and nothing is paid (`spread_self`, `spread_total_ge`).
 * **How long a backstop lasts.** `backstop_lasts` and `backstop_runs_out`; over many rounds
   with shocks between them, `backstop_covers_rounds`. With no new shock a second round draws
   nothing (`backstopDraw_fund`), and the rule is idle when no one is in need (`fund_of_floor`).
@@ -402,6 +405,60 @@ theorem ex_reserve :
       = [40, 10, 12] ∧
     20 - shortfall [0, 1, 2] 10 (fun i : Nat => if i = 0 then 40 else if i = 1 then 3 else 12)
       = 13 := by
+  decide
+
+/-! ## Goods that can be copied
+
+Everything above concerns a good that is used up when it is given: what one account gains,
+another account or the backstop has paid. A message, a method or a proof is different. The
+giver keeps what was given. For such a good the floor needs no payer: one holder at the floor
+is enough, and without one no amount of copying helps. -/
+
+/-- Everyone copies from holder `i`: each account ends with the larger of its own and `i`'s. -/
+def spread (f : ι → Nat) (i : ι) : ι → Nat := fun k => max (f k) (f i)
+
+/-- Copying takes from no one. -/
+theorem spread_ge (f : ι → Nat) (i k : ι) : f k ≤ spread f i k :=
+  Nat.le_max_left _ _
+
+/-- The holder who is copied from keeps exactly what it had. -/
+theorem spread_self (f : ι → Nat) (i : ι) : spread f i i = f i := by
+  unfold spread; simp only [Nat.max_def]; split <;> rfl
+
+/-- **One holder at the floor is enough**: after copying from it, everyone is at the floor. -/
+theorem spread_floor (c : Nat) (f : ι → Nat) (i : ι) (h : c ≤ f i) (k : ι) :
+    c ≤ spread f i k :=
+  Nat.le_trans h (Nat.le_max_right _ _)
+
+/-- **Copying cannot create what nobody holds**: a bound on every account still holds after. -/
+theorem spread_le (f : ι → Nat) (i : ι) (m : Nat) (h : ∀ k, f k ≤ m) (k : ι) :
+    spread f i k ≤ m := by
+  have h1 := h k
+  have h2 := h i
+  unfold spread; simp only [Nat.max_def]; split <;> omega
+
+/-- **A copyable floor is reachable exactly when someone already holds it.** Compare
+    `floor_requires_total`: there the whole group's total must reach `n · c`. -/
+theorem spread_floor_iff (L : List ι) (c : Nat) (f : ι → Nat) :
+    (∃ i, i ∈ L ∧ ∀ k, k ∈ L → c ≤ spread f i k) ↔ (∃ i, i ∈ L ∧ c ≤ f i) := by
+  constructor
+  · rintro ⟨i, hi, hall⟩
+    have h := hall i hi
+    rw [spread_self] at h
+    exact ⟨i, hi, h⟩
+  · rintro ⟨i, hi, hc⟩
+    exact ⟨i, hi, fun k _ => spread_floor c f i hc k⟩
+
+/-- **The ledger does not balance, and nothing was paid**: copying never lowers the total. -/
+theorem spread_total_ge (L : List ι) (f : ι → Nat) (i : ι) :
+    sumOver L f ≤ sumOver L (spread f i) :=
+  sumOver_le L (fun k _ => spread_ge f i k)
+
+/-- Example: floor 10, accounts `(40, 3, 12)`. Copying from the first puts everyone at 40: the
+    total goes from 55 to 120, the first still holds 40, and no backstop is drawn. -/
+theorem ex_spread :
+    [0, 1, 2].map (spread (fun i : Nat => if i = 0 then 40 else if i = 1 then 3 else 12) 0)
+      = [40, 40, 40] := by
   decide
 
 end CosmicCovenant.Reserve
