@@ -76,7 +76,7 @@ against the theorems, not itself proved, and has had no security review.
 
 ## Licence, pledge and phone page
 
-`LICENSE`: CC0-1.0 or 0BSD, free for any use. `PLEDGE.md`: a voluntary promise made and witnessed
+`LICENSE`: CC0-1.0, a public-domain dedication: free for any use, and no one claims ownership. `PLEDGE.md`: a voluntary promise made and witnessed
 with the signed-claims tool; not a licence condition. `phone/covenant-pocket-witness.html`: a
 self-contained page that tests the rules on a phone (98,066 cases) and draws them.
 

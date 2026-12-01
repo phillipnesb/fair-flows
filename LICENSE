@@ -1,36 +1,28 @@
 Cosmic Covenant — licence
-SPDX-License-Identifier: CC0-1.0 OR 0BSD
+SPDX-License-Identifier: CC0-1.0
 
 Everything in this bundle (mathematics, proofs, code, simulations and documents) is given to
-everyone, for any purpose, without conditions. You may use it under either of the following, at
-your choice.
+everyone, for any purpose, without conditions. No one claims ownership of it.
 
-1. CC0 1.0 Universal (public-domain dedication)
+CC0 1.0 Universal (public-domain dedication)
 
-   To the extent possible under law, the people who made this work waive all copyright and
-   related rights in it, worldwide. The full legal text is at
+   To the extent possible under law, everyone who took part in making this work waives all
+   copyright and related rights in it, worldwide. The full legal text is at
    https://creativecommons.org/publicdomain/zero/1.0/legalcode
 
-2. Zero-Clause BSD (0BSD)
-
-   Copyright (C) 2026 Phil and contributors
-
-   Permission to use, copy, modify, and/or distribute this software for any purpose with or
-   without fee is hereby granted.
-
-   THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS
-   SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL
-   THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY
-   DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF
-   CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE
-   OR PERFORMANCE OF THIS SOFTWARE.
+   The work is provided as it is, with no warranty of any kind (section 4 of that text).
 
 Notes
 - No attribution is required. Nothing in PLEDGE.md adds a condition to this licence.
-- Much of this work was produced with an AI system (Claude) at Phil's direction. Whether and
+- Much of this work was produced by an AI system (Claude) at a person's direction. Whether and
   how copyright applies to such material differs between countries; the dedication above is
   meant to remove any doubt by waiving whatever rights exist.
+- A dedication to the public domain is not recognised in the same way everywhere. Where it is
+  not, CC0's own fallback licence (section 3 of the legal text) grants the same freedoms.
+- Until 1 December 2026 this file also offered the Zero-Clause BSD licence as an alternative,
+  with a copyright line. That alternative was withdrawn at the request of the person it named.
+  Copies obtained before then keep the terms they came with.
 - The bundle contains no third-party code. Tools it can use but does not include (Lean, the
   Python `cryptography` package, CBMC, TeX) have their own licences.
-- This file is not legal advice. Phil, as the person releasing the work, should confirm that
-  this is the grant he intends.
+- This file is not legal advice. The person releasing the work should confirm that this is the
+  grant they intend.

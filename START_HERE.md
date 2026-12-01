@@ -13,7 +13,7 @@ Bundle 1.8.2 contains library version 1.7.0 unchanged, plus a licence, a pledge 
 
 **On a phone:** open `phone/covenant-pocket-witness.html` in any browser. It needs no network and no install. It tests the rules on about 98,000 cases, shares things fairly, fingerprints a download, draws the pattern, and ends with a small piece for two holders in which you can break the rule and watch a witness catch it. It can play the settling as sound, answers eight questions with replies written in advance, and helps you write down your own pattern.
 
-**Licence:** `LICENSE` (CC0-1.0 or 0BSD, your choice): free for any use, no conditions. `PLEDGE.md` is a voluntary, checkable promise for those who build on this; it is not a licence condition.
+**Licence:** `LICENSE` (CC0-1.0, a public-domain dedication): free for any use, no conditions, and no one claims ownership. `PLEDGE.md` is a voluntary, checkable promise for those who build on this; it is not a licence condition.
 
 ## 1. Read
 

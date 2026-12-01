@@ -1,5 +1,5 @@
 ---
-title: "Cosmic Covenant 1.8.0 — Handbook"
+title: "Cosmic Covenant 1.8.2 — Handbook"
 subtitle: "One reference for everything in the bundle: what it is, what is proved, how to run it, and where it stops"
 date: "30 November 2026"
 ---
@@ -330,11 +330,11 @@ describes a complete environment.
   against the proved rules on thousands of randomised cases; their code is not itself verified.
 - **Security is unreviewed.** Standard primitives are used, but the protocol and code have had
   no independent review.
-- **Not run here:** the Dockerfile was not built, Windows and macOS were not tried, and the
-  GitHub workflow has never executed.
-- **Licence.** The work is released under CC0-1.0 or 0BSD (`LICENSE`): free for any use. The
-  person releasing it should confirm that grant; the file is not legal advice. `PLEDGE.md` is
-  voluntary and has no legal force.
+- **Not run here:** the Dockerfile has not been built. The GitHub workflow now runs on every
+  push, on Linux, Windows and macOS; the phone page has still not been opened on a physical phone.
+- **Licence.** The work is released under CC0-1.0 (`LICENSE`), a public-domain dedication: free
+  for any use, and no one claims ownership. The person releasing it should confirm that grant;
+  the file is not legal advice. `PLEDGE.md` is voluntary and has no legal force.
 
 # 12. Glossary
 
