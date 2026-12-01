@@ -98,13 +98,13 @@
     "Quot.sound"
    ],
    "theorems_audited": {
-    "lean-4.14.0": 564,
-    "lean-4.36.0": 535
+    "lean-4.14.0": 570,
+    "lean-4.36.0": 541
    }
   },
-  "theorems_written": 492,
-  "theorems_catalogued": 498,
-  "documented_theorems_translated": "292/292",
+  "theorems_written": 498,
+  "theorems_catalogued": 504,
+  "documented_theorems_translated": "298/298",
   "c_selftest": "11164282 cases, 0 mismatches",
   "difftest": "10435072 cases, 0 mismatches",
   "cbmc": "3 harnesses: VERIFICATION SUCCESSFUL",
@@ -112,7 +112,7 @@
   "guide_checks": 24051,
   "relay_simulation": "2400 messages, 0 violations of proved invariants",
   "system_tests": "13053 checks passed (kernel, messaging)",
-  "commons_tests": "7150 checks passed (core, signed claims)",
+  "commons_tests": "8350 checks passed (core, signed claims)",
   "phone_checks": "98066 cases, 0 failed; fingerprint 6f5b24b6e8c2d04eedb04ea40d1b7b663dd31750e0088ed7dd0859ebcf5afdc0"
  },
  "documents": [

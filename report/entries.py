@@ -433,6 +433,9 @@ shortfall $\sum (c \tsub f_i)$ is the exact price, and nothing cheaper works."""
  ('Reserve.backstop_lasts Reserve.backstop_runs_out', r'k\,d \le R \Rightarrow \textstyle\sum \text{draws} \le R;\ \ R < k\,d \Rightarrow R < \sum \text{draws}', r'\text{sizing the backstop register for } k \text{ rounds}'),
  ('Reserve.fund_of_floor Reserve.backstopDraw_fund', r'f \ge c \Rightarrow \text{fund}(f) = f;\ \ \text{draw}(\text{fund}(f)) = 0', r'\text{a second pass with no new input changes no register}'),
  ('Reserve.backstop_covers_rounds Reserve.backstop_covers_rounds_of_not_short', r'D_t \tsub E_t \le g \Rightarrow \textstyle\sum_t \text{draw}_t \le k\,(g + n)', r'\text{backstop register sized for } k \text{ rounds of } n \text{ accounts}'),
+ ('Reserve.total_add_shortfall Reserve.self_sufficient_iff', r'S + D = n\,c + E;\ \ D \le E \iff n\,c \le S;\ \ 55 + 7 = 30 + 32', r'\text{one comparison of the checksum with } n\,c \text{ decides it}'),
+ ('Reserve.backstopDraw_le_length_of_total Reserve.backstopDraw_of_short_total', r'n\,c \le S \Rightarrow \text{draw} \le n;\ \ S \le n\,c \Rightarrow \text{draw} = n\,c - S', r'\text{the backstop register supplies exactly the missing checksum}'),
+ ('Reserve.fund_then_sweep_floor Reserve.fund_then_sweep_total', r'S(\text{funded, then shared}) = S(\text{before}) + \text{draw};\ \ f \ge c \text{ throughout}', r'\text{funding followed by any sweep: one debit, no register below } c'),
  ('Reserve.ex_levy', r'(40,3,12),\ c=10:\ \text{levy } (6,0,0),\ \text{backstop } 1,\ \to (34,10,12)', r'\text{kernel-checked by evaluation}'),
  ('Reserve.ex_reserve', r'\text{floor } 10,\ (40,3,12):\ \text{shortfall } 7,\ \text{reserve } 20 \to 13', r'\text{kernel-checked by evaluation}'),
 ], 'B')

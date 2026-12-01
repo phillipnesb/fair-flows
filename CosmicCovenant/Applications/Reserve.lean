@@ -26,6 +26,11 @@ that, and states the cost exactly.
   own gap plus that rounding (`backstopDraw_le`), and exactly the gap when the group as a whole
   is short (`backstopDraw_of_short`). After the round everyone is at the floor (`fund_floor`)
   and the ledger is exact (`fund_ledger`).
+* **When a group can pay for itself.** `total + shortfall = n · c + excess`
+  (`total_add_shortfall`), so a group covers its own floor exactly when its total reaches
+  `n · c` (`self_sufficient_iff`); below that the backstop pays exactly the missing total
+  (`backstopDraw_of_short_total`). Funding then sharing keeps the floor and an exact ledger
+  (`fund_then_sweep_floor`, `fund_then_sweep_total`).
 * **How long a backstop lasts.** `backstop_lasts` and `backstop_runs_out`; over many rounds
   with shocks between them, `backstop_covers_rounds`. With no new shock a second round draws
   nothing (`backstopDraw_fund`), and the rule is idle when no one is in need (`fund_of_floor`).
@@ -330,6 +335,53 @@ theorem backstop_covers_rounds_of_not_short (L : List ι) (c : Nat) (states : Li
     sumOver states (fun f => backstopDraw L c f) ≤ R :=
   backstop_covers_rounds L c states 0 R
     (fun f hf => by have := hs f hf; omega) (by rw [Nat.zero_add]; exact hR)
+
+/-! ## When a group can pay for its own floor -/
+
+/-- **The floor ledger**: `total + shortfall = n · c + excess`. -/
+theorem total_add_shortfall (L : List ι) (c : Nat) (f : ι → Nat) :
+    sumOver L f + shortfall L c f = L.length * c + excess L c f := by
+  unfold shortfall excess
+  rw [← sumOver_add, ← sumOver_const L c, ← sumOver_add]
+  exact sumOver_congr L (fun i _ => by
+    show f i + (c - f i) = c + (f i - c)
+    omega)
+
+/-- **A group can pay for its own floor exactly when its total is at least `n · c`.** -/
+theorem self_sufficient_iff (L : List ι) (c : Nat) (f : ι → Nat) :
+    shortfall L c f ≤ excess L c f ↔ L.length * c ≤ sumOver L f := by
+  have h := total_add_shortfall L c f
+  constructor
+  · intro hs; omega
+  · intro ht; omega
+
+/-- A group whose total reaches `n · c` needs only rounding money from the backstop. -/
+theorem backstopDraw_le_length_of_total (L : List ι) (c : Nat) (f : ι → Nat)
+    (h : L.length * c ≤ sumOver L f) : backstopDraw L c f ≤ L.length := by
+  have h1 := backstopDraw_le L c f
+  have h2 := (self_sufficient_iff L c f).mpr h
+  omega
+
+/-- **A group below `n · c` draws exactly the missing total.** -/
+theorem backstopDraw_of_short_total (L : List ι) (c : Nat) (f : ι → Nat)
+    (h : sumOver L f ≤ L.length * c) : backstopDraw L c f = L.length * c - sumOver L f := by
+  have h1 := total_add_shortfall L c f
+  have h2 : excess L c f ≤ shortfall L c f := by omega
+  rw [backstopDraw_of_short L c f h2]; omega
+
+/-! ## Funding, then sharing -/
+
+/-- After a funding round, any sweep of guarded moves keeps everyone at the floor. -/
+theorem fund_then_sweep_floor [DecidableEq ι] (L : List ι) (c : Nat) (pairs : List (ι × ι))
+    (f : ι → Nat) (i : ι) : c ≤ sweep c pairs (fund L c f) i :=
+  sweep_lower_bound c pairs (fund L c f) (fund_floor L c f) i
+
+/-- **Funding then sharing has an exact ledger**: the only thing that entered is the backstop
+    draw. -/
+theorem fund_then_sweep_total [DecidableEq ι] {L : List ι} (hL : L.Nodup) (c : Nat)
+    (pairs : List (ι × ι)) (hS : Supported L pairs) (f : ι → Nat) :
+    sumOver L (sweep c pairs (fund L c f)) = sumOver L f + backstopDraw L c f := by
+  rw [sweep_sumOver hL c pairs hS, fund_ledger]
 
 /-- Example: floor 10, accounts `(40, 3, 12)`: shortfall 7, excess 32. The levy is `(6, 0, 0)`
     (shares `30·7/32` and `2·7/32`, rounded down), the backstop pays 1, and the accounts

@@ -259,7 +259,9 @@ import CosmicCovenant
 #check @CosmicCovenant.Relay.seqLt_of_lt
 #check @CosmicCovenant.Reserve.backstopDraw_fund
 #check @CosmicCovenant.Reserve.backstopDraw_le
+#check @CosmicCovenant.Reserve.backstopDraw_le_length_of_total
 #check @CosmicCovenant.Reserve.backstopDraw_of_short
+#check @CosmicCovenant.Reserve.backstopDraw_of_short_total
 #check @CosmicCovenant.Reserve.backstop_covers_rounds
 #check @CosmicCovenant.Reserve.backstop_covers_rounds_of_not_short
 #check @CosmicCovenant.Reserve.backstop_lasts
@@ -271,11 +273,14 @@ import CosmicCovenant
 #check @CosmicCovenant.Reserve.fund_floor
 #check @CosmicCovenant.Reserve.fund_ledger
 #check @CosmicCovenant.Reserve.fund_of_floor
+#check @CosmicCovenant.Reserve.fund_then_sweep_floor
+#check @CosmicCovenant.Reserve.fund_then_sweep_total
 #check @CosmicCovenant.Reserve.funded_conserves
 #check @CosmicCovenant.Reserve.levy_le_excess
 #check @CosmicCovenant.Reserve.levy_total_ge
 #check @CosmicCovenant.Reserve.levy_total_le
 #check @CosmicCovenant.Reserve.levy_total_of_short
+#check @CosmicCovenant.Reserve.self_sufficient_iff
 #check @CosmicCovenant.Reserve.short_reserve_leaves_someone_below
 #check @CosmicCovenant.Reserve.short_total_leaves_someone_below
 #check @CosmicCovenant.Reserve.shortfall_eq_zero
@@ -288,6 +293,7 @@ import CosmicCovenant
 #check @CosmicCovenant.Reserve.topUp_ledger
 #check @CosmicCovenant.Reserve.topUp_of_le
 #check @CosmicCovenant.Reserve.topUp_then_sweep_floor
+#check @CosmicCovenant.Reserve.total_add_shortfall
 #check @CosmicCovenant.System.ex_rebalance
 #check @CosmicCovenant.System.grant_keeps_one
 #check @CosmicCovenant.System.grant_le_half_gap

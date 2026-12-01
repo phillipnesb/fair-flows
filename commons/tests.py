@@ -94,6 +94,9 @@ def core():
         check(sum(after.values()) == sum(h.values()) + draw, 'total after = total before + backstop draw (fund_ledger)')
         check(0 <= draw <= max(need - excess, 0) + n, 'backstop pays the group gap plus rounding (backstopDraw_le)')
         check(excess > need or draw == need - excess, 'a short group draws exactly its gap (backstopDraw_of_short)')
+        check(sum(h.values()) + need == n * floor + excess, 'total + shortfall = n x floor + excess (total_add_shortfall)')
+        check((need <= excess) == (n * floor <= sum(h.values())), 'self-sufficient exactly when the total reaches n x floor (self_sufficient_iff)')
+        check(sum(h.values()) > n * floor or draw == n * floor - sum(h.values()), 'a group below n x floor draws exactly the missing total (backstopDraw_of_short_total)')
         check(C.fund(floor, after) == (after, 0), 'a second round changes nothing and draws nothing (fund_of_floor, backstopDraw_fund)')
         if sum(h.values()) < n * floor:
             check(draw > 0, 'a group below n x floor cannot fund itself (short_total_leaves_someone_below)')

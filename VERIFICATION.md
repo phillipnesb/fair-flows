@@ -168,11 +168,12 @@ locally, but the workflow itself has not been executed on GitHub.
 
 ## Addendum after 1.8.2: reserve (Part IX)
 
-`Applications.Reserve` adds 31 theorems (the price of a floor; the levy and backstop that pay
-it; how long a backstop lasts; repeated rounds). It builds on Lean 4.14.0 (audit: 564
-theorems) and 4.36.0 (535), 0 warnings; `commons/tests.py`: 7,150 checks pass, including
+`Applications.Reserve` adds 37 theorems (the price of a floor; the levy and backstop that pay
+it; when a group can pay for itself; how long a backstop lasts; repeated rounds). It builds on
+Lean 4.14.0 (audit: 570 theorems) and 4.36.0 (541), 0 warnings; `commons/tests.py`: 8,350
+checks pass, including
 the levy and funding round against these theorems; the audit allows only `propext` and `Quot.sound`. `python3 verify.py
 --strict` at the standard tier: 15 passed. CI on GitHub also ran lean4checker and CBMC on this
-library: both pass. The report (`docs/CosmicCovenant-Human-and-Machine-Arithmetic.pdf`, 65
+library: both pass. The report (`docs/CosmicCovenant-Human-and-Machine-Arithmetic.pdf`, 66
 pages) and the handbook PDF were rebuilt with Part IX; the companion guide rebuilds unchanged.
 The C code, simulations and system software are unchanged.

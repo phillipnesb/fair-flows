@@ -1,8 +1,8 @@
 {
  "lean_old": "pass, 0 warnings (clean build, 29 s)",
  "lean_new": "pass, 0 warnings (clean build, 14 s)",
- "audit_old": "564 theorems, 296 definitions",
- "audit_new": "535 theorems, 339 definitions",
+ "audit_old": "570 theorems, 296 definitions",
+ "audit_new": "541 theorems, 339 definitions",
  "checker": "lean4checker v4.14.0: every module of the library and tests replayed; Applications.Design replayed from an empty environment (pass)",
  "difftest": "10,435,072 cases, 0 mismatches",
  "cbmc": "all three entry points equal their Lean specifications for all 64-bit inputs, with overflow, shift and division checks (VERIFICATION SUCCESSFUL; 4 s, 1 s, 352 s; run for v1.3.0, c/ccp.c unchanged since)",
