@@ -22,7 +22,7 @@ Bundle 1.8.2 contains library version 1.7.0 unchanged, plus a licence, a pledge 
 | `docs/HANDBOOK.pdf` (also `.md`) | everyone | The single reference: every part, what is proved, how to run it, where it stops (10 pages) |
 | `docs/Fair-Flows-primer.pdf` | everyone | The primer: ten design formulas, simulations, speculative applications (12 pages) |
 | `docs/Reading-Fair-Flows-Companion-Guide.pdf` | college readers | Section-by-section explanation with context, proof sketches and exercises (18 pages) |
-| `docs/CosmicCovenant-Human-and-Machine-Arithmetic.pdf` | specialists | Every theorem in base-10 and base-2 form, plus a catalogue of all 521 theorems (67 pages) |
+| `docs/CosmicCovenant-Human-and-Machine-Arithmetic.pdf` | specialists | Every theorem in base-10 and base-2 form, plus a catalogue of all 532 theorems (68 pages) |
 | `docs/Covenant-Relay.pdf` | builders | Verified store-and-forward messaging for off-grid radios: protocol, proofs, simulation |
 | `docs/HANDBOOK.html` | everyone | The handbook as a single web page, for machines without a PDF reader |
 | `docs/PATTERN.md` | the curious | A short note on how the AI that built this works, with each claim labelled verified, unverifiable or contradicted |

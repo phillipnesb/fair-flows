@@ -170,11 +170,21 @@ locally, but the workflow itself has not been executed on GitHub.
 
 `Applications.Reserve` adds 54 theorems (the price of a floor; the levy and backstop that pay
 it; when a group can pay for itself; how long a backstop lasts; repeated rounds; goods that can
-be copied; the largest floor a reserve can keep). It builds on Lean 4.14.0 (audit: 587
-theorems) and 4.36.0 (558), 0 warnings;
+be copied; the largest floor a reserve can keep). With it the library builds on Lean 4.14.0
+(audit: 598 theorems) and 4.36.0 (569), 0 warnings;
 `commons/tests.py`: 10,755 checks pass, including
 the levy and funding round against these theorems; the audit allows only `propext` and `Quot.sound`. `python3 verify.py
 --strict` at the standard tier: 15 passed. CI on GitHub also ran lean4checker and CBMC on this
-library: both pass. The report (`docs/CosmicCovenant-Human-and-Machine-Arithmetic.pdf`, 67
+library as of the release `largest-promise-2026-12-01`: both pass. The report (`docs/CosmicCovenant-Human-and-Machine-Arithmetic.pdf`, 68
 pages) and the handbook PDF were rebuilt with Part IX; the companion guide rebuilds unchanged.
 The C code, simulations and system software are unchanged.
+
+## Addendum: the diameter law is tight (Part I, `Abstract.Spread`)
+
+Eleven theorems added on 2026-12-01 answer, for paths, the second open problem in Part 6 of the
+primer. On the path with `n` links the staircase `f i = c + i` is a settled state, every two
+nodes are joined by a walk of at most `n` steps, and the ends differ by exactly `n`
+(`diameter_law_tight`). So the bound in `sweep_reaches_spread_le` cannot be lowered. This is
+proved for paths of every length, not for every connected graph: the primer's conjecture in
+its general form is still open, as are its items 1 and 5. Item 3 was already proved in Part VII
+and item 4 is not yet formalised. The counts above include these theorems.

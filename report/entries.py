@@ -243,6 +243,9 @@ If $f$ is balanced on every scheduled pair, values can differ by at most one per
 walk in the schedule graph.""", [], [
  ('Abstract.Walk.spread', r'\text{walk } i\leadsto k \text{ of length } n\Rightarrow |f_i-f_k|\le n', r'\text{same for } \val{\rg F}'),
  ('Abstract.spread_le_of_walks', r'\text{all walks}\le D\Rightarrow\max f-\min f\le D', r"\max_i\val{\rg F_i}-\min_i\val{\rg F_i}\le D"),
+ ('Abstract.walk_down Abstract.walk_up Abstract.path_walks', r'\text{on the path } 0,\dots,n:\ i\leadsto k \text{ in } |i-k|\le n \text{ steps}', r'\text{the same count of steps between any two register addresses}'),
+ ('Abstract.stair_balanced Abstract.diameter_law_tight', r'f_i = c+i:\ \text{settled, all walks}\le n,\ f_n - f_0 = n', r'\text{neighbouring registers differ by one unit; the ends differ by } n'),
+ ('Abstract.ex_staircase', r'(10,11,12,13,14) \to (10,11,12,13,14):\ \text{spread } 4 = \text{length}', r'\text{kernel-checked by evaluation}'),
  ('Abstract.sweep_reaches_spread_le', r'\exists k:\ \text{spread of }\Sw{P}^{k}f\le D', r"\exists k:\ \max_i\val{\rg F^{(k)}_i}-\min_i\val{\rg F^{(k)}_i}\le D"),
 ], 'B')
 

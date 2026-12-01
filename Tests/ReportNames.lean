@@ -11,7 +11,9 @@ import CosmicCovenant
 #check @CosmicCovenant.Abstract.bracket_sumOver_le
 #check @CosmicCovenant.Abstract.cap_inactive
 #check @CosmicCovenant.Abstract.countVal_eq
+#check @CosmicCovenant.Abstract.diameter_law_tight
 #check @CosmicCovenant.Abstract.digitsOf_valueOf
+#check @CosmicCovenant.Abstract.ex_staircase
 #check @CosmicCovenant.Abstract.excessPotential_drop
 #check @CosmicCovenant.Abstract.excessPotential_guardedShift_drop
 #check @CosmicCovenant.Abstract.excessPotential_run_add
@@ -31,6 +33,7 @@ import CosmicCovenant
 #check @CosmicCovenant.Abstract.mod_mul_of_pos
 #check @CosmicCovenant.Abstract.pair_total_preserved
 #check @CosmicCovenant.Abstract.parallelogram
+#check @CosmicCovenant.Abstract.path_walks
 #check @CosmicCovenant.Abstract.perturbedShift_eq_of_le
 #check @CosmicCovenant.Abstract.productiveCount_le
 #check @CosmicCovenant.Abstract.profile_of_close
@@ -53,6 +56,7 @@ import CosmicCovenant
 #check @CosmicCovenant.Abstract.stabilises_with_drop
 #check @CosmicCovenant.Abstract.stabilises_within_half
 #check @CosmicCovenant.Abstract.stabilises_within_potential
+#check @CosmicCovenant.Abstract.stair_balanced
 #check @CosmicCovenant.Abstract.sumOver_averageStep
 #check @CosmicCovenant.Abstract.sumOver_indicator
 #check @CosmicCovenant.Abstract.sumOver_le
@@ -79,6 +83,8 @@ import CosmicCovenant
 #check @CosmicCovenant.Abstract.two_mul_sumOver_le
 #check @CosmicCovenant.Abstract.unproductive_of_stall
 #check @CosmicCovenant.Abstract.valueOf_digitsOf
+#check @CosmicCovenant.Abstract.walk_down
+#check @CosmicCovenant.Abstract.walk_up
 #check @CosmicCovenant.Algebra.foldSum_append
 #check @CosmicCovenant.Algebra.foldSum_perm
 #check @CosmicCovenant.Codec.byte_quat_roundtrip

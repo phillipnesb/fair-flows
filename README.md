@@ -28,7 +28,7 @@ Part IV extracts design formulas for builders, tested by the simulations in `sim
 | `Abstract.Schedules` | arbitrary (adversarial) step orders: bounded work; fair schedules reach balance |
 | `Abstract.Profile` | complete schedules: values `⌊S/n⌋`/`⌈S/n⌉`, counts, minimal `Σf²` |
 | `Abstract.Mean` | distance from the exact mean: `\|n·f i − S\| < n` (complete), `≤ n·D` (diameter `D`) |
-| `Abstract.Spread` | two-way walks bound the spread at equilibrium |
+| `Abstract.Spread` | two-way walks bound the spread at equilibrium; the bound is attained on every path by a staircase (`diameter_law_tight`) |
 | `Abstract.Relabel` | sweeps commute with bijective relabelling |
 | `Abstract.Averaging` | exact pairwise averaging (rational dynamics in integer coordinates) |
 | `Abstract.Integers` | ℤ-valued states reduce to the ℕ dynamics by translation |
