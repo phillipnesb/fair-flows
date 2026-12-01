@@ -98,13 +98,13 @@
     "Quot.sound"
    ],
    "theorems_audited": {
-    "lean-4.14.0": 546,
-    "lean-4.36.0": 517
+    "lean-4.14.0": 560,
+    "lean-4.36.0": 531
    }
   },
-  "theorems_written": 474,
-  "theorems_catalogued": 480,
-  "documented_theorems_translated": "275/275",
+  "theorems_written": 488,
+  "theorems_catalogued": 494,
+  "documented_theorems_translated": "288/288",
   "c_selftest": "11164282 cases, 0 mismatches",
   "difftest": "10435072 cases, 0 mismatches",
   "cbmc": "3 harnesses: VERIFICATION SUCCESSFUL",

@@ -168,8 +168,9 @@ locally, but the workflow itself has not been executed on GitHub.
 
 ## Addendum after 1.8.2: reserve (Part IX)
 
-`Applications.Reserve` adds 13 theorems. It builds on Lean 4.14.0 (audit: 546 theorems) and
-4.36.0 (517), 0 warnings; the audit allows only `propext` and `Quot.sound`. `python3 verify.py
+`Applications.Reserve` adds 27 theorems (the price of a floor; the levy and backstop that pay
+it; how long a backstop lasts). It builds on Lean 4.14.0 (audit: 560 theorems) and
+4.36.0 (531), 0 warnings; the audit allows only `propext` and `Quot.sound`. `python3 verify.py
 --strict` at the standard tier: see the CI run for this commit. Not repeated for this addendum:
 the full tier (CBMC, lean4checker, PDF rebuild). The report and guide PDFs in `docs/` and
 `report/build/` are the 1.8.2 PDFs and do not yet contain Part IX; `report/entries.py` does.

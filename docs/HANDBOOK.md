@@ -317,7 +317,9 @@ describes a complete environment.
   holder are outside the proofs.
 - **The floor is a promise, not a consequence of sharing.** Every floor theorem assumes everyone
   starts at or above the floor. Part IX proves that sharing alone cannot create a floor and that
-  the shortfall is the exact amount a reserve must pay. How the reserve is filled is not modelled.
+  the shortfall is the exact amount a reserve must pay. The reserve is filled by a levy in
+  proportion to what each account holds above the floor, then by an outside backstop. Where the
+  backstop comes from is not modelled; only how long a given backstop lasts.
 - **Simulations are models.** No number in this bundle was measured on real radios.
 - **The system software is tested, not proved.** The kernel, messenger and witness are checked
   against the proved rules on thousands of randomised cases; their code is not itself verified.

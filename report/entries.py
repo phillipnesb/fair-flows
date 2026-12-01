@@ -426,5 +426,11 @@ shortfall $\sum (c \tsub f_i)$ is the exact price, and nothing cheaper works."""
  ('Reserve.topUp_ledger Reserve.funded_conserves Reserve.shortfall_eq_zero', r'S(\text{after}) = S(\text{before}) + \text{shortfall};\ \ 62 = 55 + 7', r'\text{the reserve register is debited by exactly the shortfall}'),
  ('Reserve.shortfall_least Reserve.short_reserve_leaves_someone_below', r'g \ge f,\ g \ge c \Rightarrow S(g) \ge S(f) + \text{shortfall}', r'\text{a reserve below the shortfall leaves a register below } c'),
  ('Reserve.topUp_then_sweep_floor', r'\text{after the top-up, every sweep keeps } f \ge c', r'\text{the precondition of every floor theorem now holds}'),
+ ('Reserve.sumOver_mul_right Reserve.sumOver_div_le Reserve.sumOver_le_mul_div_add', r'\sum \lfloor g_i/E \rfloor \le \lfloor \textstyle\sum g_i / E \rfloor;\ \ \sum g_i \le E(\sum \lfloor g_i/E \rfloor + n)', r'\text{integer division loses less than one unit per register}'),
+ ('Reserve.levy_le_excess Reserve.levy_total_le Reserve.levy_total_ge Reserve.levy_total_of_short', r'\ell_i = \lfloor (f_i \tsub c)\, m / E \rfloor \le f_i \tsub c;\ \ m - n \le \textstyle\sum \ell_i \le m = \min(D, E)', r'\text{one multiply and one divide per register; no payer goes below } c'),
+ ('Reserve.fund_floor Reserve.fund_ledger', r'S(\text{after}) = S(\text{before}) + \text{backstop draw};\ \ 56 = 55 + 1', r'\text{the backstop register is debited by exactly the draw}'),
+ ('Reserve.backstopDraw_le Reserve.backstopDraw_of_short', r'\text{draw} \le (D \tsub E) + n;\ \ E \le D \Rightarrow \text{draw} = D - E', r'\text{the group gap plus at most one unit of rounding per register}'),
+ ('Reserve.backstop_lasts Reserve.backstop_runs_out', r'k\,d \le R \Rightarrow \textstyle\sum \text{draws} \le R;\ \ R < k\,d \Rightarrow R < \sum \text{draws}', r'\text{sizing the backstop register for } k \text{ rounds}'),
+ ('Reserve.ex_levy', r'(40,3,12),\ c=10:\ \text{levy } (6,0,0),\ \text{backstop } 1,\ \to (34,10,12)', r'\text{kernel-checked by evaluation}'),
  ('Reserve.ex_reserve', r'\text{floor } 10,\ (40,3,12):\ \text{shortfall } 7,\ \text{reserve } 20 \to 13', r'\text{kernel-checked by evaluation}'),
 ], 'B')

@@ -19,8 +19,17 @@ that, and states the cost exactly.
 * **The reserve discharges the standing hypothesis.** After `topUp`, every sweep keeps the floor
   (`topUp_then_sweep_floor`), so the rest of the library applies.
 
-The floor is therefore a promise kept by a named payer (the reserve), not a consequence of the
-sharing rule. How the reserve is filled is outside this file.
+* **Filling the reserve.** Those above the floor pay a levy in proportion to what they hold
+  above it, rounded down (`levy`). No payer is pushed below the floor (`levy_le_excess`); the
+  levy never collects more than is needed (`levy_total_le`); rounding costs at most one unit per
+  account (`levy_total_ge`). An outside backstop pays the rest (`backstopDraw`): the group's
+  own gap plus that rounding (`backstopDraw_le`), and exactly the gap when the group as a whole
+  is short (`backstopDraw_of_short`). After the round everyone is at the floor (`fund_floor`)
+  and the ledger is exact (`fund_ledger`).
+* **How long a backstop lasts.** `backstop_lasts` and `backstop_runs_out`.
+
+The floor is therefore a promise kept by named payers (the levy, then the backstop), not a
+consequence of the sharing rule. Where the backstop comes from is outside this file.
 -/
 
 namespace CosmicCovenant.Reserve
@@ -121,6 +130,177 @@ theorem short_reserve_leaves_someone_below (L : List ι) (c : Nat) (f g : ι →
 theorem topUp_then_sweep_floor [DecidableEq ι] (c : Nat) (pairs : List (ι × ι)) (f : ι → Nat)
     (i : ι) : c ≤ sweep c pairs (topUp c f) i :=
   sweep_lower_bound c pairs (topUp c f) (topUp_floor c f) i
+
+/-! ## Filling the reserve: a levy in proportion to what each holds above the floor
+
+Chosen by Phil on 2026-12-01: those above the floor pay in proportion to their excess over it;
+an outside backstop pays whatever that cannot. -/
+
+/-- What the listed accounts hold above the floor, in total: `Σ (f i ∸ c)`. -/
+def excess (L : List ι) (c : Nat) (f : ι → Nat) : Nat := sumOver L (fun i => f i - c)
+
+theorem sumOver_mul_right (L : List ι) (g : ι → Nat) (m : Nat) :
+    sumOver L (fun i => g i * m) = sumOver L g * m := by
+  induction L with
+  | nil => simp [sumOver_nil]
+  | cons x rest ih => rw [sumOver_cons, sumOver_cons, ih, Nat.add_mul]
+
+/-- Rounding down each share never collects more than the whole. -/
+theorem sumOver_div_le (L : List ι) (g : ι → Nat) (E : Nat) :
+    sumOver L (fun i => g i / E) ≤ sumOver L g / E := by
+  rcases Nat.eq_zero_or_pos E with h0 | hE
+  · subst h0
+    have hz : ∀ i ∈ L, g i / 0 = 0 := fun i _ => Nat.div_zero (g i)
+    rw [sumOver_congr L (f := fun i => g i / 0) (g := fun _ => 0) hz, sumOver_zero]
+    exact Nat.zero_le _
+  · induction L with
+    | nil => simp [sumOver_nil]
+    | cons x rest ih =>
+      rw [sumOver_cons, sumOver_cons]
+      have h1 : (g x / E + sumOver rest g / E) * E ≤ g x + sumOver rest g := by
+        rw [Nat.add_mul]
+        exact Nat.add_le_add (Nat.div_mul_le_self _ _) (Nat.div_mul_le_self _ _)
+      exact Nat.le_trans (Nat.add_le_add_left ih _) ((Nat.le_div_iff_mul_le hE).mpr h1)
+
+/-- Rounding down loses less than one unit per account. -/
+theorem sumOver_le_mul_div_add (L : List ι) (g : ι → Nat) (E : Nat) (hE : 0 < E) :
+    sumOver L g ≤ E * (sumOver L (fun i => g i / E) + L.length) := by
+  induction L with
+  | nil => simp [sumOver_nil]
+  | cons x rest ih =>
+    rw [sumOver_cons, sumOver_cons, List.length_cons]
+    have hx : g x ≤ E * (g x / E) + E := by
+      have h1 := Nat.div_add_mod (g x) E
+      have h2 := Nat.mod_lt (g x) hE
+      omega
+    have e : E * (g x / E + sumOver rest (fun i => g i / E) + (rest.length + 1)) =
+        (E * (g x / E) + E) + E * (sumOver rest (fun i => g i / E) + rest.length) := by
+      simp only [Nat.mul_add, Nat.mul_one]; omega
+    rw [e]; exact Nat.add_le_add hx ih
+
+/-- The levy: each account's share of `min shortfall excess`, in proportion to its excess,
+    rounded down. Accounts at or below the floor pay nothing. -/
+def levy (L : List ι) (c : Nat) (f : ι → Nat) : ι → Nat :=
+  fun i => (f i - c) * min (shortfall L c f) (excess L c f) / excess L c f
+
+/-- **No payer is pushed below the floor**: the levy never exceeds what is held above it. -/
+theorem levy_le_excess (L : List ι) (c : Nat) (f : ι → Nat) (i : ι) :
+    levy L c f i ≤ f i - c := by
+  unfold levy
+  apply Nat.div_le_of_le_mul
+  rw [Nat.mul_comm (excess L c f)]
+  exact Nat.mul_le_mul_left _ (Nat.min_le_right _ _)
+
+/-- **The levy never collects more than is needed, or more than there is.** -/
+theorem levy_total_le (L : List ι) (c : Nat) (f : ι → Nat) :
+    sumOver L (levy L c f) ≤ min (shortfall L c f) (excess L c f) := by
+  have h := sumOver_div_le L (fun i => (f i - c) * min (shortfall L c f) (excess L c f))
+    (excess L c f)
+  rw [sumOver_mul_right] at h
+  rcases Nat.eq_zero_or_pos (excess L c f) with h0 | hE
+  · have h' : sumOver L (levy L c f) ≤ 0 := by
+      have := h; rw [h0, Nat.div_zero] at this
+      unfold levy; rw [h0]; exact this
+    omega
+  · have e : excess L c f * min (shortfall L c f) (excess L c f) / excess L c f =
+        min (shortfall L c f) (excess L c f) := Nat.mul_div_cancel_left _ hE
+    have h' : sumOver L (levy L c f) ≤
+        excess L c f * min (shortfall L c f) (excess L c f) / excess L c f := h
+    rw [e] at h'; exact h'
+
+/-- **Rounding costs less than one unit per account**: the levy falls short of
+    `min shortfall excess` by at most the number of accounts. -/
+theorem levy_total_ge (L : List ι) (c : Nat) (f : ι → Nat) :
+    min (shortfall L c f) (excess L c f) ≤ sumOver L (levy L c f) + L.length := by
+  rcases Nat.eq_zero_or_pos (excess L c f) with h0 | hE
+  · have : min (shortfall L c f) (excess L c f) ≤ excess L c f := Nat.min_le_right _ _
+    omega
+  · have h := sumOver_le_mul_div_add L
+      (fun i => (f i - c) * min (shortfall L c f) (excess L c f)) (excess L c f) hE
+    rw [sumOver_mul_right] at h
+    exact Nat.le_of_mul_le_mul_left h hE
+
+/-- **When the group as a whole is short, the levy takes exactly everything above the floor.** -/
+theorem levy_total_of_short (L : List ι) (c : Nat) (f : ι → Nat)
+    (h : excess L c f ≤ shortfall L c f) : sumOver L (levy L c f) = excess L c f := by
+  rcases Nat.eq_zero_or_pos (excess L c f) with h0 | hE
+  · have := levy_total_le L c f
+    have : min (shortfall L c f) (excess L c f) ≤ excess L c f := Nat.min_le_right _ _
+    omega
+  · have hm : min (shortfall L c f) (excess L c f) = excess L c f := Nat.min_eq_right h
+    have hp : ∀ i ∈ L, levy L c f i = f i - c := fun i _ => by
+      unfold levy; rw [hm]; exact Nat.mul_div_cancel _ hE
+    exact sumOver_congr L hp
+
+/-- One funding round: payers pay the levy, everyone below the floor is lifted to it. -/
+def fund (L : List ι) (c : Nat) (f : ι → Nat) : ι → Nat :=
+  fun i => f i - levy L c f i + (c - f i)
+
+/-- What the outside backstop pays in that round: the shortfall the levy did not cover. -/
+def backstopDraw (L : List ι) (c : Nat) (f : ι → Nat) : Nat :=
+  shortfall L c f - sumOver L (levy L c f)
+
+/-- **After a funding round everyone is at or above the floor**, payers included. -/
+theorem fund_floor (L : List ι) (c : Nat) (f : ι → Nat) (i : ι) : c ≤ fund L c f i := by
+  have h := levy_le_excess L c f i
+  unfold fund; omega
+
+/-- **Funding ledger**: `total after = total before + backstop draw`. Nothing else enters or
+    leaves. -/
+theorem fund_ledger (L : List ι) (c : Nat) (f : ι → Nat) :
+    sumOver L (fund L c f) = sumOver L f + backstopDraw L c f := by
+  have hp : ∀ i ∈ L, fund L c f i + levy L c f i = f i + (c - f i) := fun i _ => by
+    have h := levy_le_excess L c f i
+    unfold fund; omega
+  have h1 : sumOver L (fund L c f) + sumOver L (levy L c f) = sumOver L f + shortfall L c f := by
+    rw [← sumOver_add, sumOver_congr L hp, sumOver_add]; rfl
+  have h2 := levy_total_le L c f
+  have h3 : min (shortfall L c f) (excess L c f) ≤ shortfall L c f := Nat.min_le_left _ _
+  unfold backstopDraw; omega
+
+/-- **What the backstop must cover**: the group's own gap `shortfall ∸ excess`, plus at most
+    one unit of rounding per account. -/
+theorem backstopDraw_le (L : List ι) (c : Nat) (f : ι → Nat) :
+    backstopDraw L c f ≤ (shortfall L c f - excess L c f) + L.length := by
+  have h := levy_total_ge L c f
+  unfold backstopDraw
+  simp only [Nat.min_def] at h
+  split at h <;> omega
+
+/-- **When the group is short, the backstop pays exactly the group's gap.** -/
+theorem backstopDraw_of_short (L : List ι) (c : Nat) (f : ι → Nat)
+    (h : excess L c f ≤ shortfall L c f) :
+    backstopDraw L c f = shortfall L c f - excess L c f := by
+  unfold backstopDraw; rw [levy_total_of_short L c f h]
+
+/-! ## How long a backstop lasts -/
+
+/-- **A backstop lasts**: if no round draws more than `d` and `rounds · d ≤ R`, the draws of
+    all rounds together stay within `R`. -/
+theorem backstop_lasts {κ : Type u} (rounds : List κ) (draw : κ → Nat) (d R : Nat)
+    (hd : ∀ t ∈ rounds, draw t ≤ d) (hR : rounds.length * d ≤ R) : sumOver rounds draw ≤ R := by
+  have h := sumOver_le rounds hd
+  rw [sumOver_const] at h
+  exact Nat.le_trans h hR
+
+/-- **And no longer**: if every round draws at least `d` and `R < rounds · d`, the backstop is
+    exhausted before the last round. -/
+theorem backstop_runs_out {κ : Type u} (rounds : List κ) (draw : κ → Nat) (d R : Nat)
+    (hd : ∀ t ∈ rounds, d ≤ draw t) (hR : R < rounds.length * d) : R < sumOver rounds draw := by
+  have h := sumOver_le rounds (f := fun _ => d) (g := draw) hd
+  rw [sumOver_const] at h
+  exact Nat.lt_of_lt_of_le hR h
+
+/-- Example: floor 10, accounts `(40, 3, 12)`: shortfall 7, excess 32. The levy is `(6, 0, 0)`
+    (shares `30·7/32` and `2·7/32`, rounded down), the backstop pays 1, and the accounts
+    become `(34, 10, 12)`. -/
+theorem ex_levy :
+    [0, 1, 2].map (levy [0, 1, 2] 10 (fun i : Nat => if i = 0 then 40 else if i = 1 then 3 else 12))
+      = [6, 0, 0] ∧
+    backstopDraw [0, 1, 2] 10 (fun i : Nat => if i = 0 then 40 else if i = 1 then 3 else 12) = 1 ∧
+    [0, 1, 2].map (fund [0, 1, 2] 10 (fun i : Nat => if i = 0 then 40 else if i = 1 then 3 else 12))
+      = [34, 10, 12] := by
+  decide
 
 /-- Example: floor 10, accounts `(40, 3, 12)`. The shortfall is 7; after the top-up the accounts
     are `(40, 10, 12)`; a reserve of 20 keeps 13. -/

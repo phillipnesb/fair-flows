@@ -57,7 +57,7 @@ Part IV extracts design formulas for builders, tested by the simulations in `sim
 | **Part VIII — commons** | |
 | `Applications.Commons` | lossy transfers (`lossy_ledger`: after + lost = before; floor kept; pair energy still falls) and protected accounts (`protected_never_decreases`); toolkit in `commons/` |
 | **Part IX — reserve** | |
-| `Applications.Reserve` | who pays for the floor: sharing alone cannot create one (`short_total_leaves_someone_below`); the shortfall is the exact price (`topUp_ledger`) and nothing cheaper works (`shortfall_least`); after the top-up every floor theorem applies (`topUp_then_sweep_floor`) |
+| `Applications.Reserve` | who pays for the floor: sharing alone cannot create one (`short_total_leaves_someone_below`); the shortfall is the exact price (`topUp_ledger`) and nothing cheaper works (`shortfall_least`); after the top-up every floor theorem applies (`topUp_then_sweep_floor`). Filling it: a levy in proportion to what each holds above the floor, which pushes no payer below it (`levy_le_excess`), with an outside backstop that pays the group's gap plus at most one unit of rounding per account (`backstopDraw_le`); how long a backstop lasts (`backstop_lasts`, `backstop_runs_out`) |
 | `Tests.KernelTests` / `Tests.Audit` | closed instances by `decide`, `#guard_msgs` checks, axiom audit |
 | `Tests.ReportNumerals` / `Tests.ReportNames` | every numeral printed in the report denotes its value; every cited theorem exists |
 
