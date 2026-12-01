@@ -1,0 +1,78 @@
+# Verification pipeline. Every step mirrors a command run locally before release
+# (see VERIFICATION.md); the workflow itself has not been executed on GitHub.
+name: verify
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  quick:
+    name: Python-only verification (any OS)
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, macos-14, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python verify.py --tier quick
+
+  lean:
+    name: Lean ${{ matrix.toolchain }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        toolchain: ["leanprover/lean4:v4.14.0", "leanprover/lean4:v4.36.0"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install elan
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+            | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Select toolchain
+        run: echo "${{ matrix.toolchain }}" > lean-toolchain
+      - name: Library, kernel tests, axiom audit
+        run: lake build CosmicCovenant Tests
+      - name: C differential test
+        run: lake build difftest && .lake/build/bin/difftest
+      - name: Single-file amalgamation
+        run: python3 scripts/amalgamate.py > /tmp/all.lean && lake env lean /tmp/all.lean
+      - name: Report sources in sync; every documented theorem translated
+        run: scripts/report.sh
+
+  lean4checker:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install elan
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+            | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - run: lake build CosmicCovenant Tests
+      - name: Build lean4checker (tag matching the pinned toolchain)
+        run: |
+          git clone --depth 1 --branch v4.14.0 https://github.com/leanprover/lean4checker /tmp/l4c
+          (cd /tmp/l4c && lake build)
+      - name: Replay
+        run: |
+          lake env /tmp/l4c/.lake/build/bin/lean4checker CosmicCovenant
+          lake env /tmp/l4c/.lake/build/bin/lean4checker Tests
+          lake env /tmp/l4c/.lake/build/bin/lean4checker --fresh Tests.KernelTests
+
+  cbmc:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install CBMC 6.11.0
+        run: |
+          curl -sSfL -o cbmc.deb \
+            https://github.com/diffblue/cbmc/releases/download/cbmc-6.11.0/ubuntu-24.04-cbmc-6.11.0-Linux.deb
+          sudo apt-get install -y ./cbmc.deb
+      - name: Bit-precise equivalence and overflow freedom of c/ccp.c
+        run: scripts/cbmc.sh

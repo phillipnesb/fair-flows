@@ -1,0 +1,120 @@
+{
+ "seed": 20261130,
+ "params": {
+  "area_m": 10000.0,
+  "range_m": 1500.0,
+  "step_s": 60,
+  "ttl_steps": 360,
+  "copies": 8
+ },
+ "rows": [
+  {
+   "n": 10,
+   "messages": 600,
+   "violations": 0,
+   "max_handoffs": 10,
+   "handoff_bound": 29,
+   "flood3": {
+    "delivery": 0.13166666666666665,
+    "tx_per_msg": 5.4,
+    "median_latency_min": 0,
+    "p90_latency_min": 3
+   },
+   "flood7": {
+    "delivery": 0.13166666666666665,
+    "tx_per_msg": 5.411666666666667,
+    "median_latency_min": 0,
+    "p90_latency_min": 3
+   },
+   "relay": {
+    "delivery": 1.0,
+    "tx_per_msg": 9.745,
+    "median_latency_min": 55,
+    "p90_latency_min": 141
+   }
+  },
+  {
+   "n": 20,
+   "messages": 600,
+   "violations": 0,
+   "max_handoffs": 10,
+   "handoff_bound": 30,
+   "flood3": {
+    "delivery": 0.225,
+    "tx_per_msg": 9.126666666666667,
+    "median_latency_min": 0,
+    "p90_latency_min": 3
+   },
+   "flood7": {
+    "delivery": 0.245,
+    "tx_per_msg": 9.32,
+    "median_latency_min": 0,
+    "p90_latency_min": 2
+   },
+   "relay": {
+    "delivery": 1.0,
+    "tx_per_msg": 10.22,
+    "median_latency_min": 40,
+    "p90_latency_min": 116
+   }
+  },
+  {
+   "n": 40,
+   "messages": 600,
+   "violations": 0,
+   "max_handoffs": 10,
+   "handoff_bound": 31,
+   "flood3": {
+    "delivery": 0.42,
+    "tx_per_msg": 20.341666666666665,
+    "median_latency_min": 0,
+    "p90_latency_min": 2
+   },
+   "flood7": {
+    "delivery": 0.6516666666666666,
+    "tx_per_msg": 22.046666666666667,
+    "median_latency_min": 0,
+    "p90_latency_min": 2
+   },
+   "relay": {
+    "delivery": 1.0,
+    "tx_per_msg": 12.678333333333333,
+    "median_latency_min": 22,
+    "p90_latency_min": 104
+   }
+  },
+  {
+   "n": 80,
+   "messages": 600,
+   "violations": 0,
+   "max_handoffs": 10,
+   "handoff_bound": 32,
+   "flood3": {
+    "delivery": 0.6283333333333333,
+    "tx_per_msg": 38.31666666666667,
+    "median_latency_min": 0,
+    "p90_latency_min": 0
+   },
+   "flood7": {
+    "delivery": 0.935,
+    "tx_per_msg": 37.615,
+    "median_latency_min": 0,
+    "p90_latency_min": 0
+   },
+   "relay": {
+    "delivery": 1.0,
+    "tx_per_msg": 20.755,
+    "median_latency_min": 0,
+    "p90_latency_min": 84
+   }
+  }
+ ],
+ "time_on_air_ms": {
+  "16": 354.3,
+  "19": 395.3,
+  "40": 559.1,
+  "83": 886.8,
+  "119": 1132.5,
+  "219": 1869.8
+ }
+}

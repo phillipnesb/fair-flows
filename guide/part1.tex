@@ -1,0 +1,261 @@
+\begin{titlepage}
+\thispagestyle{empty}
+\vspace*{3cm}
+{\color{accent}\rule{\linewidth}{1.2pt}}\par\vspace{0.8cm}
+{\Huge\bfseries\color{accent} Reading \emph{Fair Flows}}\par\vspace{0.4cm}
+{\LARGE A companion guide to its mathematics,\\[2pt] significance and context}\par\vspace{0.4cm}
+{\large\color{muted} For the college reader who wants to understand every part, not just accept it}\par
+\vspace{0.8cm}{\color{accent}\rule{\linewidth}{0.4pt}}\par\vspace{1.2cm}
+\begin{tabular}{@{}lp{11.5cm}@{}}
+\textbf{Companion to} & \emph{Fair Flows: A Primer on Verified Sharing Mathematics and Speculative Technologies}\\
+\textbf{Library} & \texttt{cosmic-covenant} v1.4.0 (Lean 4)\\
+\textbf{Date} & 30 November 2026
+\end{tabular}
+\vfill
+\begin{tcolorbox}[colback=boxbg,colframe=rule,boxrule=0.4pt,arc=2pt]
+\small
+\textbf{What this guide does.} The primer is short on purpose: it states results and labels how
+well each is supported. This guide walks through it portion by portion and answers the questions a
+strong student should ask of each one. What does it say, in plain terms? Why should anyone care?
+Where does the idea come from, and what is it related to? Why is it true? Where could it mislead
+you? Each section ends with exercises; answers are at the back. Every number in this guide was
+recomputed by a script, and every Lean name was checked against the library.
+\end{tcolorbox}
+\end{titlepage}
+
+\tableofcontents
+\clearpage
+
+\section*{How to use this guide}\addcontentsline{toc}{section}{How to use this guide}
+\markboth{How to use this guide}{}
+You need what a good second-year student has: proofs by induction and contradiction, sums and
+inequalities, modular arithmetic, a little linear algebra and probability, and some programming. No
+background in Lean, game theory or computer architecture is assumed; each is introduced where it is
+needed.
+
+Read the guide next to the primer. Sections~\ref{sec:summary}--\ref{sec:appendix} follow the primer's
+own order. Four kinds of box recur:
+\begin{itemize}[leftmargin=1.2em,itemsep=1pt]
+\item \textcolor{accent}{\textbf{Why it matters}} --- the significance: what changes in the world, or in
+  your understanding, if the claim is true.
+\item \textcolor{warm}{\textbf{Context}} --- where the idea comes from and what it is related to.
+\item \textcolor{green}{\textbf{Try it}} --- exercises, from quick checks to small research problems.
+\item \textcolor{muted}{\textbf{Watch out}} --- the most likely way to misread the claim.
+\end{itemize}
+
+\subsection*{The project at a glance}
+The primer sits on top of a stack of work. Figure~\ref{fig:map} shows how the pieces depend on one
+another. Arrows point from what is used to what uses it.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw=accent, fill=boxbg, rounded corners=2pt, align=center, font=\small,
+    minimum width=3.3cm, minimum height=1.05cm, inner sep=3pt},
+  side/.style={draw=rule, fill=white, rounded corners=2pt, align=center, font=\small,
+    minimum width=3.3cm, minimum height=1.05cm, inner sep=3pt},
+  arr/.style={-{Stealth[length=2.2mm]}, color=muted, thick}]
+\node[box] (p1) {Part I\\ abstract core};
+\node[box, right=0.75cm of p1] (p2) {Part II\\ protocol vocabulary};
+\node[box, right=0.75cm of p2] (p3) {Part III\\ base 10 and base 2};
+\node[box, right=0.75cm of p3] (p4) {Part IV\\ design formulas};
+\node[side, below=1cm of p2] (c) {C implementation\\ (CBMC, difftest)};
+\node[side, below=1cm of p3] (rep) {Companion report\\ (every theorem)};
+\node[side, below=1cm of p4] (pr) {The primer\\ \emph{Fair Flows}};
+\node[side, below=1cm of pr] (sim) {Simulations\\ (\texttt{sim/})};
+\node[side, below=1cm of c] (guide) {This guide};
+\draw[arr] (p1) -- (p2); \draw[arr] (p2) -- (p3); \draw[arr] (p3) -- (p4);
+\draw[arr] (p2) -- (c); \draw[arr] (p3) -- (rep); \draw[arr] (p4) -- (pr); \draw[arr] (sim) -- (pr);
+\draw[arr] (pr.south west) -- (guide.east);
+\end{tikzpicture}
+\caption{The project. Parts I--IV are Lean 4 modules checked by the Lean kernel. The C code is tied
+to the Lean specification by a model checker and by differential testing. The simulations test the
+formulas empirically. The primer and the companion report explain the results.}
+\label{fig:map}
+\end{figure}
+
+% =================================================================================================
+\section{The big picture}\label{sec:big}
+\markboth{1\quad The big picture}{}
+Many systems share something that is conserved: energy among batteries, jobs among servers, water
+among tanks, money in an insurance pool. Each faces the same three questions. Will the sharing
+settle down, or slosh forever? Where does it settle, and how unequal is the result? Can it be done
+safely, so that nobody is pushed below a minimum and no arithmetic goes wrong?
+
+The library answers these questions for one simple rule (Section~\ref{sec:foundation}) and, unusually,
+it answers them with machine-checked proofs. That is the first thing to appreciate. A proof in Lean is
+checked step by step by a small program, the \emph{kernel}. A human referee can miss a gap; the kernel
+cannot skip one.
+
+\begin{why}
+Most claims about distributed algorithms are supported by a paper proof, a simulation, or both. Paper
+proofs of such algorithms are notoriously error-prone, and simulations only sample. A kernel-checked
+proof covers every case. Combined with a proof that the C code computes the same function, it closes
+the usual gap between ``the algorithm is correct'' and ``the program is correct''.
+\end{why}
+
+\begin{context}
+The idea of a small trusted checker is often called the \emph{de Bruijn criterion}, after N.~G. de
+Bruijn's Automath project of the late 1960s. Lean~4 (de Moura and Ullrich, 2021) follows it: elaborate
+tactics produce proof terms, and a compact kernel re-checks every term.
+\end{context}
+
+% =================================================================================================
+\section{Summary: what the primer claims, and how to weigh it}\label{sec:summary}
+\markboth{2\quad Summary}{}
+The primer's summary makes three kinds of statement, and the distinction between them is the most
+important idea in the document.
+\begin{enumerate}[leftmargin=1.4em,itemsep=2pt]
+\item \textbf{Nine formulas are proved.} They hold for every input, without exception, given the stated
+  hypotheses.
+\item \textbf{Simulations found no violations and measured tightness.} That ``no violations'' was
+  guaranteed in advance by the proofs. The new information is \emph{how close} typical runs come to
+  each bound: the traffic bound is used to 98.8--99.8\%, the diameter law is often met exactly.
+\item \textbf{Applications are speculative.} They inherit the arithmetic guarantees, not the success.
+\end{enumerate}
+
+\begin{why}
+A bound you can prove but that is never approached is a weak design tool; a bound that real runs nearly
+meet is a strong one, because it doubles as a prediction. The simulations turn two of the theorems
+(F3 and F5) from safety nets into forecasts.
+\end{why}
+
+\begin{pitfall}
+``Zero violations in 380 runs'' is not evidence for the theorems; they cannot be violated. It is
+evidence that the \emph{simulation code} implements the same rule as the theorems. That is still worth
+having: it is how you find a bug in a simulator.
+\end{pitfall}
+
+% =================================================================================================
+\section{How to read: labels and notation}\label{sec:howto}
+\markboth{3\quad How to read}{}
+The four labels (Proved, Tested, Standard, Speculative) are a discipline worth copying in your own
+work. They separate what you know from what you suspect, and they tell a reader exactly what evidence
+would change each claim.
+
+Most of the notation is ordinary. Two symbols deserve a closer look.
+
+\subsubsection*{Truncated subtraction}
+On the natural numbers, $x \tsub y = \max(x-y, 0)$. It is what subtraction becomes when negative
+numbers do not exist, and it is how Lean's \lean{Nat} subtraction behaves. Many lemmas in the library
+exist only to handle the case $y > x$ correctly.
+
+\subsubsection*{The excess $E$}
+The primer defines $Q = \sum_i f_i^2$ and $E = Q - \lfloor S^2/n \rfloor$. Why subtract
+$\lfloor S^2/n\rfloor$? Recall the population variance $\operatorname{Var}(f) = \frac{1}{n}\sum_i
+(f_i - \bar f)^2$ with $\bar f = S/n$. Expanding the square gives the identity
+\[
+  n \operatorname{Var}(f) \;=\; \sum_i f_i^2 - \frac{S^2}{n} \;=\; Q - \frac{S^2}{n}.
+\]
+So $E$ is $n$ times the variance, up to rounding:
+\[
+  0 \;\le\; E - n\operatorname{Var}(f) \;=\; \frac{S^2}{n} - \Bigl\lfloor \frac{S^2}{n} \Bigr\rfloor \;<\; 1.
+\]
+$E$ is therefore the natural measure of inequality for a fixed total, written in integers so that a
+proof assistant can reason about it without fractions. For the running example
+$f = (40, 12, 20)$: $Q = 2144$, $S^2/n = 5184/3 = 1728$ exactly, so $E = 416$ and the variance is
+$416/3 \approx 138.7$.
+
+\begin{tryit}
+\ex Compute $E$ for $(4, 0, 0)$, and the gap $E - n\operatorname{Var}$.
+
+\ex Show that $E = 0$ if and only if all the $f_i$ are equal, and find a two-agent state with $E = 1$.
+\end{tryit}
+
+% =================================================================================================
+\section{Part 1: the foundation}\label{sec:foundation}
+\markboth{4\quad Part 1: the foundation}{}
+\subsection{The rule}
+The whole theory rests on one move between a giver $u$ and a receiver $v$ holding $x = f_u$ and
+$y = f_v$:
+\[
+  t \;=\; \min\bigl(x \tsub c,\ \hg(x, y)\bigr), \qquad
+  \hg(x,y) = \begin{cases}\lfloor (x-y)/2\rfloor & \text{if } y + 2 \le x,\\ 0 & \text{otherwise.}\end{cases}
+\]
+The giver hands over half the gap, rounded down, but never so much that it falls below the floor $c$.
+Two design choices are hidden here, and both matter:
+\begin{itemize}[leftmargin=1.2em,itemsep=1pt]
+\item \textbf{Half, not all.} Since $2t \le x - y$, after the move $x - t \ge y + t$: the giver is still
+  at least as well off as the receiver. The move never \emph{reverses} the order of the two.
+\item \textbf{Rounded down, with a dead zone.} When $x - y \le 1$ nothing moves. Without that dead
+  zone, integer amounts could oscillate forever (a difference of 1 would bounce back and forth).
+\end{itemize}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{fig_running.pdf}
+\caption{The running example. Agent 0 gives $t = \min(40-10, \lfloor 28/2\rfloor) = 14$ to agent 1. Agent
+2 then has nothing to give agent 1, because $\hg(20, 26) = 0$. The total $S$ is unchanged; the potential $Q$
+and the excess $E$ fall.}
+\label{fig:running}
+\end{figure}
+
+\begin{context}
+A transfer from a richer to a poorer person that does not reverse their ranks is a
+\emph{Pigou--Dalton transfer}, named for A.~C. Pigou (1912) and H. Dalton (1920), who argued that any
+reasonable inequality measure must fall under such a transfer. The theory of \emph{majorization}
+(Hardy, Littlewood and P\'olya, \emph{Inequalities}, 1934) shows that one distribution is reachable
+from another by such transfers exactly when it is ``more equal'' in a precise sense. The guarded move
+is an integer Pigou--Dalton transfer with a floor.
+\end{context}
+
+\subsection{Why it settles: potentials}
+Expand the squares. If $t$ units move from $x$ to $y$,
+\[
+  (x - t)^2 + (y + t)^2 \;=\; x^2 + y^2 - 2t\,(x - y - t).
+\]
+When $t \ge 1$ and $2t \le x - y$, the subtracted term is at least $2t^2 \ge 2$. So every productive
+move lowers $Q$ by at least 2, while $S$ stays fixed. A natural number cannot decrease forever, so
+only finitely many productive moves are possible: at most $\lfloor Q_0 / 2\rfloor$, and in fact at
+most $\lfloor E_0/2\rfloor$, because $E$ falls by the same amount as $Q$ when $S$ is fixed.
+
+\begin{context}
+A quantity that must decrease along every step of a dynamical system is a \emph{Lyapunov function},
+after A.~M. Lyapunov's 1892 thesis on the stability of motion. In algorithm analysis the same idea
+appears as the \emph{potential method} of amortized analysis (R.~E. Tarjan, 1985). Here $Q$ plays both
+roles: it proves convergence and it counts work.
+\end{context}
+
+\subsection{Where it settles: equilibria and profiles}
+A sweep changes nothing exactly when every scheduled pair satisfies $f_u \le f_v + 1$
+(\lean{sweep\_eq\_self\_iff\_balanced}). If the schedule contains every ordered pair (a \emph{complete}
+schedule), all values must then lie within 1 of each other, so they are $\lfloor S/n\rfloor$ or
+$\lfloor S/n\rfloor + 1$, and counting shows exactly $S \bmod n$ agents hold the larger value. This is
+the integer version of ``everyone ends at the average''.
+
+\begin{why}
+The final \emph{assignment} (who holds what) depends on the order of moves; the primer's companion
+tests exhibit two orders with different outcomes. The \emph{profile} (how many hold each value) does not.
+Knowing exactly which properties are order-independent is what lets you build on the rule without
+controlling the order.
+\end{why}
+
+\subsection{Shocks and the care game}
+Two extensions complete Part 1. A \emph{shock} removes up to $e$ units in transit; a buffer $\gamma$
+absorbs it. The theorem \lean{mutualAidShockStep\_eq\_of\_resilience} says that when the buffer covers
+the worst shock plus the worst harm, the shocked move is identical to the plain one.
+
+The \emph{care game} asks why agents would follow the rule at all. Each of two players chooses Care or
+Defect. Mutual care pays $B$ each; defecting against a carer pays $(B + S) \tsub P$, where $S$ is the
+temptation and $P$ a penalty. The library proves that when $0 < B$ and $S < P$, mutual care is the
+\emph{unique strict} Nash equilibrium (\lean{strict\_nash\_iff\_care}).
+
+\begin{context}
+A Nash equilibrium (J. Nash, 1950) is a strategy profile from which no player gains by deviating
+alone; it is \emph{strict} if every deviation strictly loses. With $P = 0$ and $S > 0$ the game is a
+prisoner's-dilemma-like trap where defecting tempts; the penalty $P$ is what turns care into the
+stable choice. Section~\ref{sec:f7} returns to this with repeated play.
+\end{context}
+
+\begin{tryit}
+\ex Starting from $(9, 0, 0)$ with floor 0, compute one sweep with schedule $[(0,1),(1,2)]$, then with
+the reversed schedule $[(1,2),(0,1)]$. Which properties of the two results agree?
+
+\ex Prove that a guarded move never reverses order: $x - t \ge y + t$.
+
+\ex Why is the dead zone needed? Find a rule without it (always move $\lceil (x-y)/2\rceil$) and an
+integer state on which it never settles.
+
+\ex Using the potential argument, give an upper bound on the number of productive moves from
+$(40,12,20)$, and compare it with the actual number.
+\end{tryit}

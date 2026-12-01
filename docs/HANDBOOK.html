@@ -1,0 +1,1109 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="" xml:lang="">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <meta name="dcterms.date" content="2026-11-30" />
+  <title>Cosmic Covenant Handbook</title>
+  <style>
+    html {
+      color: #1a1a1a;
+      background-color: #fdfdfd;
+    }
+    body {
+      margin: 0 auto;
+      max-width: 36em;
+      padding-left: 50px;
+      padding-right: 50px;
+      padding-top: 50px;
+      padding-bottom: 50px;
+      hyphens: auto;
+      overflow-wrap: break-word;
+      text-rendering: optimizeLegibility;
+      font-kerning: normal;
+    }
+    @media (max-width: 600px) {
+      body {
+        font-size: 0.9em;
+        padding: 12px;
+      }
+      h1 {
+        font-size: 1.8em;
+      }
+    }
+    @media print {
+      html {
+        background-color: white;
+      }
+      body {
+        background-color: transparent;
+        color: black;
+        font-size: 12pt;
+      }
+      p, h2, h3 {
+        orphans: 3;
+        widows: 3;
+      }
+      h2, h3, h4 {
+        page-break-after: avoid;
+      }
+    }
+    p {
+      margin: 1em 0;
+    }
+    a {
+      color: #1a1a1a;
+    }
+    a:visited {
+      color: #1a1a1a;
+    }
+    img {
+      max-width: 100%;
+    }
+    h1, h2, h3, h4, h5, h6 {
+      margin-top: 1.4em;
+    }
+    h5, h6 {
+      font-size: 1em;
+      font-style: italic;
+    }
+    h6 {
+      font-weight: normal;
+    }
+    ol, ul {
+      padding-left: 1.7em;
+      margin-top: 1em;
+    }
+    li > ol, li > ul {
+      margin-top: 0;
+    }
+    blockquote {
+      margin: 1em 0 1em 1.7em;
+      padding-left: 1em;
+      border-left: 2px solid #e6e6e6;
+      color: #606060;
+    }
+    code {
+      font-family: Menlo, Monaco, Consolas, 'Lucida Console', monospace;
+      font-size: 85%;
+      margin: 0;
+      hyphens: manual;
+    }
+    pre {
+      margin: 1em 0;
+      overflow: auto;
+    }
+    pre code {
+      padding: 0;
+      overflow: visible;
+      overflow-wrap: normal;
+    }
+    .sourceCode {
+     background-color: transparent;
+     overflow: visible;
+    }
+    hr {
+      background-color: #1a1a1a;
+      border: none;
+      height: 1px;
+      margin: 1em 0;
+    }
+    table {
+      margin: 1em 0;
+      border-collapse: collapse;
+      width: 100%;
+      overflow-x: auto;
+      display: block;
+      font-variant-numeric: lining-nums tabular-nums;
+    }
+    table caption {
+      margin-bottom: 0.75em;
+    }
+    tbody {
+      margin-top: 0.5em;
+      border-top: 1px solid #1a1a1a;
+      border-bottom: 1px solid #1a1a1a;
+    }
+    th {
+      border-top: 1px solid #1a1a1a;
+      padding: 0.25em 0.5em 0.25em 0.5em;
+    }
+    td {
+      padding: 0.125em 0.5em 0.25em 0.5em;
+    }
+    header {
+      margin-bottom: 4em;
+      text-align: center;
+    }
+    #TOC li {
+      list-style: none;
+    }
+    #TOC ul {
+      padding-left: 1.3em;
+    }
+    #TOC > ul {
+      padding-left: 0;
+    }
+    #TOC a:not(:hover) {
+      text-decoration: none;
+    }
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+    /* CSS for syntax highlighting */
+    pre > code.sourceCode { white-space: pre; position: relative; }
+    pre > code.sourceCode > span { line-height: 1.25; }
+    pre > code.sourceCode > span:empty { height: 1.2em; }
+    .sourceCode { overflow: visible; }
+    code.sourceCode > span { color: inherit; text-decoration: inherit; }
+    div.sourceCode { margin: 1em 0; }
+    pre.sourceCode { margin: 0; }
+    @media screen {
+    div.sourceCode { overflow: auto; }
+    }
+    @media print {
+    pre > code.sourceCode { white-space: pre-wrap; }
+    pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+    }
+    pre.numberSource code
+      { counter-reset: source-line 0; }
+    pre.numberSource code > span
+      { position: relative; left: -4em; counter-increment: source-line; }
+    pre.numberSource code > span > a:first-child::before
+      { content: counter(source-line);
+        position: relative; left: -1em; text-align: right; vertical-align: baseline;
+        border: none; display: inline-block;
+        -webkit-touch-callout: none; -webkit-user-select: none;
+        -khtml-user-select: none; -moz-user-select: none;
+        -ms-user-select: none; user-select: none;
+        padding: 0 4px; width: 4em;
+        color: #aaaaaa;
+      }
+    pre.numberSource { margin-left: 3em; border-left: 1px solid #aaaaaa;  padding-left: 4px; }
+    div.sourceCode
+      {   }
+    @media screen {
+    pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+    }
+    code span.al { color: #ff0000; font-weight: bold; } /* Alert */
+    code span.an { color: #60a0b0; font-weight: bold; font-style: italic; } /* Annotation */
+    code span.at { color: #7d9029; } /* Attribute */
+    code span.bn { color: #40a070; } /* BaseN */
+    code span.bu { color: #008000; } /* BuiltIn */
+    code span.cf { color: #007020; font-weight: bold; } /* ControlFlow */
+    code span.ch { color: #4070a0; } /* Char */
+    code span.cn { color: #880000; } /* Constant */
+    code span.co { color: #60a0b0; font-style: italic; } /* Comment */
+    code span.cv { color: #60a0b0; font-weight: bold; font-style: italic; } /* CommentVar */
+    code span.do { color: #ba2121; font-style: italic; } /* Documentation */
+    code span.dt { color: #902000; } /* DataType */
+    code span.dv { color: #40a070; } /* DecVal */
+    code span.er { color: #ff0000; font-weight: bold; } /* Error */
+    code span.ex { } /* Extension */
+    code span.fl { color: #40a070; } /* Float */
+    code span.fu { color: #06287e; } /* Function */
+    code span.im { color: #008000; font-weight: bold; } /* Import */
+    code span.in { color: #60a0b0; font-weight: bold; font-style: italic; } /* Information */
+    code span.kw { color: #007020; font-weight: bold; } /* Keyword */
+    code span.op { color: #666666; } /* Operator */
+    code span.ot { color: #007020; } /* Other */
+    code span.pp { color: #bc7a00; } /* Preprocessor */
+    code span.sc { color: #4070a0; } /* SpecialChar */
+    code span.ss { color: #bb6688; } /* SpecialString */
+    code span.st { color: #4070a0; } /* String */
+    code span.va { color: #19177c; } /* Variable */
+    code span.vs { color: #4070a0; } /* VerbatimString */
+    code span.wa { color: #60a0b0; font-weight: bold; font-style: italic; } /* Warning */
+  </style>
+</head>
+<body>
+<header id="title-block-header">
+<h1 class="title">Cosmic Covenant Handbook</h1>
+<p class="subtitle">One reference for everything in the bundle: what it
+is, what is proved, how to run it, and where it stops</p>
+<p class="date">30 November 2026</p>
+</header>
+<h1 id="what-this-is">1. What this is</h1>
+<p>Cosmic Covenant is a machine-checked theory of sharing a conserved
+resource fairly and safely, plus working software built on it.
+Everything rests on one rule, the <em>guarded move</em>: a holder with
+more gives half the difference to a holder with less, but never drops
+below a floor.</p>
+<pre><code>t = min(x - c, hg(x, y))        hg(x, y) = (x - y) div 2  if y + 2 &lt;= x,  else 0</code></pre>
+<p>From that rule the Lean 4 library proves conservation, a guaranteed
+minimum, convergence, where the system settles, and that fixed-width
+machine arithmetic never overflows. The software then uses the same rule
+three times: to share processor credits between tasks (the kernel), to
+share copies of a message between radios (the relay and messenger), and
+as the yardstick an observer checks traffic against (the witness).</p>
+<p><strong>One command verifies the bundle:</strong>
+<code>python3 verify.py</code> (Section 10).</p>
+<p><strong>Why it exists.</strong> Sharing goes wrong in familiar ways:
+someone is drained, something is quietly skimmed, nobody can check. The
+aim here is modest and concrete: rules for sharing whose promises can be
+checked by anyone, and tools small enough to read in an afternoon.</p>
+<h2 id="how-much-to-trust-each-part">How much to trust each part</h2>
+<p>Every claim in this bundle carries one of four labels.</p>
+<table>
+<colgroup>
+<col style="width: 50%" />
+<col style="width: 50%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Label</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Proved</td>
+<td>A Lean theorem, checked by the Lean kernel, using only the axioms
+<code>propext</code> and <code>Quot.sound</code></td>
+</tr>
+<tr class="even">
+<td>Tested</td>
+<td>Asserted by code on every verification run; failures stop the
+run</td>
+</tr>
+<tr class="odd">
+<td>Simulated</td>
+<td>Measured in a model with stated assumptions; not a field
+measurement</td>
+</tr>
+<tr class="even">
+<td>Speculative</td>
+<td>An idea or application that has not been tested</td>
+</tr>
+</tbody>
+</table>
+<h1 id="map-of-the-bundle">2. Map of the bundle</h1>
+<table>
+<colgroup>
+<col style="width: 19%" />
+<col style="width: 22%" />
+<col style="width: 38%" />
+<col style="width: 19%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Part</th>
+<th>Where</th>
+<th>What it is</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>I Abstract core</td>
+<td><code>Abstract/</code></td>
+<td>The mathematics of the guarded move</td>
+<td>Proved</td>
+</tr>
+<tr class="even">
+<td>II Protocol</td>
+<td><code>Protocol/</code></td>
+<td>The same results in protocol vocabulary; the care game</td>
+<td>Proved</td>
+</tr>
+<tr class="odd">
+<td>III Representations</td>
+<td><code>Representations/</code></td>
+<td>Base-10 by hand, base-2 by circuit, w-bit registers</td>
+<td>Proved</td>
+</tr>
+<tr class="even">
+<td>IV Design formulas</td>
+<td><code>Applications/Design</code></td>
+<td>Dissipation law, traffic bound, minimal sanction, sizing,
+checksum</td>
+<td>Proved</td>
+</tr>
+<tr class="odd">
+<td>V Relay</td>
+<td><code>Applications/Relay</code></td>
+<td>Store-and-forward messaging with a copy budget</td>
+<td>Proved rules; simulated performance</td>
+</tr>
+<tr class="even">
+<td>VI System rules</td>
+<td><code>Applications/System</code></td>
+<td>The rules the software below must obey</td>
+<td>Proved</td>
+</tr>
+<tr class="odd">
+<td>VII Parallel moves</td>
+<td><code>Applications/Parallel</code></td>
+<td>Moves on disjoint pairs commute</td>
+<td>Proved</td>
+</tr>
+<tr class="even">
+<td>VIII Commons</td>
+<td><code>Applications/Commons</code></td>
+<td>Lossy transfers; protected accounts</td>
+<td>Proved</td>
+</tr>
+<tr class="odd">
+<td>Commons toolkit</td>
+<td><code>commons/</code></td>
+<td>Fair shares, pool, microgrid, steward, signed claims</td>
+<td>Tested against IV and VIII</td>
+</tr>
+<tr class="even">
+<td>Kernel</td>
+<td><code>system/</code> kernel</td>
+<td>Deterministic task kernel with conserved credits and
+capabilities</td>
+<td>Tested against VI</td>
+</tr>
+<tr class="odd">
+<td>Messenger</td>
+<td><code>system/</code> messenger</td>
+<td>Encrypted messaging, signed copy grants, Kind Delivery</td>
+<td>Tested against V and VI</td>
+</tr>
+<tr class="even">
+<td>Witness</td>
+<td><code>system/</code> witness</td>
+<td>Observer-independent assessment of relay traffic</td>
+<td>Tested against V and VI</td>
+</tr>
+<tr class="odd">
+<td>C implementation</td>
+<td><code>c/</code></td>
+<td>Reference C code for the guarded move</td>
+<td>Proved equal to the Lean specification by CBMC</td>
+</tr>
+</tbody>
+</table>
+<p>Lean paths are under <code>CosmicCovenant/</code>; the relay
+simulation is <code>sim/relay_sim.py</code>.</p>
+<p>Documents in <code>docs/</code>: the primer <em>Fair Flows</em>
+(start here for ideas), the companion guide (for students), <em>Human
+and Machine Arithmetic</em> (every theorem in base 10 and base 2),
+<em>Covenant Relay</em> (the messaging protocol), and this handbook.</p>
+<h1 id="the-mathematics-in-one-page">3. The mathematics in one page</h1>
+<p>For amounts f = (f1, …, fn), let S be the total, Q the sum of
+squares, and E = Q - (S*S div n). E is n times the variance up to
+rounding; it is 0 only when everyone holds the same.</p>
+<table>
+<colgroup>
+<col style="width: 18%" />
+<col style="width: 36%" />
+<col style="width: 45%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Result</th>
+<th>Statement</th>
+<th>Lean name</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Conservation</td>
+<td>S never changes</td>
+<td><code>sweep_sumOver</code></td>
+</tr>
+<tr class="even">
+<td>Floor</td>
+<td>nobody at or above c is pushed below c</td>
+<td><code>sweep_lower_bound</code></td>
+</tr>
+<tr class="odd">
+<td>Descent</td>
+<td>each productive move lowers Q and E by at least 2</td>
+<td><code>guardedShift_drop_or_eq</code></td>
+</tr>
+<tr class="even">
+<td>Exact ledger</td>
+<td>E after k rounds + dissipation = E at the start</td>
+<td><code>excess_iter_add_epochDissipation</code></td>
+</tr>
+<tr class="odd">
+<td>Clock</td>
+<td>at most E div 2 productive moves, in any order</td>
+<td><code>productiveCount_le</code></td>
+</tr>
+<tr class="even">
+<td>Equilibrium</td>
+<td>settled exactly when every scheduled pair is within 1</td>
+<td><code>sweep_eq_self_iff_balanced</code></td>
+</tr>
+<tr class="odd">
+<td>Profile</td>
+<td>complete schedule: everyone ends at S div n or S div n + 1</td>
+<td><code>sweep_reaches_profile</code></td>
+</tr>
+<tr class="even">
+<td>Diameter law</td>
+<td>final spread is at most the network diameter</td>
+<td><code>sweep_reaches_spread_le</code></td>
+</tr>
+<tr class="odd">
+<td>No overflow</td>
+<td>register arithmetic equals exact arithmetic at every width</td>
+<td><code>Machine.toNat_sweepBV</code></td>
+</tr>
+<tr class="even">
+<td>Checksum</td>
+<td>a single changed register always changes the wrap-around sum</td>
+<td><code>regSum_ne_of_single_change</code></td>
+</tr>
+<tr class="odd">
+<td>Minimal sanction</td>
+<td>penalty S - r*B (truncated at 0) deters, nothing smaller does</td>
+<td><code>minimal_sanction_deters</code></td>
+</tr>
+<tr class="even">
+<td>Parallel moves</td>
+<td>moves on disjoint pairs give the same result in either order</td>
+<td><code>Parallel.guardedShift_comm</code></td>
+</tr>
+</tbody>
+</table>
+<p>Running example used throughout: (40, 12, 20) with floor 10 becomes
+(26, 26, 20); the total stays 72 and E falls from 416 to 24.</p>
+<h1 id="the-kernel">4. The kernel</h1>
+<p><strong>Purpose.</strong> A small operating-system core that people’s
+programs and autonomous agents can use the same way, on any machine that
+runs Python 3. It is a kernel core, not a full operating system: it has
+no device drivers, file system or hardware boot. It runs as a library on
+a host.</p>
+<p><strong>Design.</strong></p>
+<ul>
+<li><em>Tasks</em> are Python generators. A task asks for a service by
+yielding a request: <code>('send', cap, msg)</code>,
+<code>('recv',)</code>, <code>('spawn', fn, name)</code>,
+<code>('give', cap, to_cap)</code>, <code>('yield',)</code>.</li>
+<li><em>Capabilities</em> are unforgeable tokens. A task can only send
+to a mailbox it holds a capability for. There is no global namespace to
+abuse; authority is passed explicitly.</li>
+<li><em>Credits.</em> Every step costs one credit. Spent credits return
+to a pool. At the start of each epoch the pool and all tasks are
+rebalanced with the guarded move over every pair.</li>
+<li><em>Determinism.</em> Integers only, no clock, no randomness, no
+threads. The same inputs give the same run everywhere.</li>
+<li><em>Log.</em> Every event is appended to a hash-chained log. Two
+observers who compare one hash know they saw the same history. Observers
+can attach <em>taps</em> that receive each record.</li>
+</ul>
+<p><strong>Guarantees.</strong></p>
+<table>
+<colgroup>
+<col style="width: 50%" />
+<col style="width: 50%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Guarantee</th>
+<th>Basis</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>The credit total never changes</td>
+<td>Proved: <code>System.rebalance_conserves</code>; asserted every
+epoch</td>
+</tr>
+<tr class="even">
+<td>Rebalancing never pushes an account below the floor</td>
+<td>Proved: <code>System.rebalance_floor</code></td>
+</tr>
+<tr class="odd">
+<td>Every task starts each epoch with S div n or S div n + 1 credits: no
+starvation, even beside a task that never yields</td>
+<td>Proved: <code>System.rebalance_fair</code>; tested</td>
+</tr>
+<tr class="even">
+<td>A send without a valid capability is denied and logged</td>
+<td>Tested (forged and non-capability values)</td>
+</tr>
+<tr class="odd">
+<td>Same inputs, same log hash</td>
+<td>Tested</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Use.</strong></p>
+<div class="sourceCode" id="cb2"><pre
+class="sourceCode python"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> covenant_kernel <span class="im">import</span> Kernel</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> hello(me):</span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    <span class="cf">yield</span> (<span class="st">&#39;yield&#39;</span>,)</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>k <span class="op">=</span> Kernel(total_credits<span class="op">=</span><span class="dv">100</span>)</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>k.spawn(hello, <span class="st">&#39;hello&#39;</span>)</span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(k.run())          <span class="co"># the log hash</span></span></code></pre></div>
+<p><strong>Limits.</strong> Python generators share one address space,
+so isolation relies on tasks using only the request interface; a hostile
+Python task can break out. Real isolation needs a host mechanism
+(processes, WebAssembly, a hypervisor). The kernel code itself is
+tested, not proved.</p>
+<h1 id="the-relay">5. The relay</h1>
+<p><strong>Problem.</strong> Today’s LoRa mesh radios deliver a message
+only if a chain of radios is in range when it is sent.</p>
+<p><strong>Rule.</strong> If the normal flood is not acknowledged, the
+sender stores the message with a budget of 8 copies. A holder with x
+copies meeting a device with y copies grants t = min(x - 1, hg(x, y))
+and keeps the rest. A holder in range of the destination delivers.</p>
+<table>
+<colgroup>
+<col style="width: 50%" />
+<col style="width: 50%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Guarantee</th>
+<th>Lean name</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Never more than 8 copies in the network, in any order of
+meetings</td>
+<td><code>Relay.copies_conserved</code></td>
+</tr>
+<tr class="even">
+<td>A holder never gives away its last copy</td>
+<td><code>Relay.holders_keep_copies</code></td>
+</tr>
+<tr class="odd">
+<td>At most (L<em>L - L</em>L div n) div 2 hand-overs per message</td>
+<td><code>Relay.handoffs_le</code></td>
+</tr>
+<tr class="even">
+<td>Wrap-around sequence numbers compare correctly within half their
+range</td>
+<td><code>Relay.seqLt_of_lt</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Simulated performance</strong> (model: devices walking in 100
+square km, 1.5 km radio range, no collisions): the relay delivered all
+2,400 messages within 6 hours; flooding at the default hop limit
+delivered 13 to 63 percent. The cost is delay: a median of 55 minutes
+with 10 devices. These numbers are a model, not a field test. Details:
+<code>docs/Covenant-Relay.pdf</code>.</p>
+<h1 id="the-messenger">6. The messenger</h1>
+<p><strong>Security.</strong> The messenger uses only standard
+primitives from the widely used <code>cryptography</code> package:
+Ed25519 signatures, X25519 key agreement, HKDF-SHA256 and
+ChaCha20-Poly1305. A message is encrypted to the recipient with a fresh
+one-time key and signed by the sender. Relays carry ciphertext only.</p>
+<p>What is new is that <strong>every copy grant is signed</strong>. A
+grant states the giver, the receiver, a per-message grant number, how
+many copies the giver has received and given so far, and the amount.
+This closes the gap noted in the relay design: a relay can no longer lie
+about its copy count without producing signed evidence against itself
+(Section 7).</p>
+<p><strong>Kind Delivery.</strong> These are the “empathetic” rules.
+They are protocol rules that protect the people at both ends, each
+enforced in code and tested.</p>
+<table>
+<colgroup>
+<col style="width: 50%" />
+<col style="width: 50%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Rule</th>
+<th>What it means in practice</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Honest status</td>
+<td>“Delivered” appears only after the recipient’s signed
+acknowledgement verifies. A forged or third-party acknowledgement
+changes nothing. Otherwise the status is queued, carried or expired</td>
+</tr>
+<tr class="even">
+<td>Honest estimates</td>
+<td>Delivery estimates come from the recorded simulation and are
+labelled as a model; outside the simulated range the answer is “unknown”
+rather than a guess</td>
+</tr>
+<tr class="odd">
+<td>Quiet hours</td>
+<td>Non-urgent messages wait silently during the recipient’s quiet
+hours</td>
+</tr>
+<tr class="even">
+<td>Urgency is a budget</td>
+<td>Each sender has a small number of urgent tokens per recipient per
+day, so “urgent” cannot override quiet hours without limit; tokens are
+conserved</td>
+</tr>
+<tr class="odd">
+<td>Consent</td>
+<td>Read receipts are sent only if the recipient has turned them on</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Limits.</strong> No forward secrecy beyond the one-time
+sender key: if a recipient’s long-term key is stolen, past messages to
+them can be read. No group messaging. No key-verification ceremony is
+provided; users must confirm public keys out of band. The code has
+<strong>not had an independent security review</strong> and should not
+protect anything important until it has.</p>
+<h1 id="the-witness">7. The witness</h1>
+<p><strong>Purpose.</strong> A lightweight agent that reads relay
+traffic and tells any independent observer which claims are verified,
+unverifiable or contradicted.</p>
+<p><strong>What it judges.</strong> Protocol claims that signed frames
+can settle: who granted what, whether the proved copy rules were
+followed, whether a message was really delivered. It does
+<strong>not</strong> judge whether the content of a message is true;
+content is encrypted and outside its reach.</p>
+<p><strong>Why any observer can rely on it.</strong></p>
+<ul>
+<li>The report is a pure function of the <em>set</em> of validly signed
+frames. Order and duplicates do not matter; there is no clock,
+randomness or hidden state.</li>
+<li>Two observers with the same frames produce byte-identical reports,
+shown by one hash.</li>
+<li>Verdicts rest only on signatures and arithmetic that anyone can
+re-check.</li>
+<li>“Contradicted” is a proof: signed statements that cannot all be
+true. It survives any further evidence. A frame with a bad signature
+proves nothing about the person it names, so it is ignored and only
+counted.</li>
+</ul>
+<p><strong>Checks on each grant</strong> (the two inequalities are
+theorems <code>System.grant_keeps_one</code> and
+<code>System.grant_le_half_gap</code>): the amount is at least 1; the
+giver keeps one copy; the grant does not pass the midpoint; the giver’s
+holding does not exceed the message budget; grant numbers are not
+reused; later grants do not reuse earlier copies.</p>
+<table>
+<colgroup>
+<col style="width: 50%" />
+<col style="width: 50%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Verdict</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>verified</td>
+<td>Every observed claim is signed, follows the rules and is backed by
+observed frames</td>
+</tr>
+<tr class="even">
+<td>unverifiable</td>
+<td>Nothing contradicts, but backing frames were not observed</td>
+</tr>
+<tr class="odd">
+<td>contradicted</td>
+<td>Signed frames break a proved rule or conflict with each other</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Tested attacks, all detected:</strong> double-spending a
+grant number, giving away the last copy, passing the midpoint, claiming
+more copies than the budget, reusing copies in a later grant, and an
+origin budget above the cap. Each stays contradicted when other honest
+frames are added or removed.</p>
+<p><strong>Use.</strong>
+<code>python3 system/covenant_witness.py &lt; frames.jsonl</code> prints
+the report. Inside the kernel, attach it as a tap. Use it only on
+traffic you operate or are authorised to observe.</p>
+<p><strong>Limits.</strong> It cannot see what it was not shown: a cheat
+whose conflicting frames are never observed together is “unverifiable”,
+not “contradicted”. Colluding devices that never publish conflicting
+frames are not detected.</p>
+<h1 id="design-formulas-for-builders">8. Design formulas for
+builders</h1>
+<table>
+<colgroup>
+<col style="width: 50%" />
+<col style="width: 50%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Formula</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>F1 Conservation and floor</td>
+<td>Promise participants a guaranteed minimum</td>
+</tr>
+<tr class="even">
+<td>F2 Dissipation law: E(k) + D(k) = E(0)</td>
+<td>Audit progress step by step</td>
+</tr>
+<tr class="odd">
+<td>F3 Traffic bound: 2<em>sum(t) &lt;= 2</em>sum(t*t) &lt;= E(0)</td>
+<td>Cap the lifetime cost of balancing; simulations use 98.8 to 99.8
+percent of the squared bound</td>
+</tr>
+<tr class="even">
+<td>F4 Clock: productive moves &lt;= E(0) div 2</td>
+<td>Worst-case settling budget in any order</td>
+</tr>
+<tr class="odd">
+<td>F5 Diameter law: spread &lt;= diameter</td>
+<td>Choose a network shape for a target equality</td>
+</tr>
+<tr class="even">
+<td>F6 Resilience: buffer &gt;= worst shock + worst harm</td>
+<td>Size reserves so shocks cost nothing</td>
+</tr>
+<tr class="odd">
+<td>F7 Minimal sanction: P = S - r*B</td>
+<td>Concentrate enforcement at the end of an interaction</td>
+</tr>
+<tr class="even">
+<td>F8 Register sizing: n &lt;= 2^k values below 2^w total below
+2^(w+k)</td>
+<td>Size accumulators</td>
+</tr>
+<tr class="odd">
+<td>F9 Checksum integrity</td>
+<td>Detect any single-register error with one w-bit sum</td>
+</tr>
+<tr class="even">
+<td>F10 Radix economy</td>
+<td>Base 3 is the cheapest integer base by digit cost (standard
+result)</td>
+</tr>
+</tbody>
+</table>
+<p>F1 to F9 are proved; F10 is standard mathematics checked
+numerically.</p>
+<h1 id="the-commons-toolkit">9. The commons toolkit</h1>
+<p><code>commons/covenant_commons.py</code> turns the formulas into
+small tools for sharing real things. Each is deterministic, uses whole
+numbers only, and is tested against a theorem on every run.</p>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Tool</th>
+<th>What it does</th>
+<th>Rests on</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>fair_shares</code></td>
+<td>Divides a budget: everyone gets S div n or one more, exactly S mod n
+people get the extra</td>
+<td><code>System.rebalance_fair</code></td>
+</tr>
+<tr class="even">
+<td><code>Pool</code></td>
+<td>Mutual-aid pool: protected minimum, reserve rule, sanction schedule,
+hash-chained ledger, checksum, exact energy audit</td>
+<td>F1, F2, F6, F7, F9</td>
+</tr>
+<tr class="odd">
+<td><code>Microgrid</code></td>
+<td>Battery sharing over lines that lose part of what is sent; every
+home keeps its reserve; ledger <code>after + lost = before</code></td>
+<td><code>Commons.lossy_ledger</code>, <code>lossy_floor</code>,
+<code>lossy_pair_descent</code></td>
+</tr>
+<tr class="even">
+<td><code>Steward</code></td>
+<td>A commons with an ecosystem share that no trade can lower</td>
+<td><code>Commons.protected_never_decreases</code></td>
+</tr>
+<tr class="odd">
+<td><code>reserve_needed</code>, <code>minimal_sanction</code>,
+<code>max_final_gap</code></td>
+<td>The sizing formulas F6, F7 and F5</td>
+<td>Part IV</td>
+</tr>
+<tr class="even">
+<td><code>covenant_claims.py</code></td>
+<td>Signed measurements (trees planted, hectares protected): verified
+with two agreeing signers, contradicted when a signer signs two values
+or signers disagree, otherwise unverifiable; the same report for every
+observer</td>
+<td>Witness pattern, Section 7</td>
+</tr>
+</tbody>
+</table>
+<p>Try it:
+<code>python3 commons/covenant_commons.py shares 100 ana ben chi</code>.</p>
+<p><strong>New proofs behind it (Part VIII).</strong> With lossy
+transfers the total is no longer conserved, but the ledger is exact, the
+floor still holds, and every productive move still lowers the pair’s
+energy, so sharing still settles. An account that is never scheduled as
+a giver never decreases.</p>
+<p><strong>Limits.</strong> These are reference implementations of the
+arithmetic. A real microgrid has power electronics, safety limits and
+tariffs; a real pool has law and fraud; a real commons has measurement
+problems and politics. The claims tool cannot detect measurers who
+collude. Nothing here has been piloted.</p>
+<p><strong>On a phone.</strong>
+<code>phone/covenant-pocket-witness.html</code> is one self-contained
+page for any browser, offline. It re-implements the rules in JavaScript,
+tests them on about 98,000 fixed cases, and shows a report fingerprint
+that is the same on every device. It also shares units fairly,
+fingerprints a download, and draws the rule settling a ring of holders.
+It samples cases; it does not run the proofs.</p>
+<p>A six-session study course, <code>docs/COURSE.md</code>, walks a
+group through checking the mathematics themselves.</p>
+<h1 id="verifying-the-bundle">10. Verifying the bundle</h1>
+<pre><code>python3 verify.py                 # everything this machine has tools for
+python3 verify.py --tier quick    # Python only
+python3 verify.py --tier full     # adds difftest, independent replay, PDFs, CBMC
+python3 verify.py --strict        # treat a missing tool as a failure</code></pre>
+<p>Each step reports PASS, SKIP (tool missing, with the reason) or FAIL,
+and the run writes <code>verify-report.json</code>. Work happens in a
+temporary copy; the bundle is never modified.</p>
+<table>
+<colgroup>
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Step</th>
+<th>Tier</th>
+<th>Needs</th>
+<th>What it establishes</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>integrity</td>
+<td>quick</td>
+<td>Python</td>
+<td>Every file matches <code>MANIFEST.sha256</code></td>
+</tr>
+<tr class="even">
+<td>report-sources</td>
+<td>quick</td>
+<td>Python</td>
+<td>Generated Lean examples match their source</td>
+</tr>
+<tr class="odd">
+<td>coverage</td>
+<td>quick</td>
+<td>Python</td>
+<td>Every documented theorem has a base-10 and base-2 reading; every
+cited name exists</td>
+</tr>
+<tr class="even">
+<td>simulations</td>
+<td>quick</td>
+<td>Python</td>
+<td>380 runs, no proved formula violated, results reproduce</td>
+</tr>
+<tr class="odd">
+<td>relay-simulation</td>
+<td>quick</td>
+<td>Python</td>
+<td>2,400 messages, relay invariants hold, results reproduce</td>
+</tr>
+<tr class="even">
+<td>system-kernel</td>
+<td>quick</td>
+<td>Python</td>
+<td>Kernel is deterministic, conserving, fair and capability-safe</td>
+</tr>
+<tr class="odd">
+<td>commons</td>
+<td>quick</td>
+<td>Python</td>
+<td>Fair shares, pool, lossy microgrid and steward obey the proved
+rules</td>
+</tr>
+<tr class="even">
+<td>phone-page</td>
+<td>quick</td>
+<td>Python</td>
+<td>The phone page embeds the current checks; licence and pledge
+present</td>
+</tr>
+<tr class="odd">
+<td>guide-numbers</td>
+<td>quick</td>
+<td>Python</td>
+<td>Every number and exercise answer in the guide</td>
+</tr>
+<tr class="even">
+<td>system-messaging</td>
+<td>standard</td>
+<td><code>cryptography</code></td>
+<td>Encryption, Kind Delivery, witness verdicts and attack
+detection</td>
+</tr>
+<tr class="odd">
+<td>commons-claims</td>
+<td>standard</td>
+<td><code>cryptography</code></td>
+<td>Signed measurement claims: verdicts and observer-independence</td>
+</tr>
+<tr class="even">
+<td>phone-checks</td>
+<td>standard</td>
+<td>Node.js</td>
+<td>The phone checks pass and reproduce their fingerprint</td>
+</tr>
+<tr class="odd">
+<td>c-selftest</td>
+<td>standard</td>
+<td>C compiler</td>
+<td>C code equals the specification on 11.2 million cases</td>
+</tr>
+<tr class="even">
+<td>lean-single-file</td>
+<td>standard</td>
+<td>Lean</td>
+<td>The whole library checks from one file</td>
+</tr>
+<tr class="odd">
+<td>lake-build</td>
+<td>standard</td>
+<td>Lean</td>
+<td>Library, tests and the axiom audit, with no warnings</td>
+</tr>
+<tr class="even">
+<td>difftest</td>
+<td>full</td>
+<td>Lean + C</td>
+<td>Compiled C against Lean on 10.4 million cases</td>
+</tr>
+<tr class="odd">
+<td>lean4checker</td>
+<td>full</td>
+<td>lean4checker</td>
+<td>Independent replay of every proof</td>
+</tr>
+<tr class="even">
+<td>pdfs</td>
+<td>full</td>
+<td>XeLaTeX</td>
+<td>The report and guide rebuild cleanly</td>
+</tr>
+<tr class="odd">
+<td>cbmc</td>
+<td>full</td>
+<td>CBMC</td>
+<td>C equals the specification for all 64-bit inputs</td>
+</tr>
+</tbody>
+</table>
+<p>Lean is installed by <code>elan</code>, which reads the pinned
+version from <code>lean-toolchain</code>. A <code>Dockerfile</code>
+describes a complete environment.</p>
+<h1 id="what-is-not-claimed">11. What is not claimed</h1>
+<ul>
+<li><strong>No faster-than-light or “non-local” communication.</strong>
+Every message here travels by ordinary radio at ordinary speeds; the
+relay trades delay for delivery.</li>
+<li><strong>Proofs cover the definitions as written.</strong> Whether
+those definitions model a real grid, pool or radio network is a
+judgement, not a theorem. The proofs cover one transfer at a time, and
+simultaneous transfers on disjoint pairs (Part VII). Lossy transfers
+have a ledger, a floor and pair-level descent (Part VIII) but no
+convergence bound yet. Simultaneous transfers that share a holder are
+outside the proofs.</li>
+<li><strong>Simulations are models.</strong> No number in this bundle
+was measured on real radios.</li>
+<li><strong>The system software is tested, not proved.</strong> The
+kernel, messenger and witness are checked against the proved rules on
+thousands of randomised cases; their code is not itself verified.</li>
+<li><strong>Security is unreviewed.</strong> Standard primitives are
+used, but the protocol and code have had no independent review.</li>
+<li><strong>Not run here:</strong> the Dockerfile was not built, Windows
+and macOS were not tried, and the GitHub workflow has never
+executed.</li>
+<li><strong>Licence.</strong> The work is released under CC0-1.0 or 0BSD
+(<code>LICENSE</code>): free for any use. The person releasing it should
+confirm that grant; the file is not legal advice. <code>PLEDGE.md</code>
+is voluntary and has no legal force.</li>
+</ul>
+<h1 id="glossary">12. Glossary</h1>
+<table>
+<colgroup>
+<col style="width: 50%" />
+<col style="width: 50%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Term</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Guarded move</td>
+<td>Give min(x - c, half the gap); the one rule everything uses</td>
+</tr>
+<tr class="even">
+<td>Floor</td>
+<td>The guaranteed minimum; no move takes a giver below it</td>
+</tr>
+<tr class="odd">
+<td>Sweep</td>
+<td>One pass of guarded moves over a schedule of pairs</td>
+</tr>
+<tr class="even">
+<td>Excess E</td>
+<td>Sum of squares minus S*S div n; a whole-number measure of
+inequality</td>
+</tr>
+<tr class="odd">
+<td>Capability</td>
+<td>An unforgeable token that grants the right to send to one
+mailbox</td>
+</tr>
+<tr class="even">
+<td>Credit</td>
+<td>The kernel’s unit of processor time; conserved</td>
+</tr>
+<tr class="odd">
+<td>Grant</td>
+<td>A signed hand-over of message copies from one device to another</td>
+</tr>
+<tr class="even">
+<td>Copy budget</td>
+<td>The cap (8) on copies of one message in the network</td>
+</tr>
+<tr class="odd">
+<td>Witness</td>
+<td>The agent that classifies observed claims as verified, unverifiable
+or contradicted</td>
+</tr>
+<tr class="even">
+<td>Kind Delivery</td>
+<td>The messenger’s honesty, quiet-hours, urgency-budget and consent
+rules</td>
+</tr>
+<tr class="odd">
+<td>Axiom audit</td>
+<td>The build step that fails if any theorem uses an axiom beyond
+<code>propext</code> and <code>Quot.sound</code></td>
+</tr>
+</tbody>
+</table>
+</body>
+</html>

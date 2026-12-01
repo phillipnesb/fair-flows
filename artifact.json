@@ -1,0 +1,179 @@
+{
+ "name": "cosmic-covenant",
+ "version": "1.8.2",
+ "date": "2026-11-30",
+ "description": "Machine-checked theory of fair, safe sharing of a conserved resource: a Lean 4 library (Parts I-IV), a reference C implementation proved equal to its Lean specification, simulations, system software (deterministic task kernel, encrypted messenger with signed copy grants, observer-independent traffic witness) and documentation.",
+ "start_here": "START_HERE.md",
+ "verify": {
+  "command": "python3 verify.py",
+  "requires": "Python >= 3.8 (standard library only); further tools optional per tier",
+  "result": "exit status 0 = verified; machine-readable record in verify-report.json",
+  "tiers": {
+   "quick": {
+    "command": "python3 verify.py --tier quick",
+    "needs": [
+     "python>=3.8"
+    ],
+    "optional": [
+     "numpy"
+    ],
+    "steps": [
+     "integrity",
+     "report-sources",
+     "coverage",
+     "simulations",
+     "relay-simulation",
+     "system-kernel",
+     "commons",
+     "phone-page",
+     "guide-numbers"
+    ]
+   },
+   "standard": {
+    "command": "python3 verify.py",
+    "needs": [
+     "python>=3.8",
+     "64-bit gcc or clang",
+     "elan (Lean toolchain from lean-toolchain)"
+    ],
+    "steps": [
+     "system-messaging",
+     "commons-claims",
+     "phone-checks",
+     "c-selftest",
+     "lean-single-file",
+     "lake-build"
+    ],
+    "optional": [
+     "python package cryptography (system-messaging is skipped without it)",
+     "node (phone-checks is skipped without it)"
+    ]
+   },
+   "full": {
+    "command": "python3 verify.py --tier full",
+    "needs": [
+     "xelatex",
+     "bash",
+     "cbmc 6.x",
+     "LEAN4CHECKER"
+    ],
+    "steps": [
+     "difftest",
+     "lean4checker",
+     "pdfs",
+     "cbmc"
+    ]
+   }
+  },
+  "container": {
+   "build": "docker build -t cosmic-covenant .",
+   "run": "docker run --rm cosmic-covenant",
+   "cbmc": "docker build --build-arg WITH_CBMC=1 -t cosmic-covenant ."
+  },
+  "integrity": {
+   "file": "MANIFEST.sha256",
+   "format": "sha256sum",
+   "check": "python3 verify.py --only integrity"
+  }
+ },
+ "toolchains_tested": {
+  "lean": [
+   "4.14.0 (pinned in lean-toolchain)",
+   "4.36.0"
+  ],
+  "python": [
+   "3.13"
+  ],
+  "c": [
+   "gcc",
+   "clang"
+  ],
+  "cbmc": "6.11.0",
+  "xelatex": "TeX Live 2023"
+ },
+ "expected_results": {
+  "axiom_audit": {
+   "allowed_axioms": [
+    "propext",
+    "Quot.sound"
+   ],
+   "theorems_audited": {
+    "lean-4.14.0": 533,
+    "lean-4.36.0": 504
+   }
+  },
+  "theorems_written": 461,
+  "theorems_catalogued": 467,
+  "documented_theorems_translated": "262/262",
+  "c_selftest": "11164282 cases, 0 mismatches",
+  "difftest": "10435072 cases, 0 mismatches",
+  "cbmc": "3 harnesses: VERIFICATION SUCCESSFUL",
+  "simulations": "380 runs, 0 violations of proved formulas",
+  "guide_checks": 24051,
+  "relay_simulation": "2400 messages, 0 violations of proved invariants",
+  "system_tests": "13053 checks passed (kernel, messaging)",
+  "commons_tests": "4335 checks passed (core, signed claims)",
+  "phone_checks": "98066 cases, 0 failed; fingerprint 6f5b24b6e8c2d04eedb04ea40d1b7b663dd31750e0088ed7dd0859ebcf5afdc0"
+ },
+ "documents": [
+  {
+   "path": "docs/HANDBOOK.pdf",
+   "title": "Cosmic Covenant Handbook (single reference)",
+   "pages": 8,
+   "source": "docs/HANDBOOK.md"
+  },
+  {
+   "path": "docs/Fair-Flows-primer.pdf",
+   "title": "Fair Flows: A Primer on Verified Sharing Mathematics and Speculative Technologies",
+   "pages": 12
+  },
+  {
+   "path": "docs/Fair-Flows-primer.txt",
+   "title": "Fair Flows (plain text)"
+  },
+  {
+   "path": "docs/Reading-Fair-Flows-Companion-Guide.pdf",
+   "title": "Reading Fair Flows: a companion guide",
+   "pages": 18
+  },
+  {
+   "path": "docs/CosmicCovenant-Human-and-Machine-Arithmetic.pdf",
+   "title": "Cosmic Covenant: Human and Machine Arithmetic",
+   "pages": 57
+  },
+  {
+   "path": "docs/Covenant-Relay.pdf",
+   "title": "Covenant Relay: Verified Store-and-Forward Messaging for Off-Grid Devices"
+  },
+  {
+   "path": "docs/COURSE.md",
+   "title": "Check It Yourself: a six-session course"
+  },
+  {
+   "path": "docs/HANDBOOK.html",
+   "title": "Cosmic Covenant Handbook (web page)"
+  },
+  {
+   "path": "docs/PATTERN.md",
+   "title": "The Pattern: how the witness in this project works"
+  }
+ ],
+ "entry_points": {
+  "library": "CosmicCovenant.lean (lake build)",
+  "single_file": "CosmicCovenant_all.lean (lean CosmicCovenant_all.lean)",
+  "c_implementation": "c/ccp.c",
+  "c_specification": "c/ccp_spec.h",
+  "c_selftest": "cc -O2 -o selftest c/selftest.c c/ccp.c && ./selftest",
+  "simulations": "python3 sim/simulate.py",
+  "kernel": "system/covenant_kernel.py",
+  "messenger": "system/covenant_messenger.py",
+  "witness": "python3 system/covenant_witness.py < frames.jsonl",
+  "system_tests": "python3 system/tests.py",
+  "fair_shares": "python3 commons/covenant_commons.py shares 100 ana ben chi",
+  "commons_tests": "python3 commons/tests.py",
+  "phone": "open phone/covenant-pocket-witness.html in any browser (offline)"
+ },
+ "library_version": "1.7.0",
+ "license": "CC0-1.0 OR 0BSD",
+ "pledge": "PLEDGE.md (voluntary; not a licence condition)"
+}

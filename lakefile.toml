@@ -1,0 +1,17 @@
+name = "cosmic-covenant"
+version = "1.7.0"
+defaultTargets = ["CosmicCovenant", "Tests"]
+
+[leanOptions]
+autoImplicit = false
+
+[[lean_lib]]
+name = "CosmicCovenant"
+
+[[lean_lib]]
+name = "Tests"
+
+[[lean_exe]]
+name = "difftest"
+root = "DiffTest"
+moreLinkArgs = ["c/ccp.c", "-O2"]

@@ -1,0 +1,145 @@
+\input{preamble}
+\input{build/stats}
+\providecommand{\statLeanOld}{pending}\providecommand{\statLeanNew}{pending}
+\providecommand{\statAuditOld}{pending}\providecommand{\statAuditNew}{pending}
+\providecommand{\statChecker}{pending}\providecommand{\statDifftest}{pending}
+\providecommand{\statCbmc}{pending}\providecommand{\statAmalgam}{pending}
+
+\hypersetup{pdftitle={Cosmic Covenant: Human and Machine Arithmetic},
+  pdfauthor={Cosmic Covenant project}, pdfsubject={Companion report, Lean library v1.3.0}}
+
+\begin{document}
+\begin{titlepage}
+\thispagestyle{empty}
+\vspace*{3.2cm}
+{\color{accent}\rule{\linewidth}{1.2pt}}\par\vspace{0.8cm}
+{\Huge\bfseries\color{accent} Cosmic Covenant}\par\vspace{0.4cm}
+{\LARGE Human and Machine Arithmetic}\par\vspace{0.3cm}
+{\large\color{muted} Every theorem of the Lean library read in base 10 and in base 2}\par
+\vspace{0.8cm}{\color{accent}\rule{\linewidth}{0.4pt}}\par\vspace{1.2cm}
+\begin{tabular}{@{}ll@{}}
+\textbf{Library} & \texttt{cosmic-covenant} v1.7.0 (Lean 4, core only)\\
+\textbf{Parts III--IV} & \lean{Representations.*} (numerals, columns, registers), \lean{Applications.Design}\\
+\textbf{Toolchains} & Lean 4.14.0 and Lean 4.36.0\\
+\textbf{Date} & 30 November 2026
+\end{tabular}
+\vfill
+\begin{tcolorbox}[colback=boxbg,colframe=rule,boxrule=0.4pt,arc=2pt]
+\small
+\textbf{Summary.} Parts~I and~II of the library state their results over the natural numbers
+$\mathbb N$, independent of how numbers are written. Part~III translates them back into the two
+concrete arithmetics: \emph{base~10}, as a person writes and computes with pencil and paper, and
+\emph{base~2}, as a $w$-bit machine stores and computes. Three new modules prove that positional
+numerals in any base denote what they should, that the school column algorithms (in base~2:
+ripple-carry circuits) compute the protocol's arithmetic, and that the protocol written with $w$-bit
+register operations equals its $\mathbb N$ formula for \emph{every} width, so no register ever
+overflows. This report gives each of the \statDocumented{} documented theorems its base-10 and
+base-2 formula (\statEntries{} entries in \statSections{} sections), works \statExamples{} examples
+whose every number is checked by Lean's kernel, and catalogues all \statCatalogued{} theorems with
+their formal statements.
+\end{tcolorbox}
+\end{titlepage}
+
+\tableofcontents
+\clearpage
+
+\section*{How to read this report}\addcontentsline{toc}{section}{How to read this report}
+\markboth{How to read this report}{}
+Each theorem is given twice:
+\begin{itemize}[leftmargin=1.2em,itemsep=1pt]
+\item[\color{tenc}$\bullet$] {\color{tenc}\textbf{base 10}} --- the statement as a person would write
+  it, in ordinary notation with decimal numerals, often with a number from the running example;
+\item[\color{twoc}$\bullet$] {\color{twoc}\textbf{base 2}} --- the statement as a machine executes it:
+  on bit strings, or on $w$-bit registers with wrap-around operations, unsigned comparisons and shifts.
+\end{itemize}
+Above each pair is the Lean name of the theorem (or of a small family of theorems that say the
+same thing). The formal statement of every theorem is in the catalogue
+(Appendix~\ref{app:catalogue}). Where a base-2 line names a Lean theorem in typewriter type, that
+theorem proves the register version; elsewhere the base-2 line is the reading of the same
+$\mathbb N$ statement with the state held in registers, which Section~\ref{sec:registers} justifies
+once and for all: register sweeps \emph{are} $\mathbb N$ sweeps (\lean{Machine.toNat\_sweepBV}).
+
+\subsection*{Notation}
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Symbol & Meaning & Lean\\
+\midrule
+$x\tsub y$ & truncated subtraction $\max(x-y,0)$ & \lean{Nat.sub}\\
+$\hg(x,y)$ & half gap: $\lfloor (x-y)/2\rfloor$ if $y+2\le x$, else $0$ & \lean{Abstract.halfGap}\\
+$\num{d_{k-1}\dots d_0}{b}$ & value $\sum_i d_i b^i$ of a numeral & \lean{Numerals.ofDigits}\\
+$\mathrm{dec}(n)$, $\mathrm{bin}(n)$ & decimal and binary numeral of $n$ & \lean{Numerals.decimal}, \lean{binary}\\
+$\rg x$, $\val{\rg x}$ & a $w$-bit register and its value in $[0,2^w)$ & \lean{BitVec w}, \lean{toNat}\\
+$\wplus,\ \wminus,\ \wtimes$ & wrap-around $+,-,\times$ modulo $2^w$ & \lean{BitVec} \lean{+ - *}\\
+$\rg x\shr 1$ & one-bit logical right shift & \lean{x >>> 1}\\
+$\leu$ & unsigned comparison of registers & \lean{BitVec} \lean{≤}\\
+$\rg{1}^w$ & all-ones register, value $2^w-1$ & \lean{BitVec.allOnes}\\
+$S(f)$, $Q(f)$, $E(f)$ & total, quadratic potential, excess $Q-\lfloor S^2/n\rfloor$ & \lean{sumOver}, \lean{sqSumOver}, \lean{excessPotential}\\
+$T^{c}_{uv}$, $\Sw{P}$ & guarded shift, sweep along schedule $P$ & \lean{guardedShift}, \lean{sweep}\\
+$\Swr{P}$ & the sweep on registers & \lean{Machine.sweepBV}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection*{The running example}
+Three agents hold $f=(40,12,20)$; the floor is $c=10$; the schedule is $P=[(0,1),(2,1)]$ (agent 0
+helps agent 1, then agent 2 helps agent 1). The first move transfers
+$t=\min(40\tsub 10,\ \hg(40,12))=\min(30,14)=14$, giving $(26,26,20)$; the second moves nothing
+($\hg(20,26)=0$). The total stays $72$, the potential falls from $2144$ to $1752$, and a second sweep
+changes nothing. In 8-bit registers: $\rg{00101000}$, $\rg{00001100}$, $\rg{00010100}$
+$\to$ $\rg{00011010}$, $\rg{00011010}$, $\rg{00010100}$.
+
+\input{build/body}
+
+\part{Verification and testing}
+\section{How the report is checked}\label{sec:verification}
+The report and its Lean checks are generated from one source, the files
+\texttt{report/spec.py} (examples) and \texttt{report/entries.py} (translations), so the printed
+numbers, the names and the Lean proofs cannot drift apart.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{4.2cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Check & Result\\
+\midrule
+Library and tests, Lean 4.14.0 & \statLeanOld\\
+Library and tests, Lean 4.36.0 & \statLeanNew\\
+Axiom audit (build-time) & 4.14.0: \statAuditOld; 4.36.0: \statAuditNew. Every declaration may use
+  only \lean{propext} and \lean{Quot.sound} (no \lean{Classical.choice}, no \lean{sorry}).\\
+Independent kernel replay & \statChecker\\
+Worked examples & \statExamples{} examples proved \lean{by decide}; each value is also computed by
+  an independent Python implementation (\texttt{report/mirror.py}), so every example is a
+  differential test.\\
+Printed numerals & \statNumerals{} distinct decimal and binary numerals in this report, each proved
+  to denote the stated value (\lean{Tests/ReportNumerals.lean}).\\
+Names & all \statCited{} cited theorems and all example names checked to exist
+  (\lean{Tests/ReportNames.lean}).\\
+Coverage & \statDocumented{} documented theorems, \statMissing{} without a base-10/base-2
+  translation; \statCatalogued{} theorems in the catalogue.\\
+C implementation & differential test: \statDifftest; bounded model checking (CBMC): \statCbmc\\
+Single-file amalgamation & \statAmalgam\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection*{What is and is not claimed}
+\begin{itemize}[leftmargin=1.2em,itemsep=2pt]
+\item The register theorems hold for \emph{every} width $w$, including $w=0$ and $w=1$; the C
+  entry points are covered at pointer width through \lean{USize}, and the C source itself is checked
+  separately (differential test and CBMC), not by Lean.
+\item Base-2 lines without a cited register theorem are readings of the $\mathbb N$ theorem with
+  the state held in registers; they are justified by the transfer theorems of
+  Section~\ref{sec:registers}, not restated one by one.
+\item Potentials $Q$ and $E$ are proof devices: the protocol never computes them, so the remark
+  ``in wide arithmetic'' only says how one would compute them exactly on a machine.
+\end{itemize}
+
+\appendix
+\clearpage
+\section{Catalogue of every theorem}\label{app:catalogue}
+\markboth{Catalogue}{}
+All \statCatalogued{} named theorems of the library, by module, with docstring and formal statement
+(pretty-printed by Lean, namespace prefix \lean{CosmicCovenant.} omitted). The tag on the right
+gives the section with the theorem's base-10 and base-2 formula; ``supporting lemma'' marks
+internal steps of other proofs. Compiler-generated equation lemmas are omitted.
+\input{build/catalogue}
+\end{document}

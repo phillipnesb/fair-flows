@@ -1,0 +1,259 @@
+% =================================================================================================
+\section{Part 2: human and machine arithmetic}\label{sec:arith}
+\markboth{5\quad Part 2: human and machine arithmetic}{}
+A theorem about natural numbers says nothing, by itself, about a program. Computers store numbers in
+fixed-width registers, and arithmetic on them wraps around: on 8 bits, $200 + 100$ gives $44$, because
+$300 \bmod 256 = 44$. Part III of the library closes this gap three ways.
+
+\subsection{By hand, in any base}
+The school algorithms (add column by column with carries, subtract with borrows, divide digit by digit)
+are proved correct for every base $b \ge 2$. One proof covers base 10 on paper and base 2 in hardware.
+Two facts stand out:
+\begin{itemize}[leftmargin=1.2em,itemsep=1pt]
+\item \textbf{The borrow flag is the comparison.} Subtracting $Y$ from $X$ column by column leaves a
+  final borrow of 1 exactly when $X < Y$ (\lean{subColumns\_borrow\_iff}). This is how processors
+  compare numbers: a \texttt{CMP} instruction is a subtraction whose result is thrown away and whose
+  carry flag is kept.
+\item \textbf{Wrap-around is complement arithmetic.} With $n$ columns, the digits left after a borrow
+  are $(b^n - Y + X) \bmod b^n$ (\lean{subColumns\_wrap}). In base 10 that is the ten's complement; in
+  base 2 it is two's complement, the representation every modern CPU uses for negative integers.
+\end{itemize}
+
+\subsection{In registers, at every width}
+The C code computes the move with 64-bit words. Part III restates each step with \lean{BitVec w}
+operations and proves the result equals the exact formula for \emph{every} width $w$
+(\lean{Machine.toNat\_sweepBV}). The key trick is the guard: the naive test
+\texttt{y + 2 <= x} can overflow when $y$ is near the top of the range, so the code tests
+\texttt{2 <= x \&\& y <= x - 2} instead, which never overflows.
+
+\begin{why}
+Overflow bugs are not hypothetical. The first Ariane~5 launch (4 June 1996) was lost after a
+conversion of a 64-bit floating-point value to a 16-bit signed integer overflowed. In 2006 Joshua Bloch
+showed that the textbook binary search, \texttt{mid = (low + high) / 2}, overflows on large arrays and
+had done so in widely used libraries for years. A width-independent proof rules out this whole class of
+error for the protocol's arithmetic.
+\end{why}
+
+\subsection{Through overflow}
+Identities built only from $+$, $-$ and $\times$ survive wrap-around, because reduction modulo $2^w$ is
+a ring homomorphism from $\mathbb Z$ to $\mathbb Z/2^w\mathbb Z$. So the quadratic identity behind the
+potential argument holds in registers even when the squares overflow
+(\lean{sq\_shift\_identity\_reg}). Inequalities do \emph{not} survive: $200 < 300$ but
+$200 \bmod 256 > 300 \bmod 256$. That asymmetry is why the library proves no-overflow results for the
+protocol itself rather than relying on modular reasoning.
+
+\begin{tryit}
+\ex Compute $12 - 40$ in 8-bit two's complement, in binary and as an unsigned value.
+
+\ex Let $y = 2^{64} - 1$ and $x = 5$. Evaluate the guard \texttt{y + 2 <= x} in 64-bit unsigned
+arithmetic, then the safe guard \texttt{2 <= x \&\& y <= x - 2}. Which gives the mathematically
+correct answer?
+
+\ex Halve $28$ by a one-bit right shift of its 8-bit pattern. Then explain, using short division, why
+the bit shifted out is the remainder.
+\end{tryit}
+
+% =================================================================================================
+\section{Part 3: the ten design formulas}\label{sec:formulas}
+\markboth{6\quad Part 3: the ten design formulas}{}
+This is the heart of the primer. For each formula: what it says, why it matters, where it comes
+from, why it is true, and how it can mislead.
+
+\subsection{F1 --- Conservation and floor}
+\[ S(\text{after}) = S(\text{before}), \qquad f_i(\text{after}) \ge c. \]
+\textbf{Why true.} Each move subtracts $t$ from one agent and adds $t$ to another; $t \le x - c$ keeps
+the giver at or above $c$, and the receiver only gains.
+
+\begin{why}
+These are the two promises a participant cares about first: nothing is skimmed, and nobody is pushed
+below a guaranteed minimum. In a battery network $c$ is a reserve; in an insurance pool it is a
+protected balance.
+\end{why}
+
+\subsection{F2 --- The dissipation law}
+\[ Q(\text{after}) + 2t\,(x - y - t) = Q(\text{before}), \qquad E_k + D_k = E_0. \]
+\textbf{Why true.} This is the expansion of Section~\ref{sec:foundation}, kept as an equation rather
+than weakened to an inequality. Summing over the moves of $k$ sweeps gives an exact ledger: the excess
+still present, $E_k$, plus the total dissipated, $D_k$, always equals the starting excess
+(\lean{excess\_iter\_add\_epochDissipation}).
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{fig_ledger.pdf}
+\caption{The ledger on a ring of 16 agents (random start, seed 7). At every sweep, remaining excess plus
+dissipation equals $E_0$ exactly; the dashed curve $2\sum t^2$ stays just below $D$, as F3 requires.}
+\label{fig:ledger}
+\end{figure}
+
+\begin{context}
+The identity is a discrete cousin of the energy equation for heat flow. For the heat equation
+$u_t = \Delta u$, the ``energy'' $\int u^2$ decreases at rate $2\int |\nabla u|^2$: smoothing destroys
+energy at a rate set by the gradients. Here $Q$ is the energy, the gap $x - y$ is a discrete gradient,
+and $2t(x - y - t)$ is the energy destroyed by one smoothing step.
+\end{context}
+
+\begin{why}
+An inequality tells you progress happened; an equation lets you \emph{audit} it. Anyone with the
+sequence of moves can recompute $D_k$ and check it against $E_0 - E_k$. A mismatch is proof of a bug or
+of tampering.
+\end{why}
+
+\subsection{F3 --- The lifetime traffic bound}
+\[ 2\sum t \;\le\; 2\sum t^2 \;\le\; E_0, \qquad
+   t = \lfloor g/2\rfloor \;\Rightarrow\; 2t(g - t) = 2t^2 + 2t\,(g \bmod 2). \]
+\textbf{Why true.} Each move has $2t \le g = x - y$, so $g - t \ge t$ and the dissipation $2t(g-t)$ is at
+least $2t^2$. Summing and using F2 gives $2\sum t^2 \le D_k \le E_0$. The first inequality is $t \le t^2$
+for whole numbers.
+
+\textbf{Why nearly tight.} When the floor does not bind, $t = \lfloor g/2\rfloor$ and $g - t = t + (g
+\bmod 2)$. So the dissipation exceeds $2t^2$ only by $2t$ on odd gaps. Most of the excess is spent in a
+few large early moves, where this parity term is relatively small, which is why simulations reach
+98.8--99.8\% of the bound.
+
+\begin{why}
+Moving things costs: bandwidth, line losses, transport. F3 caps the total cost of balancing, over the
+whole lifetime of the system, by a number you can compute at the start. And because it is nearly tight,
+$E_0/2$ is also a good \emph{estimate} of $\sum t^2$.
+\end{why}
+
+\begin{pitfall}
+The \emph{volume} bound $\sum t \le E_0/2$ is loose: in simulation, volume used only 0.8--2.2\% of it.
+It is the \emph{squared} volume that the bound predicts. If your cost is linear in the amount moved, use
+Cauchy--Schwarz instead (Section~\ref{sec:conj}, item~4).
+\end{pitfall}
+
+\subsection{F4 --- The convergence clock}
+\[ \#\{\text{productive moves}\} \;\le\; \lfloor E_0/2 \rfloor \quad\text{in any order.} \]
+\textbf{Why true.} Each productive move lowers $E$ by at least 2 (F2 with $t \ge 1$), and $E \ge 0$.
+Nothing in the argument depends on which move comes next, so the bound holds for any order, even one
+chosen by an adversary.
+
+\begin{why}
+Distributed systems rarely control the order of events. A bound that holds for every order is a
+guarantee about the real system, not about an idealized schedule. The price is looseness: random orders
+used under 1\% of the budget and an adversarial order under 6\%.
+\end{why}
+
+\begin{context}
+Diffusion-based load balancing on processor networks was analysed by G. Cybenko (1989); randomized
+\emph{gossip} averaging by Boyd, Ghosh, Prabhakar and Shah (2006). Both work with real numbers and
+measure convergence by the spectral gap of the network. The integer setting here gives exact
+termination instead of convergence in the limit, at the cost of a coarser bound.
+\end{context}
+
+\subsection{F5 --- The inequality--diameter law}
+\[ \max_i f_i - \min_i f_i \;\le\; \diam(G_P) \quad\text{at equilibrium.} \]
+\textbf{Why true.} At equilibrium every scheduled pair has $f_u \le f_v + 1$, and with a two-way schedule
+also $f_v \le f_u + 1$. Walk from the poorest agent to the richest along a shortest path of $d$ edges:
+each step changes the value by at most 1, so the difference is at most $d \le \diam(G_P)$.
+
+\textbf{Why tight.} Figure~\ref{fig:staircase} shows a balanced ``staircase'' on a path whose spread
+equals the diameter exactly. Simulations reached the bound in 118 of 300 runs.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{fig_staircase.pdf}
+\caption{A balanced state whose spread equals the diameter: the bound F5 cannot be improved.}
+\label{fig:staircase}
+\end{figure}
+
+\begin{why}
+F5 turns a social question (how unequal will the outcome be?) into a design parameter (how many hops
+across is the network?). Adding a few long-range links, which shrinks the diameter, directly tightens
+the guaranteed equality.
+\end{why}
+
+\subsection{F6 --- The resilience budget}
+\[ \gamma \;\ge\; \xi_{\max} + \eta \;\Longrightarrow\; \text{zero loss.} \]
+A buffer that covers the worst shock $\xi_{\max}$ plus the worst harm $\eta$ makes every shocked move
+identical to the unshocked one. Below that, simulation shows the loss is exactly $\max(0,
+\text{shock} - \gamma)$: every unit of shortfall in the buffer is a unit lost.
+
+\begin{context}
+This is the logic of reserve and capital buffers in finance and of safety stock in inventory theory:
+size the buffer to the worst case you must survive. The theorem makes the rule exact for this protocol.
+\end{context}
+
+\subsection{F7 --- The minimal sanction}\label{sec:f7}
+\[ P^{*} = S \tsub rB. \]
+In repeated play, the \emph{grim trigger} strategy cares until the other side defects, then defects
+forever. A player tempted to defect with $r$ rounds left gains $S$ now (net of the penalty $P$) but
+loses $B$ in each remaining round. Defection pays exactly when $S - P > rB$, so the smallest deterring
+penalty is $P^* = S \tsub rB$, and every smaller penalty fails (\lean{minimal\_sanction\_deters},
+\lean{below\_minimal\_sanction\_pays}).
+
+\begin{why}
+The formula says sanctions matter most at the end. With $B = 5$ and $S = 4$, a penalty is needed only in
+the final round ($P^* = 4$); with one or more rounds left, the future of cooperation is deterrent enough.
+Designers can therefore concentrate enforcement where the shadow of the future is short.
+\end{why}
+
+\begin{context}
+That repeated interaction can sustain cooperation is the message of the \emph{folk theorems}; grim
+trigger appears in J.~Friedman's 1971 analysis of repeated games. The last-round problem, where the
+future no longer disciplines anyone, is the classic reason finitely repeated prisoner's dilemmas unravel
+by backward induction.
+\end{context}
+
+\begin{pitfall}
+The theorem compares one specific deviation (defect once, then face grim punishment) with continued
+care. It is not a full equilibrium analysis of the repeated game against all strategies.
+\end{pitfall}
+
+\subsection{F8 --- Register sizing}
+\[ f_i < 2^{w},\ n \le 2^{k} \;\Longrightarrow\; S < 2^{w+k}. \]
+Each register is safe at any width (Part 2), but the exact \emph{total} of $n$ registers needs
+$\lceil \log_2 n\rceil$ extra bits. For example, 1000 agents with 32-bit amounts need a 42-bit
+accumulator, since $1000 \le 2^{10}$.
+
+\begin{context}
+Signal-processing hardware calls these extra bits \emph{guard bits}: accumulators are made wider than
+the samples they add so that sums cannot overflow.
+\end{context}
+
+\subsection{F9 --- Checksum integrity}
+\[ C = \sum_i f_i \bmod 2^{w}: \quad \text{one register changes} \;\Rightarrow\; C \text{ changes.} \]
+\textbf{Why true.} If only $f_v$ changes, to $f'_v \ne f_v$, then $C$ changes by $f'_v - f_v \bmod 2^w$,
+which is nonzero because both values lie in $[0, 2^w)$.
+
+\textbf{The blind spot is the point.} Two opposite changes, $+d$ and $-d$, leave $C$ unchanged. That is
+exactly what a legitimate transfer looks like, which is why the protocol conserves $C$
+(\lean{regSum\_sweepBV}). Two \emph{independent} random errors escape with probability $2^{-w}$; the
+simulation measured $99.606\%$ detection at $w = 8$ against a predicted $1 - 2^{-8} = 99.609\%$.
+
+\begin{context}
+Modular sums are the simplest checksums; the Internet checksum (RFC~1071) is a 16-bit one's-complement
+sum. Cyclic redundancy checks are stronger, because they also catch structured multi-bit errors, but they
+are not conserved by transfers. A conserved checksum is an \emph{invariant} you can check, not just an
+error detector.
+\end{context}
+
+\subsection{F10 --- Radix economy}
+\[ \operatorname{cost}(b) = b\cdot\lceil \log_b N\rceil, \qquad \min_{b \in \mathbb N} \frac{b}{\ln b} \text{ at } b = 3. \]
+If a digit of base $b$ costs hardware proportional to $b$, representing numbers up to $N$ costs about
+$b \log_b N = (b/\ln b) \ln N$. Calculus gives the minimum of $b/\ln b$ at $b = e \approx 2.718$; among
+integers, 3 wins narrowly over 2 and 4. For $N = 2^{64}$ the costs are 128 (base 2), 123 (base 3), 128
+(base 4) and 200 (base 10).
+
+\begin{context}
+The Setun computer, built at Moscow State University in 1958, used balanced ternary. DNA data storage
+(Church, Gao and Kosuri, 2012; Goldman and colleagues, 2013) uses base 4, one digit per nucleotide,
+which is why the library's base-4 codec is suggestive.
+\end{context}
+
+\begin{tryit}
+\ex Verify F2 on the running move: $x = 40$, $y = 12$, $t = 14$.
+
+\ex For $x = 41$, $y = 12$, compute $t$, the dissipation, and the parity term in F3.
+
+\ex A star network has 7 agents. What is the largest spread F5 allows at equilibrium? Construct a
+balanced state that reaches it.
+
+\ex With $B = 5$ and $S = 9$, compute $P^*$ for $r = 0, 1, 2$.
+
+\ex How many guard bits does a total of $10^6$ registers need? What is the chance that two random errors
+in a 16-bit checksum go undetected?
+
+\ex Show that $b/\ln b$ is minimised at $b = e$, and verify the digit counts $\lceil \log_b 2^{64}\rceil$
+for $b = 2, 3, 4, 10$.
+\end{tryit}

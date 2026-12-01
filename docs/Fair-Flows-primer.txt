@@ -1,0 +1,581 @@
+Fair Flows: A Primer on Verified Sharing Mathematics and Speculative Technologies
+
+
+
+
+Fair Flows: A Primer on Verified Sharing
+Mathematics and Speculative Technologies
+  ​Nov 30, 2026 · ​@Phil
+
+
+
+Summary
+The Cosmic Covenant library proves how a conserved resource can be shared fairly,
+quickly and safely. This primer turns it into ten design formulas for anyone building such
+systems. Nine are proved in Lean 4, five of them new in this release. The tenth is standard
+radix arithmetic, checked numerically.
+
+The proved formulas were also checked on 380 simulated runs: 300 across five network
+shapes and 80 in random or adversarial move orders. There were zero violations. The
+simulations also found two things the proofs do not say:
+
+       The lifetime traffic bound is nearly exact: real runs used 98.8–99.8% of it.
+       The inequality–diameter law is nearly tight: rings and grids settled within one unit of
+       it.
+
+The applications in Part 5 are clearly marked speculation. They are worth pursuing
+because their safety properties are proved, not because their impact is.
+
+
+How to read this primer
+Each claim carries one of four labels, so you always know how much to trust it.
+
+
+  Label                     Meaning                                                 Evidence
+
+  Proved                    A theorem in the Lean library,                          Lean name given; only the axioms
+                            checked by the kernel                                   propext and Quot.sound
+
+  Tested                    Measured on simulations with exact                      sim/simulate.py, seed 20261130,
+                            integer arithmetic                                      results in sim/results.json
+
+  Standard                  Known mathematics, not formalised                       Checked numerically
+                            here
+
+  Speculative               An extrapolation or application idea                    Argument only; open to being wrong
+
+
+Notation used throughout:
+
+
+
+
+                                                                                                                      Page 1 of 12
+Fair Flows: A Primer on Verified Sharing Mathematics and Speculative Technologies
+
+
+
+
+  Symbol                      Meaning
+
+  f = (f₁, …, fₙ)             amounts held by n agents
+
+  c                           floor: nobody is pushed below it
+
+  S = Σ fᵢ                    total (conserved)
+
+  Q = Σ fᵢ²                   quadratic potential ("energy")
+
+  E = Q − ⌊S²/n⌋              excess: 0 for a perfectly level state
+
+  t                           units moved in one transfer
+
+  P                           schedule: the ordered list of (giver, receiver) pairs
+
+  w                           register width in bits
+
+  x∸y                         max(x − y, 0)
+
+
+
+
+Part 1 — The foundation in one page
+The whole theory rests on one cautious move. A giver u with more than a receiver v hands
+over half the gap, but never drops below the floor c:
+
+   t = \min\bigl(f_u \mathbin{\dot-} c,\ \mathrm{hg}(f_u, f_v)\bigr), \qquad
+   \mathrm{hg}(x,y) = \begin{cases} \lfloor (x-y)/2 \rfloor & y + 2 \le x \\ 0 &
+   \text{otherwise} \end{cases}
+
+
+A sweep applies this move to every pair of a schedule P in order. From that move alone the
+library proves (Proved):
+
+       Conservation and floor. S never changes and nobody falls below c ( sweep_sumOver ,
+        guardedShift_lower_bound ).
+       Descent. Every productive move lowers Q and E by at least 2
+       ( guardedShift_drop_or_eq ).
+       Convergence. A fixed point is reached within ⌊E₀/2⌋ sweeps; in any order, at most
+       ⌊E₀/2⌋ moves are productive ( sweep_stabilises_excess , productiveCount_le ).
+       Equilibria. The fixed points are exactly the states with f_u ≤ f_v + 1 on every
+       scheduled pair ( sweep_eq_self_iff_balanced ).
+       Profile. On a complete schedule everyone ends at ⌊S/n⌋ or ⌊S/n⌋ + 1, and exactly S mod
+       n agents get the extra unit ( sweep_reaches_profile , countVal_eq ).
+       Shocks. A buffer γ ≥ ξ_max + η absorbs every shock without loss
+       ( mutualAidShockStep_eq_of_resilience ).
+
+
+
+                                                                                         Page 2 of 12
+Fair Flows: A Primer on Verified Sharing Mathematics and Speculative Technologies
+
+
+
+
+       Game. Mutual care is the unique strict equilibrium when 0 < B and S < P
+       ( strict_nash_iff_care ).
+
+Running example: three agents hold (40, 12, 20) with floor 10. The first move sends t =
+min(30, 14) = 14 units, giving (26, 26, 20). Nothing else moves; the total stays 72 and E falls
+from 416 to 24.
+
+
+Part 2 — Human and machine arithmetic
+The same theorems hold whether a person computes with pencil in base 10 or a chip
+computes with w-bit registers. Part III of the library proves the bridge (Proved):
+
+       By hand, in any base b ≥ 2. Column subtraction, the borrow test and short division
+       compute the transfer exactly ( Columns.ofDigits_transfer ). The borrow flag is the
+       comparison X < Y ( subColumns_borrow_iff ).
+       By circuit, in base 2. The base-2 column is a full adder ( column_eq_fullAdder ), and
+       halving is a one-bit right shift ( shortDiv_binary ).
+       In registers, at every width. The move written as ccp.c writes it equals the exact
+       formula for every w, so no register ever overflows ( Machine.toNat_sweepBV ).
+       Through overflow. Identities built from +, − and × still hold modulo 2ʷ when squares
+       overflow ( sq_shift_identity_reg ).
+
+The running move, both ways:
+
+
+  Step                                Base 10 (by hand)                  Base 2 (8-bit registers)
+
+  Gap x − y                           40 − 12 = 28                       0010 1000 − 0000 1100 = 0001 1100
+
+  Half gap                            28 ÷ 2 = 14                        0001 1100 ≫ 1 = 0000 1110
+
+  Room above floor                    40 − 10 = 30                       0010 1000 − 0000 1010 = 0001 1110
+
+  Transfer t                          min(30, 14) = 14                   0000 1110
+
+
+The companion report (v1.3.0) gives every theorem in both forms.
+
+
+Part 3 — Ten design formulas
+Each formula is stated once, then what it lets a builder decide. F2, F3, F7, F8 and F9 are
+new theorems in CosmicCovenant.Applications.Design .
+
+F1 — Conservation and floor (Proved). Nothing is created or lost, and nobody is pushed
+below c. Use it to promise participants a guaranteed minimum.
+
+
+
+
+                                                                                                             Page 3 of 12
+Fair Flows: A Primer on Verified Sharing Mathematics and Speculative Technologies
+
+
+
+
+   S(\text{after}) = S(\text{before}), \qquad f_i(\text{after}) \ge c
+
+
+F2 — Dissipation law (Proved, new). Each transfer lowers the energy by an exact,
+computable amount. Summed over k epochs it is an exact balance sheet, so progress can
+be audited step by step ( transfer_dissipation , excess_iter_add_epochDissipation ).
+
+   Q(\text{after}) + 2t\,(x - y - t) = Q(\text{before}), \qquad E_k + D_k = E_0
+
+
+F3 — Lifetime traffic bound (Proved, new). However long the system runs, the total
+moved is capped by the initial excess. For half-gap moves the squared bound is exact up
+to a parity term, which is why simulations land at 98.8–99.8% of it ( lifetime_traffic_le ,
+ halving_dissipation ).
+
+   2\sum t \;\le\; 2\sum t^2 \;\le\; E_0, \qquad 2t(g - t) = 2t^2 + 2t\,(g \bmod
+   2) \ \text{ for } t = \lfloor g/2 \rfloor
+
+
+F4 — Convergence clock (Proved). A hard worst-case budget for any order of moves.
+With a fair schedule that uses every pair within W steps, settling takes at most W(⌊E₀/2⌋ +
+1) steps ( productiveCount_le , fair_run_reaches_balanced ).
+
+   \#\{\text{productive moves}\} \le \lfloor E_0/2 \rfloor \quad \text{in any
+   order}
+
+
+F5 — Inequality–diameter law (Proved). At equilibrium the richest and poorest differ by
+at most the diameter of the schedule graph. To guarantee a gap of at most Δ units, build a
+network of diameter Δ ( sweep_reaches_spread_le ).
+
+   \max_i f_i - \min_i f_i \;\le\; \operatorname{diam}(G_P)
+
+
+F6 — Resilience budget (Proved). A reserve at least as large as the worst shock plus the
+worst harm makes shocks cost nothing ( mutualAidShockStep_eq_of_resilience ).
+
+   \gamma \ge \xi_{\max} + \eta \;\Longrightarrow\; \text{zero loss}
+
+
+F7 — Minimal sanction (Proved, new). The smallest penalty that deters defection with r
+rounds left, and no smaller one works. With benefit B = 5 and temptation S = 4, only the
+last round needs a penalty, of 4 ( minimal_sanction_deters ,
+ below_minimal_sanction_pays ).
+
+   P^{*} = S \mathbin{\dot-} r B
+
+
+F8 — Register sizing (Proved, new). Per-register arithmetic never overflows at any width
+(Part 2). An exact total of n ≤ 2ᵏ registers needs k extra bits ( sumOver_lt_two_pow ).
+
+
+
+
+                                                                                     Page 4 of 12
+Fair Flows: A Primer on Verified Sharing Mathematics and Speculative Technologies
+
+
+
+
+   f_i < 2^{w},\ n \le 2^{k} \;\Longrightarrow\; S < 2^{w+k}
+
+
+F9 — Checksum integrity (Proved, new). A w-bit running checksum catches every
+single-register error. It cannot see a matched pair of opposite errors, which is exactly why
+legitimate transfers leave it unchanged ( regSum_ne_of_single_change ,
+ regSum_sweepBV ).
+
+   C = \sum_i f_i \bmod 2^{w}: \quad \text{one register changes} \Rightarrow C
+   \text{ changes}
+
+
+F10 — Radix economy (Standard). Every column theorem holds in any base, so hardware
+can choose its base on cost alone. Base 3 is the cheapest integer base by the classic digit-
+cost measure.
+
+   \operatorname{cost}(b) = b \cdot \lceil \log_b N \rceil, \qquad \arg\min_{b
+   \in \mathbb{N}} \frac{b}{\ln b} = 3
+
+
+
+
+Part 4 — Simulations
+No proved formula failed in 380 runs, and two bounds turned out to be nearly tight. All
+runs used exact integers. The 300 S1 runs asserted F1–F5 plus the exact F2 balance and F3
+bound; the 80 S2 runs asserted F4.
+
+Method. S1 ran 20 random starts on each of five network shapes at n = 16, 36 and 64, with
+floor 10 and the schedule shuffled once. S2 ran single moves in random and adversarial
+order on complete graphs. S3–S8 cover drift, checksums, shocks, sanctions, radix cost
+and scaling. All code is in sim/simulate.py and runs in about 6 seconds.
+
+Bounds at n = 64 (S1, 20 starts per network).
+
+
+  Network                                   Diameter             Productive moves,       Σt² as     Volume Σt,
+                                                                 worst share of ⌊E₀/2⌋   share of   worst share of
+                                                                                         E₀/2       E₀/2
+
+  Complete                                  1                    0.03%                   99.5–      0.8%
+                                                                                         99.7%
+
+  Star                                      2                    0.09%                   99.4–      1.2%
+                                                                                         99.6%
+
+  Random (3 links per                       up to 11             0.09%                   99.5–      1.0%
+  agent on average)                                                                      99.7%
+
+
+
+
+                                                                                                              Page 5 of 12
+Fair Flows: A Primer on Verified Sharing Mathematics and Speculative Technologies
+
+
+
+
+  Network                                   Diameter             Productive moves,       Σt² as     Volume Σt,
+                                                                 worst share of ⌊E₀/2⌋   share of   worst share of
+                                                                                         E₀/2       E₀/2
+
+  Grid 8 × 8                                14                   0.12%                   99.4–      1.2%
+                                                                                         99.6%
+
+  Ring                                      32                   0.55%                   98.8–      2.2%
+                                                                                         99.5%
+
+
+The convergence clock (F4) is a safe worst case but loose in practice. The squared-traffic
+bound (F3) is nearly exact: the gap is the parity term 2t(g mod 2).
+
+
+
+
+sim/simulate.py, experiment S8 · floor 0, amounts 0–1,000, seed 20261130
+
+Shape matters far more than size. A complete graph with its pairs shuffled settled in one
+sweep from n = 64 upward; a ring of 128 needed about 450 sweeps in either order.
+
+
+
+
+                                                                                                              Page 6 of 12
+Fair Flows: A Primer on Verified Sharing Mathematics and Speculative Technologies
+
+
+
+
+sim/simulate.py, experiment S1 · 300 runs, floor 10, amounts 10–1,010, seed 20261130
+
+The diameter law (F5) held in all 300 runs and was reached exactly in 118. Designers can
+treat the diameter as the inequality they will actually get, not just a ceiling.
+
+Any order (S2). Random single moves used at most 0.9% of the F4 budget. An adversary
+that always picked the smallest available move used at most 5.9%, about ten times more
+moves but still far inside the bound.
+
+Checksum (S4, 50,000 trials per row, 64 registers).
+
+
+  Width              Single error                    Two random errors              Predicted 1 −   Matched ±d pair
+  w                  caught                          caught                         2⁻ʷ             caught
+
+  8 bits             100%                            99.606%                        99.609%         0%
+
+  16 bits            100%                            100%                           99.998%         0%
+
+
+The 0% column is by design: a matched pair is exactly what a legitimate transfer looks like.
+
+Shocks, sanctions and drift (S3, S5, S6). On the running pair, loss equalled max(0, shock −
+γ) for every buffer γ from 0 to 8. Deviation gains reached 0 exactly at P* = S ∸ rB and
+stayed positive below it. Averaging 1,000 floating-point amounts over 10⁶ pair-moves
+changed the total by 4.2 × 10⁻⁸ of itself in float32 and 1.1 × 10⁻¹⁶ in float64; integers
+changed it by 0.
+
+
+
+
+                                                                                                                 Page 7 of 12
+Fair Flows: A Primer on Verified Sharing Mathematics and Speculative Technologies
+
+
+
+
+Part 5 — Speculative technologies
+Everything in this part is Speculative. The formulas guarantee each design's arithmetic
+and safety bounds; whether the design pays off in the field is untested. The most
+promising use is any network that shares a conserved quantity and must never break a
+floor.
+
+
+  Application                          Conserved                        Guarantees it inherits          What is not
+                                       quantity                                                         covered
+
+  Microgrid battery                    Stored energy in                 F1 reserve floor per home, F4   Line losses and
+  levelling                            kWh quanta                       settling budget, F6 reserve     conversion
+                                                                        sizing                          efficiency;
+                                                                                                        transfers here are
+                                                                                                        lossless
+
+  Compute and                          Queued jobs or                   F4 and F5: worst-case           Jobs of unequal
+  storage load                         bytes                            rebalancing time and final      size; arrivals during
+  levelling                                                             imbalance set by topology       rebalancing
+
+  Mutual-aid                           Money in whole                   F1 protected minimum, F6        Fraud beyond
+  insurance pools                      cents                            buffer rule, F7 penalty         single-entry
+                                                                        schedule, F9 ledger check       errors; regulation
+
+  Habitats with                        Water, oxygen                    Any-order theorems:             Each transfer must
+  intermittent links                   or spares                        correctness holds whatever      be atomic between
+  (orbital, lunar,                                                      order links come up             two parties;
+  deep-sea)                                                                                             simultaneous
+                                                                                                        overlapping
+                                                                                                        transfers are not
+                                                                                                        proved
+
+  Archival ledgers                     Ledger bytes                     Byte-to-base-4 round trip       Synthesis and
+  in DNA                               stored as base-4                 ( byte_quat_roundtrip ), F10    sequencing errors
+                                       digits (A, C, G,                 base choice, F9 integrity
+                                       T)
+
+  Long-lived probes                    Power or sample                  Exact integer arithmetic at     Radiation bit flips
+  and sensor                           budgets                          any word width (F8),            beyond one
+  networks                                                              auditable balance (F2)          register per
+                                                                                                        checksum period
+
+
+Why exactness matters at long horizons (Speculative). Floating-point averaging drifts
+slightly; in our test float32 lost 4 parts in 100 million of the total. Integer moves lose
+nothing by proof, and F9 lets any observer check that with one w-bit addition per register.
+
+
+
+
+                                                                                                                       Page 8 of 12
+Fair Flows: A Primer on Verified Sharing Mathematics and Speculative Technologies
+
+
+
+
+Over decades of unattended operation, a property that is checked is worth more than one
+that is merely likely.
+
+A note on scale. The theorems hold for any finite number of agents and any word width.
+Interplanetary delays only change which order moves happen in, which the any-order
+results already cover. They do not cover simultaneous transfers involving the same agent;
+see Part 6.
+
+
+Part 6 — Conjectures and open problems
+The simulations suggest five results the library does not yet prove. Each is a concrete
+next theorem.
+
+   1. Topology speed law (Speculative). With pairs in a fixed order, complete graphs
+       needed about 3 more sweeps per doubling of n (5.5 at n = 8, 18.4 at n = 128). Shuffled
+       once, they settled in one sweep from n = 64 up. Rings grew roughly as n^1.4 in either
+       order. Conjecture: a once-shuffled complete schedule settles in O(1) sweeps with
+       high probability, and a fixed order needs O(log n) for a fixed range of amounts. The
+       open problem is a bound in terms of the graph's spectral gap, sharper than ⌊E₀/2⌋.
+   2. The diameter law is tight (Speculative). Rings and grids came within one unit of the
+       diameter, and the 16-agent ring reached it; stars and complete graphs reached it.
+       Conjecture: every connected schedule graph has a starting state that settles with
+       spread exactly diam(G). The likely proof is a staircase along a longest shortest path.
+   3. Parallel rounds (Speculative, likely provable). Moves on disjoint pairs commute, so a
+       round of simultaneous moves on a matching should satisfy F1–F9 unchanged. This
+       would cover habitats and clusters that transfer in parallel.
+   4. Volume versus moves (Standard). By Cauchy–Schwarz, the volume moved is at most
+       √(m · E₀/2), where m is the number of productive moves. It is not yet formalised.
+   5. Continuum limit (Speculative). As the unit of exchange shrinks, sweeps should
+       approach heat flow on the graph, with E as energy and F2 as its exact discrete
+       dissipation identity. Conjecture: settling rates converge to those set by the graph
+       Laplacian.
+
+
+Part 7 — Validation summary and limits
+Nine formulas are kernel-checked and none failed in simulation; everything else is labelled
+for what it is.
+
+
+
+
+                                                                                           Page 9 of 12
+Fair Flows: A Primer on Verified Sharing Mathematics and Speculative Technologies
+
+
+
+
+  Formula                         Status                Proof                                  Simulation result
+
+  F1                              Proved                 sweep_sumOver , floor lemmas          0 violations in
+  Conservation                                                                                 300 runs
+  and floor
+
+  F2 Dissipation                  Proved                 excess_iter_add_epochDissipation      Balance exact in
+  law                             (new)                                                        300 of 300 runs
+
+  F3 Lifetime                     Proved                 lifetime_traffic_le                   0 violations; Σt²
+  traffic bound                   (new)                                                        used 98.8–99.8%
+                                                                                               of the bound
+
+  F4                              Proved                 productiveCount_le                    0 violations in
+  Convergence                                                                                  380 runs; worst
+  clock                                                                                        use 5.9% of the
+                                                                                               bound
+                                                                                               (adversarial
+                                                                                               order)
+
+  F5 Inequality–                  Proved                 sweep_reaches_spread_le               0 violations;
+  diameter law                                                                                 within 1 unit on
+                                                                                               rings and grids
+
+  F6 Resilience                   Proved                 mutualAidShockStep_eq_of_resilience   Loss = max(0,
+  budget                                                                                       shock − γ) on
+                                                                                               the running pair
+
+  F7 Minimal                      Proved                 minimal_sanction_deters               Deviation gain ≤
+  sanction                        (new)                                                        0 exactly from
+                                                                                               P* upward
+
+  F8 Register                     Proved                 sumOver_lt_two_pow                    —
+  sizing                          (new)
+
+  F9 Checksum                     Proved                 regSum_ne_of_single_change            Single errors
+  integrity                       (new)                                                        caught 100%;
+                                                                                               double 99.606%
+                                                                                               (predicted
+                                                                                               99.609%) at w =
+                                                                                               8
+
+  F10 Radix                       Standard              —                                      Base 3 cheapest:
+  economy                                                                                      cost 123 vs 128
+                                                                                               for bases 2 and 4
+                                                                                               (N = 2⁶⁴)
+
+
+
+
+                                                                                                          Page 10 of 12
+Fair Flows: A Primer on Verified Sharing Mathematics and Speculative Technologies
+
+
+
+
+How the evidence was produced:
+
+       Lean. Both Lean 4.14.0 and 4.36.0 build the library with 0 warnings. A build-time audit
+       admits only the axioms propext and Quot.sound, over 503 theorems on 4.14.0.
+       Simulation. Exact Python integers, mirroring the Lean definitions. That mirror is
+       cross-checked against Lean on 27 kernel-proved examples. Every run asserts F1–F5;
+       any violation would be counted and reported.
+       C code. The reference implementation is unchanged since v1.3.0, where CBMC
+       proved it equal to the Lean specification for all 64-bit inputs.
+
+Limits:
+
+       Proofs cover sequential moves between two parties. Parallel or lossy transfers are
+       outside them (Part 6, item 3).
+       Simulations cover n ≤ 128 and starting amounts up to 1,010. They show typical
+       behaviour, not worst cases.
+       Part 5 applications are untested beyond their arithmetic. Real deployments add
+       physics, law and adversaries that this model leaves out.
+
+
+Appendix — Reproducing the results
+Everything here comes from the cosmic-covenant project, version 1.4.0, which needs
+Lean 4 core only (no Mathlib) and Python 3 with NumPy.
+
+
+  File                                                                              What it holds
+
+   CosmicCovenant/Applications/Design.lean                                          F2, F3, F7, F8, F9 and the running-example
+                                                                                    checks
+
+   sim/simulate.py                                                                  All simulations; fixed seed 20261130; about
+                                                                                    6s
+
+   sim/results.json                                                                 Raw results behind every number in Parts 4
+                                                                                    and 7
+
+   report/build/main.pdf                                                            Companion report: every theorem in base
+                                                                                    10 and base 2
+
+   VERIFICATION.md                                                                  Build, audit, kernel-replay and CBMC
+                                                                                    records
+
+
+   lake build                                                     # library, tests, axiom audit
+   python3 sim/simulate.py                                        # simulations, writes sim/results.json
+   scripts/verify.sh                                              # everything, including the report checks
+
+
+
+
+                                                                                                                           Page 11 of 12
+Fair Flows: A Primer on Verified Sharing Mathematics and Speculative Technologies
+
+
+
+
+Lean names for the new results, all in CosmicCovenant.Design : transfer_dissipation ,
+ halving_dissipation , sqSumOver_guardedShift_add_dissipation ,
+ excess_sweep_add_dissipation , excess_iter_add_epochDissipation ,
+ lifetime_traffic_le , minimal_sanction_deters , below_minimal_sanction_pays ,
+ sumOver_lt_two_pow , register_total_lt , regSum_ne_of_single_change ,
+ ex_running_balance .
+
+
+
+
+                                                                                    Page 12 of 12
+

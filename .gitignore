@@ -1,0 +1,8 @@
+.lake/
+report/build/*
+!report/build/main.pdf
+!report/build/decls.jsonl
+guide/build/*
+!guide/build/main.pdf
+verify-report.json
+__pycache__/

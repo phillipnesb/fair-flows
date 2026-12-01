@@ -1,0 +1,76 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.1cm,top=2.2cm,bottom=2.4cm]{geometry}
+\usepackage{fontspec}
+\usepackage{amsmath,amssymb}
+\usepackage{xcolor}
+\usepackage{tabularx,booktabs,longtable,array}
+\usepackage[most]{tcolorbox}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+\usepackage{bookmark}
+
+\tracinglostchars=3
+\setmainfont{Latin Modern Roman}
+\newfontfamily\leanfont{DejaVu Sans Mono}[Scale=0.82]
+\newfontfamily\docfont{DejaVu Sans}[Scale=0.86]
+
+\definecolor{accent}{HTML}{1F4E79}
+\definecolor{muted}{HTML}{5B6670}
+\definecolor{tenc}{HTML}{8A4B08}
+\definecolor{twoc}{HTML}{0B6E4F}
+\definecolor{boxbg}{HTML}{F5F7FA}
+\definecolor{rule}{HTML}{C9D1DA}
+
+\titleformat{\section}{\Large\bfseries\color{accent}}{\thesection}{0.8em}{}
+\titleformat{\subsection}{\large\bfseries\color{accent}}{\thesubsection}{0.6em}{}
+\renewcommand{\thepart}{\Alph{part}}
+\titleformat{\part}[display]{\centering\Huge\bfseries\color{accent}}{\partname~\thepart}{0.6em}{}
+\pagestyle{fancy}\fancyhf{}
+\renewcommand{\headrulewidth}{0.3pt}
+\fancyhead[L]{\small\color{muted}Cosmic Covenant --- Human and Machine Arithmetic}
+\fancyhead[R]{\small\color{muted}\leftmark}
+\fancyfoot[C]{\small\thepage}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}
+\setlength{\emergencystretch}{3em}
+
+% --- notation -----------------------------------------------------------------------------
+\newcommand{\tsub}{\mathbin{\dot{-}}}
+\newcommand{\hg}{\operatorname{hg}}
+\newcommand{\num}[2]{\overline{#1}_{#2}}
+\newcommand{\val}[1]{\langle #1\rangle}
+\newcommand{\rg}[1]{\mathtt{#1}}
+\newcommand{\wplus}{\mathbin{\boxplus}}
+\newcommand{\wminus}{\mathbin{\boxminus}}
+\newcommand{\wtimes}{\mathbin{\boxtimes}}
+\newcommand{\shr}{\mathbin{\gg}}
+\newcommand{\leu}{\mathrel{\le_{u}}}
+\newcommand{\Sw}[1]{\Sigma_{#1}}
+\newcommand{\Swr}[1]{\Sigma^{\mathrm{reg}}_{#1}}
+
+% --- Lean names -----------------------------------------------------------------------------
+\newcommand{\lean}[1]{{\leanfont #1}}
+
+% --- theorem entries ------------------------------------------------------------------------
+\newcommand{\entry}[3]{%
+  \par\addvspace{5pt}\noindent\begin{minipage}{\linewidth}
+  {\raggedright\color{accent}\small #1\par}\vspace{1pt}
+  \noindent\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{1.5cm}>{\raggedright\arraybackslash}X@{}}
+  \textcolor{tenc}{\small\textbf{base 10}} & $#2$\\[1pt]
+  \textcolor{twoc}{\small\textbf{base 2}} & $#3$
+  \end{tabularx}
+  \end{minipage}\par}
+
+\newtcolorbox{example}[1]{breakable, enhanced, colback=boxbg, colframe=rule, boxrule=0.4pt,
+  arc=2pt, left=6pt, right=6pt, top=4pt, bottom=4pt, fonttitle=\small\bfseries\color{accent},
+  coltitle=accent, colbacktitle=boxbg, title={Worked example --- #1}, before skip=8pt, after skip=8pt}
+
+% --- catalogue ------------------------------------------------------------------------------
+\newcommand{\catitem}[4]{%
+  \par\addvspace{3pt}\noindent\begin{minipage}{\linewidth}
+  {\leanfont\bfseries #1}\hfill{\small\color{muted}#2}\par
+  \ifx&#3&\else{\docfont\small #3}\par\fi
+  {\raggedright\leanfont\footnotesize\color{muted}#4\par}
+  \end{minipage}\par}

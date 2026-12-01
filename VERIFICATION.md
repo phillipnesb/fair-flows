@@ -1,0 +1,167 @@
+# Verification record
+
+Release 1.4.0 (30 November 2026) — 26 library modules (Part IV adds `Applications.Design`),
+429 written theorems (22 of them deprecated aliases), 56 kernel-evaluated examples plus the
+Part IV running-example checks, and 72 numeral checks. Generated single file:
+`CosmicCovenant_all.lean` (sha256 `43947f4654a84a2fedc5b9d9c08f5227e5a0b9a121f5735ca697d12cfa53a20c`).
+C implementation: `c/ccp.c` (sha256 `15585f5f98d0ad1bac1fa9a969a4572df4e65f38e262fc66adb2b9bc07079714`,
+unchanged since 1.2.0).
+
+| Check | Lean 4.14.0 | Lean 4.36.0 |
+|---|---|---|
+| Clean `lake build` (library, kernel tests, report tests, audit) | pass, 0 warnings (29 s) | pass, 0 warnings (14 s) |
+| Axiom audit (`Tests.Audit`, fails the build otherwise; minimum 440 theorems) | 503 theorems: only `propext`, `Quot.sound` | 474 theorems: only `propext`, `Quot.sound` |
+| Kernel tests (`decide`) and `#guard_msgs` runtime checks | pass | pass |
+| Report examples (`Representations.Examples`, 27 × `decide`) | pass | pass |
+| Report numerals (`Tests.ReportNumerals`, 72 × `decide`) and names (`Tests.ReportNames`, 269 `#check`s) | pass | pass |
+| Single-file amalgamation, plain `lean` | pass (24 s) | pass (10 s) |
+| C differential test (`difftest`, 10,435,072 cases) | 0 mismatches | — |
+| `lean4checker` v4.14.0, every module of `CosmicCovenant` and `Tests` replayed | pass (16 s) | — |
+| `lean4checker --fresh CosmicCovenant.Applications.Design` (from an empty environment) | pass (36 s) | — |
+
+The audit counts differ between versions because the compiler generates different
+auxiliary declarations; the written theorems are the same.
+
+## Release 1.5.0 addendum: Covenant Relay
+
+`Applications.Relay` builds on Lean 4.14.0 (audit: 516 theorems) and 4.36.0 (487 theorems), 0 warnings,
+only `propext` and `Quot.sound`. `sim/relay_sim.py` (2,400 messages, fixed seed) asserts the proved
+invariants on every message: 0 violations; at most 10 hand-overs against a proved bound of 29-32.
+Its delivery, delay and airtime figures are a model with stated assumptions, not a field test.
+Figures elsewhere in this record are from release 1.4.0 unless re-run by `verify.py`.
+
+## Release 1.6.0 addendum: kernel, messenger, witness
+
+`Applications.System` and `Applications.Parallel` (disjoint moves commute) build on Lean 4.14.0
+(audit: 526 theorems) and 4.36.0 (497), 0 warnings.
+`system/tests.py`: 13,053 checks pass (10,029 kernel checks need only Python; the rest need the
+`cryptography` package and are reported as skipped without it). They assert the proved rules on
+randomised runs, determinism of the kernel (equal log hashes), capability denial, encryption
+round-trips and tamper rejection, every Kind Delivery rule, order-independence of the witness
+report, and detection of six attacks, each of which stays contradicted under added or removed
+honest frames. While writing the tests, an honest run was wrongly flagged: the witness had bounded
+a device's cumulative received copies by the budget, but copies can flow back; the rule now bounds
+the current holding. The system code is tested, not proved, and has had no security review.
+Full strict verification of this release (Linux x86-64, Lean 4.14.0, gcc, XeLaTeX, CBMC 6.11.0,
+lean4checker): 15 passed, 0 skipped, 0 failed.
+
+## Release 1.7.0 addendum: commons
+
+`Applications.Commons` builds on Lean 4.14.0 (audit: 533 theorems) and 4.36.0 (504), 0 warnings.
+`commons/tests.py`: 4,335 checks pass (the signed-claims part needs `cryptography`). The C code is
+unchanged since the full strict run of 1.6.0 (15 passed, including CBMC), which was not repeated;
+the standard tier passed 13 of 13 steps from a fresh unzip of this release.
+
+## Release 1.8.0 addendum: licence, pledge, phone page
+
+Library unchanged (1.7.0). `phone/checks.js`: 98,066 deterministic cases, 0 failed, report
+fingerprint `6f5b24b6e8c2d04eedb04ea40d1b7b663dd31750e0088ed7dd0859ebcf5afdc0` (Node 22). A mutant
+that rounds the half-gap up fails 864 cases. The page's logic (run, fair shares, the settling
+ring over 200 random starts) was exercised in Node with a stub page; it was not opened on a
+physical phone here. Standard tier from a fresh unzip, strict mode: 15 of 15 steps passed.
+
+## Release 1.8.1 addendum
+
+The phone page gains "Two witnesses" (share, break, mend between two holders); its states were
+walked through in Node with a stub page. Checks and their fingerprint are unchanged. Standard
+tier from a fresh unzip, strict mode: 15 of 15 steps passed.
+
+## Release 1.8.2 addendum
+
+The phone page gains optional sound for the settling ring, eight pre-written answers ("Ask the
+pattern") and a "Your pattern" card built from the reader's own words (escaped, never stored or
+sent). Logic exercised in Node with a stub page and stub audio; not heard or seen on a physical
+phone here. Checks and fingerprint unchanged. Standard tier, fresh unzip, strict: 15 of 15 passed.
+
+## The distributable bundle
+
+`python3 verify.py` drives every check from one command and works in a temporary copy. Runs for
+this release (Linux x86-64, Python 3.13):
+
+| Tier | Environment | Result |
+|---|---|---|
+| quick | Python only, with NumPy | 5 passed, 0 skipped, 0 failed (7 s) |
+| quick | Python only, no NumPy (fresh venv) | 5 passed (floating-point comparison S3 skipped and reported) |
+| standard | + gcc, Lean 4.14.0 | 8 passed, 0 skipped, 0 failed (63 s) |
+| standard (Lean steps) | Lean 4.36.0 | lean-single-file, lake-build, c-selftest: passed |
+| full, `--strict` | + XeLaTeX, CBMC 6.11.0, lean4checker | 12 passed, 0 skipped, 0 failed (about 8 min, 345 s of it CBMC) |
+
+Negative controls: appending one byte to `c/ccp.c` makes the integrity step fail; a mutant
+`ccp.c` using the unguarded test `rf + 2 <= df` fails `c/selftest.c` with 113,206 mismatches.
+The `Dockerfile` was written for this release but not built here (no container daemon was
+available); the GitHub workflow's new quick job (Linux, macOS, Windows) has not been run.
+
+The C specifications now live in `c/ccp_spec.h`, shared by the CBMC harness and the portable
+self-test; CBMC was re-run after that change: all three harnesses VERIFICATION SUCCESSFUL
+(5 min 52 s in total).
+
+## Part IV and the simulations
+
+`python3 sim/simulate.py` (also run by `scripts/verify.sh`) asserts every proved formula on every
+run and exits non-zero on a violation: 300 sweep runs on complete, star, grid, ring and random
+networks (F1 conservation and floor, F2 exact dissipation balance, F3 lifetime traffic bound,
+F4 convergence budget, F5 spread ≤ diameter) and 80 any-order runs (F4): 0 violations.
+Empirical findings recorded in `sim/results.json`: Σt² uses 98.8–99.8% of the F3 bound; final
+spread equals the diameter in 118 of 300 runs; checksum detection of two random 8-bit errors
+99.606% (predicted 99.609%).
+
+## Companion guide
+
+`scripts/guide.sh`: `guide/checks.py` recomputes every number and exercise answer in the guide
+(24,051 checks, including 20,000 random comparisons of the simulator's move with the Lean-tested
+reference implementation) and resolves all 12 Lean names it cites; XeLaTeX builds 18 pages with no
+overfull boxes, missing glyphs or undefined references.
+
+## Part III and the companion report
+
+`scripts/report.sh` (also run by `scripts/verify.sh` and CI):
+
+| Check | Result |
+|---|---|
+| `Examples.lean`, `ReportNumerals.lean` regenerated from `report/spec.py` | identical to the committed files |
+| Every example value computed independently by `report/mirror.py` (Python) and proved by `decide` | 27 / 27 agree |
+| Every cited theorem resolves to a declaration (`report/gen.py`) and exists (`Tests/ReportNames.lean`) | 242 theorems + 27 examples |
+| Every documented theorem has a base-10 and base-2 translation | 234 / 234 (0 missing) |
+| Catalogue | all 437 named theorems (compiler-generated equation lemmas omitted) |
+| PDF (`report/build/main.pdf`, XeLaTeX) | 57 pages, no missing glyphs, no undefined references |
+
+Negative controls (run by hand for this release): three wrong example values
+(`halve 10 [2,8] = [1,5]`, `ofDigits 2 [1,0] = 3`, an 8-bit recipient of `27`) are each
+rejected by `decide`; removing one translation from `report/entries.py` makes `report/gen.py`
+fail with `MISSING CosmicCovenant.Columns.subColumns_wrap`.
+
+## C implementation (CBMC 6.11.0, 64-bit `size_t`)
+
+Bit-precise, all inputs (symbolic, not sampled), with `--unsigned-overflow-check
+--signed-overflow-check --undefined-shift-check --div-by-zero-check`, run for release 1.3.0 (`c/ccp.c` unchanged since):
+
+| Harness | Property | Result | Time |
+|---|---|---|---|
+| `harness_donor` | `ccp_route_aid_donor = routeAidDonorSpec` + 21 safety checks | VERIFICATION SUCCESSFUL | 4 s |
+| `harness_guard` | `ccp_guard_tool_call = guardToolCallSpec` + 21 safety checks | VERIFICATION SUCCESSFUL | 1 s |
+| `harness_route` | `ccp_route_aid = routeAidSpec` + 21 safety checks | VERIFICATION SUCCESSFUL | 352 s |
+
+Controls (1.2.0): a mutant using the unguarded test `rf + 2 <= df` is rejected by CBMC with the
+counterexample `rf = 2^64 − 1`, and by `difftest` with 58,008 mismatches.
+
+## What the trust base is
+
+* Lean kernel (and, independently, `lean4checker`'s replay) for every theorem, including the
+  register theorems of Part III, which hold for every width `w`.
+* CBMC and the transcription in `c/cbmc_harness.c` of the three Lean specifications into
+  128-bit C arithmetic (every intermediate value is below 2^66, so it is exact ℕ arithmetic).
+* The C compiler for the deployed binary.
+* For the report only: XeLaTeX typesetting of formulas written in `report/entries.py`. The
+  formulas are human-readable restatements; the Lean statements in the catalogue are the
+  authoritative ones.
+
+## Notes for maintainers
+
+* `omega` with an `↔` hypothesis in context can introduce `Classical.choice` (it case-splits on
+  the hypothesis). Part III keeps `omega` calls in small helper lemmas; the audit catches any
+  regression.
+* `beq_iff_eq` depends on `Classical.choice` in Lean 4.36; comparisons use `decide` and
+  `of_decide_eq_true` / `decide_eq_true` instead.
+
+The GitHub workflow in `.github/workflows/ci.yml` repeats these steps; each step was run
+locally, but the workflow itself has not been executed on GitHub.
