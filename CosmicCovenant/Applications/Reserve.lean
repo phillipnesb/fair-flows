@@ -1,5 +1,6 @@
 import CosmicCovenant.Abstract.Sums
 import CosmicCovenant.Abstract.Sweep
+import CosmicCovenant.Abstract.Profile
 
 /-!
 # Reserve (Part IX): who pays for the floor
@@ -34,6 +35,12 @@ that, and states the cost exactly.
 * **Goods that can be copied.** A message, a method or a proof is not used up when given.
   For such a good the floor is reachable exactly when one holder already has it
   (`spread_floor_iff`), and nothing is paid (`spread_self`, `spread_total_ge`).
+* **The largest promise a reserve can keep.** Raising the floor never lowers its price
+  (`shortfall_mono`), so a smaller promise is kept whenever a larger one is (`kept_of_le`), and
+  no reserve keeps a floor above what a member holds plus the whole reserve (`kept_floor_le`).
+  Every reserve therefore has a greatest floor it pays in full (`largestFloor`,
+  `largest_kept_floor`), and one unit above it the promise fails (`next_floor_breaks`). A
+  promise that cannot be kept can always be restated at a size that can.
 * **How long a backstop lasts.** `backstop_lasts` and `backstop_runs_out`; over many rounds
   with shocks between them, `backstop_covers_rounds`. With no new shock a second round draws
   nothing (`backstopDraw_fund`), and the rule is idle when no one is in need (`fund_of_floor`).
@@ -459,6 +466,109 @@ theorem spread_total_ge (L : List ι) (f : ι → Nat) (i : ι) :
 theorem ex_spread :
     [0, 1, 2].map (spread (fun i : Nat => if i = 0 then 40 else if i = 1 then 3 else 12) 0)
       = [40, 40, 40] := by
+  decide
+
+/-! ## The largest promise a reserve can keep
+
+A floor is a promise, and the reserve is what stands behind it. When the reserve is too small
+for the floor that was announced, the choice is not between that floor and none. The price of a
+floor grows with the floor, so there is always a greatest floor the reserve pays in full. -/
+
+/-- **Raising the floor never lowers its price.** -/
+theorem shortfall_mono (L : List ι) {c c' : Nat} (h : c ≤ c') (f : ι → Nat) :
+    shortfall L c f ≤ shortfall L c' f :=
+  sumOver_le L (fun i _ => Nat.sub_le_sub_right h (f i))
+
+/-- A floor of zero costs nothing. -/
+theorem shortfall_zero (L : List ι) (f : ι → Nat) : shortfall L 0 f = 0 :=
+  shortfall_eq_zero L 0 f (fun i _ => Nat.zero_le (f i))
+
+/-- A smaller promise is kept whenever a larger one is. -/
+theorem kept_of_le (L : List ι) {c c' : Nat} (h : c ≤ c') (f : ι → Nat) (r : Nat)
+    (hk : shortfall L c' f ≤ r) : shortfall L c f ≤ r :=
+  Nat.le_trans (shortfall_mono L h f) hk
+
+/-- No reserve keeps a floor above what a member holds plus the whole reserve. -/
+theorem kept_floor_le (L : List ι) (c : Nat) (f : ι → Nat) (r : Nat) {i : ι} (hi : i ∈ L)
+    (hk : shortfall L c f ≤ r) : c ≤ f i + r := by
+  have h : c - f i ≤ shortfall L c f := le_sumOver_of_mem (fun j => c - f j) hi
+  omega
+
+/-- The greatest floor at most `B` whose shortfall the reserve `r` covers, found by stepping
+    down from `B`. -/
+def largestFloor (L : List ι) (f : ι → Nat) (r : Nat) : Nat → Nat
+  | 0 => 0
+  | B + 1 => if shortfall L (B + 1) f ≤ r then B + 1 else largestFloor L f r B
+
+/-- The search never returns a floor above its bound. -/
+theorem largestFloor_le (L : List ι) (f : ι → Nat) (r : Nat) (B : Nat) :
+    largestFloor L f r B ≤ B := by
+  induction B with
+  | zero => exact Nat.le_refl 0
+  | succ B ih =>
+    rcases Nat.lt_or_ge r (shortfall L (B + 1) f) with h | h
+    · have e : largestFloor L f r (B + 1) = largestFloor L f r B := if_neg' (Nat.not_le_of_gt h)
+      rw [e]; exact Nat.le_succ_of_le ih
+    · have e : largestFloor L f r (B + 1) = B + 1 := if_pos' h
+      rw [e]; exact Nat.le_refl _
+
+/-- The floor it returns is one the reserve pays in full. -/
+theorem largestFloor_kept (L : List ι) (f : ι → Nat) (r : Nat) (B : Nat) :
+    shortfall L (largestFloor L f r B) f ≤ r := by
+  induction B with
+  | zero =>
+    have e : largestFloor L f r 0 = 0 := rfl
+    rw [e, shortfall_zero]; exact Nat.zero_le r
+  | succ B ih =>
+    rcases Nat.lt_or_ge r (shortfall L (B + 1) f) with h | h
+    · have e : largestFloor L f r (B + 1) = largestFloor L f r B := if_neg' (Nat.not_le_of_gt h)
+      rw [e]; exact ih
+    · have e : largestFloor L f r (B + 1) = B + 1 := if_pos' h
+      rw [e]; exact h
+
+/-- No kept floor up to the bound is greater than the one it returns. -/
+theorem largestFloor_greatest (L : List ι) (f : ι → Nat) (r : Nat) (B : Nat) {c : Nat}
+    (hc : c ≤ B) (hk : shortfall L c f ≤ r) : c ≤ largestFloor L f r B := by
+  induction B with
+  | zero =>
+    have e : largestFloor L f r 0 = 0 := rfl
+    rw [e]; exact hc
+  | succ B ih =>
+    rcases Nat.lt_or_ge r (shortfall L (B + 1) f) with h | h
+    · have e : largestFloor L f r (B + 1) = largestFloor L f r B := if_neg' (Nat.not_le_of_gt h)
+      rw [e]
+      rcases Nat.lt_or_ge c (B + 1) with hlt | hge
+      · exact ih (Nat.le_of_lt_succ hlt)
+      · have hcB : c = B + 1 := Nat.le_antisymm hc hge
+        rw [hcB] at hk
+        exact absurd hk (Nat.not_le_of_gt h)
+    · have e : largestFloor L f r (B + 1) = B + 1 := if_pos' h
+      rw [e]; exact hc
+
+/-- **Every reserve has a largest promise it can keep.** For a group with at least one member,
+    the floor found below the bound `f i + r` is paid in full, and no kept floor of any size
+    is greater. -/
+theorem largest_kept_floor (L : List ι) (f : ι → Nat) (r : Nat) {i : ι} (hi : i ∈ L) :
+    shortfall L (largestFloor L f r (f i + r)) f ≤ r ∧
+      ∀ c, shortfall L c f ≤ r → c ≤ largestFloor L f r (f i + r) :=
+  ⟨largestFloor_kept L f r (f i + r),
+   fun c hk => largestFloor_greatest L f r (f i + r) (kept_floor_le L c f r hi hk) hk⟩
+
+/-- **One unit more and the promise fails**: the reserve does not cover the next floor up. -/
+theorem next_floor_breaks (L : List ι) (f : ι → Nat) (r : Nat) {i : ι} (hi : i ∈ L) :
+    r < shortfall L (largestFloor L f r (f i + r) + 1) f := by
+  rcases Nat.lt_or_ge r (shortfall L (largestFloor L f r (f i + r) + 1) f) with h | h
+  · exact h
+  · have := (largest_kept_floor L f r hi).2 _ h
+    omega
+
+/-- Example: accounts `(40, 3, 12)` and a reserve of 5. A floor of 10 needs 7 and cannot be
+    kept. The largest floor the reserve keeps is 8, which costs exactly 5; a floor of 9 costs 6. -/
+theorem ex_largest_floor :
+    largestFloor [0, 1, 2] (fun i : Nat => if i = 0 then 40 else if i = 1 then 3 else 12) 5 (3 + 5)
+      = 8 ∧
+    shortfall [0, 1, 2] 8 (fun i : Nat => if i = 0 then 40 else if i = 1 then 3 else 12) = 5 ∧
+    shortfall [0, 1, 2] 9 (fun i : Nat => if i = 0 then 40 else if i = 1 then 3 else 12) = 6 := by
   decide
 
 end CosmicCovenant.Reserve

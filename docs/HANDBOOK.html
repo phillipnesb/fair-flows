@@ -838,12 +838,19 @@ home keeps its reserve; ledger <code>after + lost = before</code></td>
 <td><code>Commons.protected_never_decreases</code></td>
 </tr>
 <tr class="odd">
+<td><code>largest_floor</code></td>
+<td>The greatest floor a reserve pays in full: a promise too large for
+the reserve can be restated at this size and kept</td>
+<td><code>Reserve.largest_kept_floor</code>,
+<code>next_floor_breaks</code></td>
+</tr>
+<tr class="even">
 <td><code>spread</code></td>
 <td>A good that can be copied (a message, a method, a proof): everyone
 copies from one holder, who keeps what it had</td>
 <td><code>Reserve.spread_floor_iff</code>, <code>spread_self</code></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>shortfall</code>, <code>levy</code>, <code>fund</code></td>
 <td>What a floor costs when someone starts below it: a levy in
 proportion to what each holds above the floor, then an outside backstop;
@@ -851,13 +858,13 @@ no payer goes below the floor</td>
 <td><code>Reserve.levy_le_excess</code>, <code>fund_floor</code>,
 <code>fund_ledger</code>, <code>backstopDraw_le</code></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>reserve_needed</code>, <code>minimal_sanction</code>,
 <code>max_final_gap</code></td>
 <td>The sizing formulas F6, F7 and F5</td>
 <td>Part IV</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>covenant_claims.py</code></td>
 <td>Signed measurements (trees planted, hectares protected): verified
 with two agreeing signers, contradicted when a signer signs two values

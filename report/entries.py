@@ -439,6 +439,10 @@ shortfall $\sum (c \tsub f_i)$ is the exact price, and nothing cheaper works."""
  ('Reserve.spread_ge Reserve.spread_self Reserve.spread_floor Reserve.spread_le', r'g_k = \max(f_k, f_i):\ \ g_k \ge f_k,\ g_i = f_i;\ \ f_i \ge c \Rightarrow g_k \ge c', r'\text{a copy overwrites the smaller register; the source register is unchanged}'),
  ('Reserve.spread_floor_iff Reserve.spread_total_ge', r'\text{reachable} \iff \exists i,\ f_i \ge c;\ \ S(g) \ge S(f)', r'\text{copying needs no debit: the checksum only grows}'),
  ('Reserve.ex_spread', r'(40,3,12) \to (40,40,40):\ 55 \to 120,\ \text{nothing paid}', r'\text{kernel-checked by evaluation}'),
+ ('Reserve.shortfall_mono Reserve.shortfall_zero Reserve.kept_of_le Reserve.kept_floor_le', r'c \le c^\prime \Rightarrow D(c) \le D(c^\prime);\ \ D(0) = 0;\ \ D(c) \le r \Rightarrow c \le f_i + r', r'\text{the price of a floor is a non-decreasing counter of the floor}'),
+ ('Reserve.largestFloor_le Reserve.largestFloor_kept Reserve.largestFloor_greatest', r'c^\ast = \max\{c \le B : D(c) \le r\}:\ \ c^\ast \le B,\ D(c^\ast) \le r', r'\text{a countdown from the bound stops at the first floor the reserve covers}'),
+ ('Reserve.largest_kept_floor Reserve.next_floor_breaks', r'D(c^\ast) \le r < D(c^\ast + 1);\ \ D(c) \le r \Rightarrow c \le c^\ast', r'\text{one more unit of floor overflows the reserve register}'),
+ ('Reserve.ex_largest_floor', r'(40,3,12),\ r=5:\ c^\ast = 8,\ D(8)=5,\ D(9)=6', r'\text{kernel-checked by evaluation}'),
  ('Reserve.ex_levy', r'(40,3,12),\ c=10:\ \text{levy } (6,0,0),\ \text{backstop } 1,\ \to (34,10,12)', r'\text{kernel-checked by evaluation}'),
  ('Reserve.ex_reserve', r'\text{floor } 10,\ (40,3,12):\ \text{shortfall } 7,\ \text{reserve } 20 \to 13', r'\text{kernel-checked by evaluation}'),
 ], 'B')

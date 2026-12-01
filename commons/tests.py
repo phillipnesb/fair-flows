@@ -100,12 +100,18 @@ def core():
         check(C.fund(floor, after) == (after, 0), 'a second round changes nothing and draws nothing (fund_of_floor, backstopDraw_fund)')
         if sum(h.values()) < n * floor:
             check(draw > 0, 'a group below n x floor cannot fund itself (short_total_leaves_someone_below)')
+        res = rng.randrange(0, 60); top = C.largest_floor(h, res)
+        check(C.shortfall(top, h) <= res < C.shortfall(top + 1, h), 'the largest floor is kept and one unit more is not (largest_kept_floor, next_floor_breaks)')
+        c1, c2 = sorted((rng.randrange(0, 80), rng.randrange(0, 80)))
+        check(C.shortfall(c1, h) <= C.shortfall(c2, h), 'raising the floor never lowers its price (shortfall_mono)')
+        check((C.shortfall(floor, h) <= res) == (floor <= top), 'a floor is kept exactly when it is at most the largest kept floor (kept_of_le)')
         src = rng.choice(sorted(h)); g = C.spread(h, src)
         check(all(g[k] >= h[k] for k in h) and g[src] == h[src], 'copying takes from no one and the source keeps its own (spread_ge, spread_self)')
         check((min(g.values()) >= floor) == (h[src] >= floor), 'copying from a holder reaches the floor exactly when that holder is at it (spread_floor_iff)')
         check(max(g.values()) == max(h.values()), 'copying cannot create what nobody holds (spread_le)')
     h = {'a': 40, 'b': 3, 'c': 12}
     check(C.spread(h, 'a') == {'a': 40, 'b': 40, 'c': 40}, 'matches Reserve.ex_spread')
+    check(C.largest_floor(h, 5) == 8 and C.shortfall(8, h) == 5 and C.shortfall(9, h) == 6, 'matches Reserve.ex_largest_floor')
     check((C.shortfall(10, h), C.levy(10, h), C.fund(10, h)) == (7, {'a': 6, 'b': 0, 'c': 0}, ({'a': 34, 'b': 10, 'c': 12}, 1)), 'matches Reserve.ex_levy')
 
 

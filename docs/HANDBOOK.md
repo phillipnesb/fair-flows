@@ -246,6 +246,7 @@ is deterministic, uses whole numbers only, and is tested against a theorem on ev
 | `Pool` | Mutual-aid pool: protected minimum, reserve rule, sanction schedule, hash-chained ledger, checksum, exact energy audit | F1, F2, F6, F7, F9 |
 | `Microgrid` | Battery sharing over lines that lose part of what is sent; every home keeps its reserve; ledger `after + lost = before` | `Commons.lossy_ledger`, `lossy_floor`, `lossy_pair_descent` |
 | `Steward` | A commons with an ecosystem share that no trade can lower | `Commons.protected_never_decreases` |
+| `largest_floor` | The greatest floor a reserve pays in full: a promise too large for the reserve can be restated at this size and kept | `Reserve.largest_kept_floor`, `next_floor_breaks` |
 | `spread` | A good that can be copied (a message, a method, a proof): everyone copies from one holder, who keeps what it had | `Reserve.spread_floor_iff`, `spread_self` |
 | `shortfall`, `levy`, `fund` | What a floor costs when someone starts below it: a levy in proportion to what each holds above the floor, then an outside backstop; no payer goes below the floor | `Reserve.levy_le_excess`, `fund_floor`, `fund_ledger`, `backstopDraw_le` |
 | `reserve_needed`, `minimal_sanction`, `max_final_gap` | The sizing formulas F6, F7 and F5 | Part IV |

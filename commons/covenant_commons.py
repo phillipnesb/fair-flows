@@ -9,6 +9,7 @@ theorem of the Lean library. Pure Python 3 standard library, integers only.
                    (Commons.lossy_ledger, lossy_floor, lossy_pair_descent)
   Steward          a commons with a protected ecosystem share that no trade can lower
                    (Commons.protected_never_decreases)
+  largest_floor    the greatest floor a reserve pays in full (Reserve.largest_kept_floor)
   spread           for a good that can be copied: one holder at the floor is enough, nothing is
                    paid (Reserve.spread_floor_iff)
   shortfall, levy, fund   what a floor costs when someone starts below it, and who pays:
@@ -78,6 +79,18 @@ def fair_shares(total, names):
 def shortfall(floor, holdings):
     """What the accounts lack in total: the sum of (floor - x) over accounts below the floor."""
     return sum(max(floor - x, 0) for x in holdings.values())
+
+
+def largest_floor(holdings, reserve):
+    """The greatest floor a reserve pays in full. A promise too large for the reserve can be
+    restated at this size and kept (Reserve.largest_kept_floor). With no accounts every floor
+    is kept and None is returned."""
+    if not holdings:
+        return None
+    c = min(holdings.values()) + reserve          # no kept floor is above this (kept_floor_le)
+    while shortfall(c, holdings) > reserve:
+        c -= 1
+    return c
 
 
 def levy(floor, holdings):
