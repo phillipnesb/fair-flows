@@ -7,7 +7,7 @@ and documentation.
 
 Bundle 1.8.2 contains library version 1.7.0 unchanged, plus a licence, a pledge and a page that runs on a phone.
 
-**Added after 1.8.2 (2026-12-01): Part IX, Reserve.** What a floor costs when someone starts below it, and who pays: a levy in proportion to what each holds above the floor, then an outside backstop. It is in the Lean library, the commons toolkit, `README.md` and `docs/HANDBOOK.md`/`.html`. The PDFs are the 1.8.2 PDFs and do not contain it yet.
+**Added after 1.8.2 (2026-12-01): Part IX, Reserve.** What a floor costs when someone starts below it, and who pays: a levy in proportion to what each holds above the floor, then an outside backstop. It is in the Lean library, the commons toolkit, `README.md`, the handbook (all three formats) and *Human and Machine Arithmetic*, both rebuilt on 2026-12-01. The primer, the companion guide and *Covenant Relay* are unchanged and do not mention it.
 
 **Who made this.** The proofs, code and documents were written by Claude, an AI system made by Anthropic, across conversations with Phil, who set the aims, made the decisions recorded in the project log and checked the results he could. Nothing here should be trusted because of who wrote it: run the verification below.
 
@@ -19,10 +19,10 @@ Bundle 1.8.2 contains library version 1.7.0 unchanged, plus a licence, a pledge 
 
 | File | For whom | What it is |
 |---|---|---|
-| `docs/HANDBOOK.pdf` (also `.md`) | everyone | The single reference: every part, what is proved, how to run it, where it stops (9 pages) |
+| `docs/HANDBOOK.pdf` (also `.md`) | everyone | The single reference: every part, what is proved, how to run it, where it stops (10 pages) |
 | `docs/Fair-Flows-primer.pdf` | everyone | The primer: ten design formulas, simulations, speculative applications (12 pages) |
 | `docs/Reading-Fair-Flows-Companion-Guide.pdf` | college readers | Section-by-section explanation with context, proof sketches and exercises (18 pages) |
-| `docs/CosmicCovenant-Human-and-Machine-Arithmetic.pdf` | specialists | Every theorem in base-10 and base-2 form, plus a catalogue of all 467 theorems (61 pages) |
+| `docs/CosmicCovenant-Human-and-Machine-Arithmetic.pdf` | specialists | Every theorem in base-10 and base-2 form, plus a catalogue of all 498 theorems (65 pages) |
 | `docs/Covenant-Relay.pdf` | builders | Verified store-and-forward messaging for off-grid radios: protocol, proofs, simulation |
 | `docs/HANDBOOK.html` | everyone | The handbook as a single web page, for machines without a PDF reader |
 | `docs/PATTERN.md` | the curious | A short note on how the AI that built this works, with each claim labelled verified, unverifiable or contradicted |
