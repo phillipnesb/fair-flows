@@ -431,6 +431,8 @@ shortfall $\sum (c \tsub f_i)$ is the exact price, and nothing cheaper works."""
  ('Reserve.fund_floor Reserve.fund_ledger', r'S(\text{after}) = S(\text{before}) + \text{backstop draw};\ \ 56 = 55 + 1', r'\text{the backstop register is debited by exactly the draw}'),
  ('Reserve.backstopDraw_le Reserve.backstopDraw_of_short', r'\text{draw} \le (D \tsub E) + n;\ \ E \le D \Rightarrow \text{draw} = D - E', r'\text{the group gap plus at most one unit of rounding per register}'),
  ('Reserve.backstop_lasts Reserve.backstop_runs_out', r'k\,d \le R \Rightarrow \textstyle\sum \text{draws} \le R;\ \ R < k\,d \Rightarrow R < \sum \text{draws}', r'\text{sizing the backstop register for } k \text{ rounds}'),
+ ('Reserve.fund_of_floor Reserve.backstopDraw_fund', r'f \ge c \Rightarrow \text{fund}(f) = f;\ \ \text{draw}(\text{fund}(f)) = 0', r'\text{a second pass with no new input changes no register}'),
+ ('Reserve.backstop_covers_rounds Reserve.backstop_covers_rounds_of_not_short', r'D_t \tsub E_t \le g \Rightarrow \textstyle\sum_t \text{draw}_t \le k\,(g + n)', r'\text{backstop register sized for } k \text{ rounds of } n \text{ accounts}'),
  ('Reserve.ex_levy', r'(40,3,12),\ c=10:\ \text{levy } (6,0,0),\ \text{backstop } 1,\ \to (34,10,12)', r'\text{kernel-checked by evaluation}'),
  ('Reserve.ex_reserve', r'\text{floor } 10,\ (40,3,12):\ \text{shortfall } 7,\ \text{reserve } 20 \to 13', r'\text{kernel-checked by evaluation}'),
 ], 'B')

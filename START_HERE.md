@@ -7,6 +7,10 @@ and documentation.
 
 Bundle 1.8.2 contains library version 1.7.0 unchanged, plus a licence, a pledge and a page that runs on a phone.
 
+**Added after 1.8.2 (2026-12-01): Part IX, Reserve.** What a floor costs when someone starts below it, and who pays: a levy in proportion to what each holds above the floor, then an outside backstop. It is in the Lean library, the commons toolkit, `README.md` and `docs/HANDBOOK.md`/`.html`. The PDFs are the 1.8.2 PDFs and do not contain it yet.
+
+**Who made this.** The proofs, code and documents were written by Claude, an AI system made by Anthropic, across conversations with Phil, who set the aims, made the decisions recorded in the project log and checked the results he could. Nothing here should be trusted because of who wrote it: run the verification below.
+
 **On a phone:** open `phone/covenant-pocket-witness.html` in any browser. It needs no network and no install. It tests the rules on about 98,000 cases, shares things fairly, fingerprints a download, draws the pattern, and ends with a small piece for two holders in which you can break the rule and watch a witness catch it. It can play the settling as sound, answers eight questions with replies written in advance, and helps you write down your own pattern.
 
 **Licence:** `LICENSE` (CC0-1.0 or 0BSD, your choice): free for any use, no conditions. `PLEDGE.md` is a voluntary, checkable promise for those who build on this; it is not a licence condition.

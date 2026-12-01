@@ -168,6 +168,7 @@ python3 scripts/amalgamate.py > CosmicCovenant_all.lean   # one standalone file
 | routing schedule, epoch | `sweep` over index pairs, `iter` |
 | equilibrium / network diameter | `f u ≤ f v + 1` on pairs / length of two-way walks |
 | machine word | residues `< 2 ^ w` |
+| reserve, levy, backstop | `topUp` pays each account `c ∸ f i`; `levy` takes `⌊(f i ∸ c)·m / E⌋`; `backstopDraw` is the remainder |
 | Care / Defect | `s ≤ p → (b + s) − p ≤ b` in a truncated ordered monoid |
 
 ## Conventions
@@ -188,5 +189,8 @@ python3 scripts/amalgamate.py > CosmicCovenant_all.lean   # one standalone file
   `scripts/cbmc.sh` and `difftest`. CBMC checks the 64-bit build (`size_t` = 64 bits).
 * Part III's register theorems cover the arithmetic of `ccp.c` at every width; the C source
   itself is tied to Lean by `difftest` and CBMC, not by a Lean proof about C.
+* Part IX says what a floor costs and proves the levy-then-backstop rule that pays it. It does
+  not model where the backstop comes from, and it treats funding as separate rounds between
+  sharing sweeps, not interleaved with single moves.
 * States are functions, so evaluating long runs is exponential in nesting depth; this
   affects `decide`/`#eval` on concrete instances, not the proofs.

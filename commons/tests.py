@@ -82,6 +82,23 @@ def core():
         check(out[C.Steward.ECO] >= eco and sum(out.values()) == total, 'ecosystem share never decreases; nothing is created')
     try: C.Steward({'a': 9}, 5).trade([(C.Steward.ECO, 'a')]); check(False, 'drawing on the ecosystem is refused')
     except ValueError: check(True, 'drawing on the ecosystem is refused')
+    # funding the floor (Reserve, Part IX)
+    for _ in range(400):
+        n = rng.randrange(1, 9); floor = rng.randrange(0, 40)
+        h = {f'a{i}': rng.randrange(0, 120) for i in range(n)}
+        need = C.shortfall(floor, h); excess = sum(max(x - floor, 0) for x in h.values())
+        pay = C.levy(floor, h); after, draw = C.fund(floor, h)
+        check(all(pay[k] <= max(h[k] - floor, 0) for k in h), 'no payer is pushed below the floor (levy_le_excess)')
+        check(min(need, excess) - n <= sum(pay.values()) <= min(need, excess), 'levy within one unit per account of what is needed (levy_total_le, levy_total_ge)')
+        check(min(after.values()) >= floor, 'after a round everyone is at the floor (fund_floor)')
+        check(sum(after.values()) == sum(h.values()) + draw, 'total after = total before + backstop draw (fund_ledger)')
+        check(0 <= draw <= max(need - excess, 0) + n, 'backstop pays the group gap plus rounding (backstopDraw_le)')
+        check(excess > need or draw == need - excess, 'a short group draws exactly its gap (backstopDraw_of_short)')
+        check(C.fund(floor, after) == (after, 0), 'a second round changes nothing and draws nothing (fund_of_floor, backstopDraw_fund)')
+        if sum(h.values()) < n * floor:
+            check(draw > 0, 'a group below n x floor cannot fund itself (short_total_leaves_someone_below)')
+    h = {'a': 40, 'b': 3, 'c': 12}
+    check((C.shortfall(10, h), C.levy(10, h), C.fund(10, h)) == (7, {'a': 6, 'b': 0, 'c': 0}, ({'a': 34, 'b': 10, 'c': 12}, 1)), 'matches Reserve.ex_levy')
 
 
 def claims():

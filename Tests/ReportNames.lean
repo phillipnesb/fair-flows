@@ -257,8 +257,11 @@ import CosmicCovenant
 #check @CosmicCovenant.Relay.holders_keep_copies
 #check @CosmicCovenant.Relay.seqLt_asymm
 #check @CosmicCovenant.Relay.seqLt_of_lt
+#check @CosmicCovenant.Reserve.backstopDraw_fund
 #check @CosmicCovenant.Reserve.backstopDraw_le
 #check @CosmicCovenant.Reserve.backstopDraw_of_short
+#check @CosmicCovenant.Reserve.backstop_covers_rounds
+#check @CosmicCovenant.Reserve.backstop_covers_rounds_of_not_short
 #check @CosmicCovenant.Reserve.backstop_lasts
 #check @CosmicCovenant.Reserve.backstop_runs_out
 #check @CosmicCovenant.Reserve.ex_levy
@@ -267,6 +270,7 @@ import CosmicCovenant
 #check @CosmicCovenant.Reserve.floor_requires_total
 #check @CosmicCovenant.Reserve.fund_floor
 #check @CosmicCovenant.Reserve.fund_ledger
+#check @CosmicCovenant.Reserve.fund_of_floor
 #check @CosmicCovenant.Reserve.funded_conserves
 #check @CosmicCovenant.Reserve.levy_le_excess
 #check @CosmicCovenant.Reserve.levy_total_ge

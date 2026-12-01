@@ -9,6 +9,9 @@ theorem of the Lean library. Pure Python 3 standard library, integers only.
                    (Commons.lossy_ledger, lossy_floor, lossy_pair_descent)
   Steward          a commons with a protected ecosystem share that no trade can lower
                    (Commons.protected_never_decreases)
+  shortfall, levy, fund   what a floor costs when someone starts below it, and who pays:
+                   a levy in proportion to what each holds above the floor, then an outside
+                   backstop (Reserve.levy_le_excess, fund_floor, fund_ledger, backstopDraw_le)
   reserve_needed, minimal_sanction, max_final_gap   the design formulas F6, F7, F5
 
 These are reference implementations for study and piloting. They model the arithmetic only:
@@ -67,6 +70,31 @@ def fair_shares(total, names):
     q = total // len(names)
     assert sum(h.values()) == total and all(v in (q, q + 1) for v in h.values())
     return h
+
+
+# --- funding the floor (Part IX) -------------------------------------------------------------
+def shortfall(floor, holdings):
+    """What the accounts lack in total: the sum of (floor - x) over accounts below the floor."""
+    return sum(max(floor - x, 0) for x in holdings.values())
+
+
+def levy(floor, holdings):
+    """Each account's payment: its share of min(shortfall, excess), in proportion to what it
+    holds above the floor, rounded down. Accounts at or below the floor pay nothing."""
+    need = shortfall(floor, holdings)
+    excess = sum(max(x - floor, 0) for x in holdings.values())
+    if excess == 0:
+        return {k: 0 for k in holdings}
+    return {k: max(x - floor, 0) * min(need, excess) // excess for k, x in holdings.items()}
+
+
+def fund(floor, holdings):
+    """One funding round. Payers pay the levy; everyone below the floor is lifted to it; an
+    outside backstop pays what the levy did not cover. Returns (new holdings, backstop draw).
+    The draw is at most max(shortfall - excess, 0) plus one unit of rounding per account."""
+    pay = levy(floor, holdings)
+    after = {k: max(x - pay[k], floor) for k, x in holdings.items()}
+    return after, shortfall(floor, holdings) - sum(pay.values())
 
 
 # --- design formulas -------------------------------------------------------------------------

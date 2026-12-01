@@ -357,31 +357,38 @@ checksum</td>
 <td>Proved</td>
 </tr>
 <tr class="odd">
-<td>Commons toolkit</td>
-<td><code>commons/</code></td>
-<td>Fair shares, pool, microgrid, steward, signed claims</td>
-<td>Tested against IV and VIII</td>
+<td>IX Reserve</td>
+<td><code>Applications/Reserve</code></td>
+<td>What a floor costs when someone starts below it, and who pays</td>
+<td>Proved</td>
 </tr>
 <tr class="even">
+<td>Commons toolkit</td>
+<td><code>commons/</code></td>
+<td>Fair shares, pool, microgrid, steward, funding the floor, signed
+claims</td>
+<td>Tested against IV, VIII and IX</td>
+</tr>
+<tr class="odd">
 <td>Kernel</td>
 <td><code>system/</code> kernel</td>
 <td>Deterministic task kernel with conserved credits and
 capabilities</td>
 <td>Tested against VI</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>Messenger</td>
 <td><code>system/</code> messenger</td>
 <td>Encrypted messaging, signed copy grants, Kind Delivery</td>
 <td>Tested against V and VI</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>Witness</td>
 <td><code>system/</code> witness</td>
 <td>Observer-independent assessment of relay traffic</td>
 <td>Tested against V and VI</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>C implementation</td>
 <td><code>c/</code></td>
 <td>Reference C code for the guarded move</td>
@@ -831,12 +838,20 @@ home keeps its reserve; ledger <code>after + lost = before</code></td>
 <td><code>Commons.protected_never_decreases</code></td>
 </tr>
 <tr class="odd">
+<td><code>shortfall</code>, <code>levy</code>, <code>fund</code></td>
+<td>What a floor costs when someone starts below it: a levy in
+proportion to what each holds above the floor, then an outside backstop;
+no payer goes below the floor</td>
+<td><code>Reserve.levy_le_excess</code>, <code>fund_floor</code>,
+<code>fund_ledger</code>, <code>backstopDraw_le</code></td>
+</tr>
+<tr class="even">
 <td><code>reserve_needed</code>, <code>minimal_sanction</code>,
 <code>max_final_gap</code></td>
 <td>The sizing formulas F6, F7 and F5</td>
 <td>Part IV</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>covenant_claims.py</code></td>
 <td>Signed measurements (trees planted, hectares protected): verified
 with two agreeing signers, contradicted when a signer signs two values
@@ -1026,6 +1041,16 @@ simultaneous transfers on disjoint pairs (Part VII). Lossy transfers
 have a ledger, a floor and pair-level descent (Part VIII) but no
 convergence bound yet. Simultaneous transfers that share a holder are
 outside the proofs.</li>
+<li><strong>The floor is a promise, not a consequence of
+sharing.</strong> Every floor theorem assumes everyone starts at or
+above the floor. Part IX proves that sharing alone cannot create a floor
+and that the shortfall is the exact amount a reserve must pay. The
+reserve is filled by a levy in proportion to what each account holds
+above the floor, then by an outside backstop. Where the backstop comes
+from is not modelled; only how long a given backstop lasts. (Two
+different things are called a reserve here: the shock buffer of formula
+F6 and the <code>Pool</code> tool, and the payer of the floor in Part
+IX.)</li>
 <li><strong>Simulations are models.</strong> No number in this bundle
 was measured on real radios.</li>
 <li><strong>The system software is tested, not proved.</strong> The

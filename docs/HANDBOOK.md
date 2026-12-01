@@ -48,7 +48,7 @@ Every claim in this bundle carries one of four labels.
 | VII Parallel moves | `Applications/Parallel` | Moves on disjoint pairs commute | Proved |
 | VIII Commons | `Applications/Commons` | Lossy transfers; protected accounts | Proved |
 | IX Reserve | `Applications/Reserve` | What a floor costs when someone starts below it, and who pays | Proved |
-| Commons toolkit | `commons/` | Fair shares, pool, microgrid, steward, signed claims | Tested against IV and VIII |
+| Commons toolkit | `commons/` | Fair shares, pool, microgrid, steward, funding the floor, signed claims | Tested against IV, VIII and IX |
 | Kernel | `system/` kernel | Deterministic task kernel with conserved credits and capabilities | Tested against VI |
 | Messenger | `system/` messenger | Encrypted messaging, signed copy grants, Kind Delivery | Tested against V and VI |
 | Witness | `system/` witness | Observer-independent assessment of relay traffic | Tested against V and VI |
@@ -246,6 +246,7 @@ is deterministic, uses whole numbers only, and is tested against a theorem on ev
 | `Pool` | Mutual-aid pool: protected minimum, reserve rule, sanction schedule, hash-chained ledger, checksum, exact energy audit | F1, F2, F6, F7, F9 |
 | `Microgrid` | Battery sharing over lines that lose part of what is sent; every home keeps its reserve; ledger `after + lost = before` | `Commons.lossy_ledger`, `lossy_floor`, `lossy_pair_descent` |
 | `Steward` | A commons with an ecosystem share that no trade can lower | `Commons.protected_never_decreases` |
+| `shortfall`, `levy`, `fund` | What a floor costs when someone starts below it: a levy in proportion to what each holds above the floor, then an outside backstop; no payer goes below the floor | `Reserve.levy_le_excess`, `fund_floor`, `fund_ledger`, `backstopDraw_le` |
 | `reserve_needed`, `minimal_sanction`, `max_final_gap` | The sizing formulas F6, F7 and F5 | Part IV |
 | `covenant_claims.py` | Signed measurements (trees planted, hectares protected): verified with two agreeing signers, contradicted when a signer signs two values or signers disagree, otherwise unverifiable; the same report for every observer | Witness pattern, Section 7 |
 
@@ -319,7 +320,9 @@ describes a complete environment.
   starts at or above the floor. Part IX proves that sharing alone cannot create a floor and that
   the shortfall is the exact amount a reserve must pay. The reserve is filled by a levy in
   proportion to what each account holds above the floor, then by an outside backstop. Where the
-  backstop comes from is not modelled; only how long a given backstop lasts.
+  backstop comes from is not modelled; only how long a given backstop lasts. (Two different
+  things are called a reserve here: the shock buffer of formula F6 and the `Pool` tool, and the
+  payer of the floor in Part IX.)
 - **Simulations are models.** No number in this bundle was measured on real radios.
 - **The system software is tested, not proved.** The kernel, messenger and witness are checked
   against the proved rules on thousands of randomised cases; their code is not itself verified.

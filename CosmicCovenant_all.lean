@@ -5831,7 +5831,9 @@ that, and states the cost exactly.
   own gap plus that rounding (`backstopDraw_le`), and exactly the gap when the group as a whole
   is short (`backstopDraw_of_short`). After the round everyone is at the floor (`fund_floor`)
   and the ledger is exact (`fund_ledger`).
-* **How long a backstop lasts.** `backstop_lasts` and `backstop_runs_out`.
+* **How long a backstop lasts.** `backstop_lasts` and `backstop_runs_out`; over many rounds
+  with shocks between them, `backstop_covers_rounds`. With no new shock a second round draws
+  nothing (`backstopDraw_fund`), and the rule is idle when no one is in need (`fund_of_floor`).
 
 The floor is therefore a promise kept by named payers (the levy, then the backstop), not a
 consequence of the sharing rule. Where the backstop comes from is outside this file.
@@ -6094,6 +6096,44 @@ theorem backstop_runs_out {κ : Type u} (rounds : List κ) (draw : κ → Nat) (
   have h := sumOver_le rounds (f := fun _ => d) (g := draw) hd
   rw [sumOver_const] at h
   exact Nat.lt_of_lt_of_le hR h
+
+/-! ## Repeated rounds -/
+
+/-- **The rule is idle when no one is in need**: if everyone is at the floor, a funding round
+    changes nothing. -/
+theorem fund_of_floor (L : List ι) (c : Nat) (f : ι → Nat) (h : ∀ i ∈ L, c ≤ f i) (i : ι)
+    (hi : i ∈ L) : fund L c f i = f i := by
+  have hz := shortfall_eq_zero L c f h
+  have hl : levy L c f i = 0 := by
+    unfold levy; rw [hz, Nat.zero_min, Nat.mul_zero, Nat.zero_div]
+  have := h i hi
+  unfold fund; rw [hl]; omega
+
+/-- **One round is enough**: straight after a funding round nothing is owed, so a second round
+    with no shock in between draws nothing from the backstop. -/
+theorem backstopDraw_fund (L : List ι) (c : Nat) (f : ι → Nat) :
+    backstopDraw L c (fund L c f) = 0 := by
+  have hz := shortfall_eq_zero L c (fund L c f) (fun i _ => fund_floor L c f i)
+  unfold backstopDraw; rw [hz]; exact Nat.zero_sub _
+
+/-- **Sizing the backstop for many rounds**: `states` lists the accounts as they stand before
+    each funding round (after whatever shocks came between). If the group's own gap
+    `shortfall ∸ excess` never exceeds `g`, a backstop of `rounds · (g + n)` covers every round. -/
+theorem backstop_covers_rounds (L : List ι) (c : Nat) (states : List (ι → Nat)) (g R : Nat)
+    (hg : ∀ f ∈ states, shortfall L c f - excess L c f ≤ g)
+    (hR : states.length * (g + L.length) ≤ R) :
+    sumOver states (fun f => backstopDraw L c f) ≤ R :=
+  backstop_lasts states (fun f => backstopDraw L c f) (g + L.length) R
+    (fun f hf => Nat.le_trans (backstopDraw_le L c f) (Nat.add_le_add_right (hg f hf) _)) hR
+
+/-- **A group that is never short as a whole needs only rounding money**: one unit per account
+    per round is enough. -/
+theorem backstop_covers_rounds_of_not_short (L : List ι) (c : Nat) (states : List (ι → Nat))
+    (R : Nat) (hs : ∀ f ∈ states, shortfall L c f ≤ excess L c f)
+    (hR : states.length * L.length ≤ R) :
+    sumOver states (fun f => backstopDraw L c f) ≤ R :=
+  backstop_covers_rounds L c states 0 R
+    (fun f hf => by have := hs f hf; omega) (by rw [Nat.zero_add]; exact hR)
 
 /-- Example: floor 10, accounts `(40, 3, 12)`: shortfall 7, excess 32. The levy is `(6, 0, 0)`
     (shares `30·7/32` and `2·7/32`, rounded down), the backstop pays 1, and the accounts
