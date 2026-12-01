@@ -416,3 +416,15 @@ account that never gives can never shrink. The toolkit in \texttt{commons/} is t
  ('Commons.guardedShift_ge_of_ne Commons.protected_never_decreases', r'\text{never a giver}\Rightarrow\text{never decreases}', r'\text{a register no move subtracts from only grows}'),
  ('Commons.ex_lossy', r'14 \text{ sent, } 12 \text{ delivered: } (40,12)\to(26,24),\ 2 \text{ lost}', r'\text{kernel-checked by evaluation}'),
 ], 'B')
+
+section('reserve', 'Reserve: who pays for the floor (Part IX)', r"""
+From \lean{Applications.Reserve}. Every floor theorem above assumes everyone starts at or above
+$c$. These say what it costs when someone does not: sharing alone cannot supply a floor, the
+shortfall $\sum (c \tsub f_i)$ is the exact price, and nothing cheaper works.""", [], [
+ ('Reserve.floor_requires_total Reserve.short_total_leaves_someone_below Reserve.exists_lt_of_sumOver_lt', r'S < n\,c \Rightarrow \exists i,\ f_i < c;\ \ 40+3+12 = 55 \ge 30', r'\text{no rearrangement of registers creates the missing amount}'),
+ ('Reserve.topUp_floor Reserve.topUp_ge Reserve.topUp_of_le', r'f_i + (c \tsub f_i) \ge c,\ \ge f_i;\ \ (40,3,12)\to(40,10,12)', r'\text{each register receives only what it lacks}'),
+ ('Reserve.topUp_ledger Reserve.funded_conserves Reserve.shortfall_eq_zero', r'S(\text{after}) = S(\text{before}) + \text{shortfall};\ \ 62 = 55 + 7', r'\text{the reserve register is debited by exactly the shortfall}'),
+ ('Reserve.shortfall_least Reserve.short_reserve_leaves_someone_below', r'g \ge f,\ g \ge c \Rightarrow S(g) \ge S(f) + \text{shortfall}', r'\text{a reserve below the shortfall leaves a register below } c'),
+ ('Reserve.topUp_then_sweep_floor', r'\text{after the top-up, every sweep keeps } f \ge c', r'\text{the precondition of every floor theorem now holds}'),
+ ('Reserve.ex_reserve', r'\text{floor } 10,\ (40,3,12):\ \text{shortfall } 7,\ \text{reserve } 20 \to 13', r'\text{kernel-checked by evaluation}'),
+], 'B')

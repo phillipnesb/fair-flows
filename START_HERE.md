@@ -1,7 +1,7 @@
 # Cosmic Covenant 1.8.2 — start here
 
 A machine-checked theory of fair, safe sharing of a conserved resource, with everything needed to
-read it, run it and verify it: a Lean 4 library (Parts I–VIII), a reference C implementation tied to
+read it, run it and verify it: a Lean 4 library (Parts I–IX), a reference C implementation tied to
 it, simulations, system software (a task kernel, an encrypted messenger and a traffic witness),
 and documentation.
 
@@ -78,7 +78,7 @@ START_HERE.md  LICENSE  PLEDGE.md  artifact.json  MANIFEST.sha256  verify.py  ve
 phone/                     covenant-pocket-witness.html (open on any phone), checks.js, build.py
 docs/                      the three documents (PDF) and the primer as text
 CosmicCovenant/            Lean library: Algebra, Abstract (I), Protocol (II),
-                           Representations (III), Applications (IV Design, V Relay, VI System, VII Parallel, VIII Commons)
+                           Representations (III), Applications (IV Design, V Relay, VI System, VII Parallel, VIII Commons, IX Reserve)
 CosmicCovenant_all.lean    the library and tests as one file: `lean CosmicCovenant_all.lean`
 Tests/                     kernel tests, report checks, axiom audit
 c/                         ccp.c, ccp_spec.h (the specifications in C), selftest.c, cbmc_harness.c

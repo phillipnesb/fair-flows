@@ -37,6 +37,8 @@ import CosmicCovenant.Applications.System
 import CosmicCovenant.Applications.Parallel
 -- Part VIII: lossy transfers and protected accounts
 import CosmicCovenant.Applications.Commons
+-- Part IX: who pays for the floor (shortfall, reserve)
+import CosmicCovenant.Applications.Reserve
 
 /-!
 # Cosmic Covenant Protocol (RFC-0001) — machine-checked formalization

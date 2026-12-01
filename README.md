@@ -56,6 +56,8 @@ Part IV extracts design formulas for builders, tested by the simulations in `sim
 | `Applications.Parallel` | guarded moves on disjoint pairs commute (`guardedShift_comm`, `sweep_swap`): simultaneous transfers between separate pairs are covered |
 | **Part VIII — commons** | |
 | `Applications.Commons` | lossy transfers (`lossy_ledger`: after + lost = before; floor kept; pair energy still falls) and protected accounts (`protected_never_decreases`); toolkit in `commons/` |
+| **Part IX — reserve** | |
+| `Applications.Reserve` | who pays for the floor: sharing alone cannot create one (`short_total_leaves_someone_below`); the shortfall is the exact price (`topUp_ledger`) and nothing cheaper works (`shortfall_least`); after the top-up every floor theorem applies (`topUp_then_sweep_floor`) |
 | `Tests.KernelTests` / `Tests.Audit` | closed instances by `decide`, `#guard_msgs` checks, axiom audit |
 | `Tests.ReportNumerals` / `Tests.ReportNames` | every numeral printed in the report denotes its value; every cited theorem exists |
 

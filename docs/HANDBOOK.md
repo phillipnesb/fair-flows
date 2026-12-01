@@ -47,6 +47,7 @@ Every claim in this bundle carries one of four labels.
 | VI System rules | `Applications/System` | The rules the software below must obey | Proved |
 | VII Parallel moves | `Applications/Parallel` | Moves on disjoint pairs commute | Proved |
 | VIII Commons | `Applications/Commons` | Lossy transfers; protected accounts | Proved |
+| IX Reserve | `Applications/Reserve` | What a floor costs when someone starts below it, and who pays | Proved |
 | Commons toolkit | `commons/` | Fair shares, pool, microgrid, steward, signed claims | Tested against IV and VIII |
 | Kernel | `system/` kernel | Deterministic task kernel with conserved credits and capabilities | Tested against VI |
 | Messenger | `system/` messenger | Encrypted messaging, signed copy grants, Kind Delivery | Tested against V and VI |
@@ -314,6 +315,9 @@ describes a complete environment.
   simultaneous transfers on disjoint pairs (Part VII). Lossy transfers have a ledger, a floor and
   pair-level descent (Part VIII) but no convergence bound yet. Simultaneous transfers that share a
   holder are outside the proofs.
+- **The floor is a promise, not a consequence of sharing.** Every floor theorem assumes everyone
+  starts at or above the floor. Part IX proves that sharing alone cannot create a floor and that
+  the shortfall is the exact amount a reserve must pay. How the reserve is filled is not modelled.
 - **Simulations are models.** No number in this bundle was measured on real radios.
 - **The system software is tested, not proved.** The kernel, messenger and witness are checked
   against the proved rules on thousands of randomised cases; their code is not itself verified.
