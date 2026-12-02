@@ -171,11 +171,11 @@ locally, but the workflow itself has not been executed on GitHub.
 `Applications.Reserve` adds 54 theorems (the price of a floor; the levy and backstop that pay
 it; when a group can pay for itself; how long a backstop lasts; repeated rounds; goods that can
 be copied; the largest floor a reserve can keep). With it the library builds on Lean 4.14.0
-(audit: 598 theorems) and 4.36.0 (569), 0 warnings;
+(audit: 606 theorems) and 4.36.0 (581), 0 warnings;
 `commons/tests.py`: 10,755 checks pass, including
 the levy and funding round against these theorems; the audit allows only `propext` and `Quot.sound`. `python3 verify.py
 --strict` at the standard tier: 15 passed. CI on GitHub also ran lean4checker and CBMC on this
-library as of the release `largest-promise-2026-12-01`: both pass. The report (`docs/CosmicCovenant-Human-and-Machine-Arithmetic.pdf`, 68
+library as of the release `largest-promise-2026-12-01`: both pass. The report (`docs/CosmicCovenant-Human-and-Machine-Arithmetic.pdf`, 69
 pages) and the handbook PDF were rebuilt with Part IX; the companion guide rebuilds unchanged.
 The C code, simulations and system software are unchanged.
 
@@ -187,4 +187,19 @@ nodes are joined by a walk of at most `n` steps, and the ends differ by exactly 
 (`diameter_law_tight`). So the bound in `sweep_reaches_spread_le` cannot be lowered. This is
 proved for paths of every length, not for every connected graph: the primer's conjecture in
 its general form is still open, as are its items 1 and 5. Item 3 was already proved in Part VII
-and item 4 is not yet formalised. The counts above include these theorems.
+and item 4 is proved in the next addendum.
+
+## Addendum: volume against moves (Part I, `Abstract.Schedules`)
+
+Eight theorems added on 2026-12-02 formalise the fourth item in Part 6 of the primer. For a run
+in any order of steps, with `V` the total amount moved, `m` the number of steps that moved
+something and `E(f)` the starting excess potential: `2 · V² ≤ m · E(f)`
+(`two_runVolume_sq_le`). It follows from two facts proved beside it: the potential pays for
+the squares of the amounts moved (`sqSumOver_run_add_runSqVolume`), and `V² ≤ m · Σd²`
+(`runVolume_sq_le`, Cauchy–Schwarz, proved in ℕ without square roots from the weighted form
+`2ab·V ≤ a²·m + b²·Σd²`). The bound is attained by one holder with 10 and one with 0
+(`ex_runVolume_bound_attained`). `Applications.Design` already bounded `Σd` and `Σd²` by the
+excess for whole sweeps; what is new here is the any-order run and the factor `m`. The primer
+states the bound with a square root, `V ≤ √(m · E₀/2)`; the theorem is the same statement
+squared. Items 1 and 5, and item 2 beyond paths, are still open. The counts above include
+these theorems.

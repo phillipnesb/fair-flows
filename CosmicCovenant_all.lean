@@ -1722,6 +1722,156 @@ theorem run_stays_of_balanced (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) 
 
 end Runs
 
+section Volume
+
+/-!
+## Volume against moves
+
+`runVolume` is the total amount moved in the first `t` steps of a run and `runSqVolume` the
+sum of the squares of those amounts. The potential pays for the squares, and Cauchy–Schwarz
+turns that into a bound on the volume in terms of the number of productive steps:
+`2 · V² ≤ m · E(f)`, in any order of steps.
+-/
+
+variable {ι : Type u} [DecidableEq ι]
+
+/-- Total amount moved in the first `t` steps. -/
+def runVolume (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) : Nat → Nat
+  | 0 => 0
+  | t + 1 => runVolume c s f t + shiftAmount c (run c s f t) (s t).1 (s t).2
+
+/-- Sum of the squares of the amounts moved in the first `t` steps. -/
+def runSqVolume (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) : Nat → Nat
+  | 0 => 0
+  | t + 1 => runSqVolume c s f t +
+      shiftAmount c (run c s f t) (s t).1 (s t).2 * shiftAmount c (run c s f t) (s t).1 (s t).2
+
+/-- A bounded shift of amount `d` lowers the quadratic potential by at least `2d²`. -/
+theorem sqSumOver_guardedShift_add_sq {L : List ι} (hL : L.Nodup) (c : Nat) (f : ι → Nat)
+    {u v : ι} (hu : u ∈ L) (hv : v ∈ L) :
+    sqSumOver L (guardedShift c f u v) + 2 * (shiftAmount c f u v * shiftAmount c f u v) ≤
+      sqSumOver L f := by
+  by_cases huv : u = v
+  · subst huv
+    rw [guardedShift_self, shiftAmount_self]
+    exact Nat.le_refl _
+  · have hAdd := sqSumOver_shift_add hL f hu hv huv (shiftAmount c f u v)
+    have hId := sq_shift_identity (f u) (f v) (shiftAmount c f u v)
+      (two_shiftAmount_le_gap c f u v)
+    have hassoc : 2 * shiftAmount c f u v * shiftAmount c f u v =
+        2 * (shiftAmount c f u v * shiftAmount c f u v) := Nat.mul_assoc 2 _ _
+    show sqSumOver L (shift f u v (shiftAmount c f u v)) + _ ≤ _
+    omega
+
+/-- **Energy pays for squared volume.** In any order, the potential still held plus twice
+    the sum of squared amounts moved is at most the starting potential. -/
+theorem sqSumOver_run_add_runSqVolume {L : List ι} (hL : L.Nodup) (c : Nat) (s : Nat → ι × ι)
+    (hs : RunSupported L s) (f : ι → Nat) :
+    ∀ t, sqSumOver L (run c s f t) + 2 * runSqVolume c s f t ≤ sqSumOver L f
+  | 0 => Nat.le_refl _
+  | t + 1 => by
+      have ih := sqSumOver_run_add_runSqVolume hL c s hs f t
+      have hstep := sqSumOver_guardedShift_add_sq hL c (run c s f t) (hs t).1 (hs t).2
+      show sqSumOver L (guardedShift c (run c s f t) (s t).1 (s t).2) +
+          2 * (runSqVolume c s f t + shiftAmount c (run c s f t) (s t).1 (s t).2 *
+            shiftAmount c (run c s f t) (s t).1 (s t).2) ≤ _
+      omega
+
+/-- The same bound for the excess potential. -/
+theorem two_runSqVolume_le_excessPotential {L : List ι} (hL : L.Nodup) (c : Nat)
+    (s : Nat → ι × ι) (hs : RunSupported L s) (f : ι → Nat) (t : Nat) :
+    2 * runSqVolume c s f t ≤ excessPotential L f := by
+  have h := sqSumOver_run_add_runSqVolume hL c s hs f t
+  have hM := sq_sumOver_div_le (run c s f t) L
+  rw [run_sumOver hL c s hs f t] at hM
+  unfold excessPotential
+  omega
+
+/-- Weighted form: `2ab·V ≤ a²·m + b²·Q` for every pair of weights. -/
+theorem runVolume_weighted (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) (a b : Nat) :
+    ∀ t, 2 * (a * b * runVolume c s f t) ≤
+      a * a * productiveCount c s f t + b * b * runSqVolume c s f t
+  | 0 => Nat.le_refl _
+  | t + 1 => by
+      have ih := runVolume_weighted c s f a b t
+      show 2 * (a * b * (runVolume c s f t + shiftAmount c (run c s f t) (s t).1 (s t).2)) ≤
+        a * a * (productiveCount c s f t +
+          (if 0 < shiftAmount c (run c s f t) (s t).1 (s t).2 then 1 else 0)) +
+        b * b * (runSqVolume c s f t + shiftAmount c (run c s f t) (s t).1 (s t).2 *
+          shiftAmount c (run c s f t) (s t).1 (s t).2)
+      by_cases hPos : 0 < shiftAmount c (run c s f t) (s t).1 (s t).2
+      · rw [if_pos' hPos]
+        have h2 := two_mul_le_sq_add_sq a (b * shiftAmount c (run c s f t) (s t).1 (s t).2)
+        have e1 : b * shiftAmount c (run c s f t) (s t).1 (s t).2 *
+            (b * shiftAmount c (run c s f t) (s t).1 (s t).2) =
+            b * b * (shiftAmount c (run c s f t) (s t).1 (s t).2 *
+              shiftAmount c (run c s f t) (s t).1 (s t).2) := by
+          rw [Nat.mul_assoc, Nat.mul_assoc, Nat.mul_left_comm _ b]
+        have e2 : a * (b * shiftAmount c (run c s f t) (s t).1 (s t).2) =
+            a * b * shiftAmount c (run c s f t) (s t).1 (s t).2 := (Nat.mul_assoc _ _ _).symm
+        rw [e1, e2] at h2
+        simp only [Nat.mul_add, Nat.mul_one]
+        omega
+      · have h0 : shiftAmount c (run c s f t) (s t).1 (s t).2 = 0 := by omega
+        rw [if_neg' hPos, h0]
+        simpa only [Nat.add_zero, Nat.mul_zero] using ih
+
+/-- No productive step, no volume. -/
+theorem runVolume_eq_zero_of_productiveCount_eq_zero (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) :
+    ∀ t, productiveCount c s f t = 0 → runVolume c s f t = 0
+  | 0, _ => rfl
+  | t + 1, h => by
+      have hstep : productiveCount c s f (t + 1) = productiveCount c s f t +
+        (if 0 < shiftAmount c (run c s f t) (s t).1 (s t).2 then 1 else 0) := rfl
+      by_cases hPos : 0 < shiftAmount c (run c s f t) (s t).1 (s t).2
+      · rw [if_pos' hPos] at hstep
+        omega
+      · rw [if_neg' hPos] at hstep
+        have ih := runVolume_eq_zero_of_productiveCount_eq_zero c s f t (by omega)
+        show runVolume c s f t + shiftAmount c (run c s f t) (s t).1 (s t).2 = 0
+        omega
+
+/-- **Cauchy–Schwarz for a run.** `V² ≤ m · Q`. -/
+theorem runVolume_sq_le (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) (t : Nat) :
+    runVolume c s f t * runVolume c s f t ≤ productiveCount c s f t * runSqVolume c s f t := by
+  rcases Nat.eq_zero_or_pos (productiveCount c s f t) with hm | hm
+  · rw [runVolume_eq_zero_of_productiveCount_eq_zero c s f t hm, hm]
+    exact Nat.le_of_eq (by simp only [Nat.mul_zero, Nat.zero_mul])
+  · have h := runVolume_weighted c s f (runVolume c s f t) (productiveCount c s f t) t
+    -- 2·V·m·V ≤ V·V·m + m·m·Q, so m·(V·V) ≤ m·(m·Q)
+    have e1 : runVolume c s f t * productiveCount c s f t * runVolume c s f t =
+        productiveCount c s f t * (runVolume c s f t * runVolume c s f t) := by
+      rw [Nat.mul_comm (runVolume c s f t) (productiveCount c s f t), Nat.mul_assoc]
+    have e2 : runVolume c s f t * runVolume c s f t * productiveCount c s f t =
+        productiveCount c s f t * (runVolume c s f t * runVolume c s f t) := Nat.mul_comm _ _
+    have e3 : productiveCount c s f t * productiveCount c s f t * runSqVolume c s f t =
+        productiveCount c s f t * (productiveCount c s f t * runSqVolume c s f t) :=
+      Nat.mul_assoc _ _ _
+    rw [e1, e2, e3] at h
+    exact Nat.le_of_mul_le_mul_left (by omega) hm
+
+/-- **Volume against moves.** In any order of steps, twice the square of the total amount
+    moved is at most the number of productive steps times the starting excess potential. -/
+theorem two_runVolume_sq_le {L : List ι} (hL : L.Nodup) (c : Nat) (s : Nat → ι × ι)
+    (hs : RunSupported L s) (f : ι → Nat) (t : Nat) :
+    2 * (runVolume c s f t * runVolume c s f t) ≤
+      productiveCount c s f t * excessPotential L f := by
+  have h1 := runVolume_sq_le c s f t
+  have h2 := two_runSqVolume_le_excessPotential hL c s hs f t
+  have h3 := Nat.mul_le_mul_left (productiveCount c s f t) h2
+  rw [← Nat.mul_assoc, Nat.mul_comm _ 2, Nat.mul_assoc] at h3
+  omega
+
+/-- The bound is attained: one holder with `10`, one with `0`, one step moves `5`, and
+    `2 · 5² = 1 · 50`. -/
+theorem ex_runVolume_bound_attained :
+    2 * (runVolume 0 (fun _ => (true, false)) (fun b => if b then 10 else 0) 1 *
+      runVolume 0 (fun _ => (true, false)) (fun b => if b then 10 else 0) 1) =
+    productiveCount 0 (fun _ => (true, false)) (fun b => if b then 10 else 0) 1 *
+      excessPotential [true, false] (fun b => if b then 10 else 0) := by decide
+
+end Volume
+
 end CosmicCovenant.Abstract
 
 -- ============================================================================

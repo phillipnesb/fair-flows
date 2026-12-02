@@ -277,6 +277,9 @@ bounded by the excess potential.""", ['mean'], [
  ('Abstract.run_const_of_stall Abstract.unproductive_of_stall', r'\text{no productive step in a window}\Rightarrow\text{state constant}', r"\text{every shift-amount register is } \rg 0 \text{ in the window}\Rightarrow\rg F_{a+i}=\rg F_a"),
  ('Abstract.run_stays_of_balanced', r'\text{balanced on all used pairs}\Rightarrow\text{run stays}', r"\val{\rg F_u}\le\val{\rg F_v}+1\ \forall (u,v)\Rightarrow \rg F_{t}=\rg F_T\ \ (t\ge T)"),
  ('Abstract.fair_run_reaches_balanced', r'\text{every pair used in each window of } W\Rightarrow\text{balanced by } W(\lfloor E/2\rfloor+1)', r"\val{\rg F_u}\le\val{\rg F_v}+1 \text{ after } W(\lfloor E/2\rfloor+1) \text{ register steps}"),
+ ('Abstract.sqSumOver_guardedShift_add_sq Abstract.sqSumOver_run_add_runSqVolume Abstract.two_runSqVolume_le_excessPotential', r'Q(\text{run}_t)+2\sum d_k^2\le Q(f),\ \ 2\sum d_k^2\le E(f)', r"\text{the squares of the shift-amount registers, doubled, never exceed the starting excess}"),
+ ('Abstract.runVolume_weighted Abstract.runVolume_eq_zero_of_productiveCount_eq_zero Abstract.runVolume_sq_le', r'V=\sum d_k,\ m=\#\text{productive}:\ \ V^2\le m\sum d_k^2', r"2ab\,V\le a^2 m+b^2\textstyle\sum d_k^2 \text{ for all weights } a,b"),
+ ('Abstract.two_runVolume_sq_le Abstract.ex_runVolume_bound_attained', r'2V^2\le m\cdot E(f);\ \ (10,0):\ 2\cdot 5^2=1\cdot 50', r"2\cdot 101_2^{\,2}=1\cdot 110010_2"),
 ], 'B')
 
 section('profile', 'Outcome profile', r"""
