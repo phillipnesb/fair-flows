@@ -6902,6 +6902,16 @@ example : Abstract.sweep 0 [((0 : Nat), 1), (1, 2)] (fun i => if i = 0 then 9 el
 example : Abstract.sweep 0 [((1 : Nat), 2), (0, 1)] (fun i => if i = 0 then 9 else 0) 2 = 0 := by
   decide
 
+-- Below the floor the equilibrium and profile theorems do not apply (they assume `c ≤ f i`):
+-- with floor 5 and accounts holding 3 and 0, no move is allowed, so the state is fixed without
+-- being balanced. With floor 0 the same state moves.
+example : Abstract.sweep 5 [((0 : Nat), 1), (1, 0)] (fun i => if i = 0 then 3 else 0) 0 = 3 := by
+  decide
+example : Abstract.sweep 5 [((0 : Nat), 1), (1, 0)] (fun i => if i = 0 then 3 else 0) 1 = 0 := by
+  decide
+example : Abstract.sweep 0 [((0 : Nat), 1), (1, 0)] (fun i => if i = 0 then 3 else 0) 0 = 2 := by
+  decide
+
 
 -- Guard simplification agrees on a closed instance.
 example : guardToolCallSimple (25 : UInt64) 1 1 1 10 4 5 10 5 3 4 = true := by decide

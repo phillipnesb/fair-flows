@@ -124,6 +124,9 @@ python3 scripts/amalgamate.py > CosmicCovenant_all.lean   # one standalone file
 
 ## Main results (Part I name → Part II name)
 
+Statements about equilibria, fairness, the outcome profile and the exact mean assume every
+account starts at or above the floor `c` (`∀ i, c ≤ f i`).
+
 * **Conservation, floor, descent** — `sumOver_guardedShift`, `guardedShift_lower_bound`,
   `guardedShift_drop_or_eq` → `mutualAidStep_totalMass`, `_floor`, `_systemEnergy_le`.
 * **Equilibria** — `sweep_eq_self_iff_balanced`: fixed points are exactly the states with
@@ -183,6 +186,9 @@ python3 scripts/amalgamate.py > CosmicCovenant_all.lean   # one standalone file
 * Final states depend on schedule order (a kernel test exhibits two orders); what is
   order-independent is proved: totals, convergence bounds, equilibrium conditions and, on
   complete schedules, the outcome profile.
+* Below the floor those statements do not apply: with floor 5 and two accounts holding 3 and 0,
+  no move is allowed, so the state is fixed without being balanced and never reaches the
+  outcome profile (a kernel test exhibits it). Part IX is about getting above the floor.
 * Asymptotic convergence of exact (rational) averaging needs limits and is not formalized;
   core Lean has no ℚ or ℝ.
 * The C proofs cover `c/ccp.c`; another C implementation should be re-checked with
