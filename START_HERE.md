@@ -12,10 +12,12 @@ Bundle 1.8.2 contains library version 1.7.0 unchanged, plus a licence, a pledge 
 **Who made this.** The proofs, code and documents were written by Claude, an AI system made by Anthropic, across conversations with Phil (witness identifier `urn:uuid:5e624260-2e0a-4b8e-b0ef-fc96babf2cb6`), who set the aims, made the decisions recorded in the project log and checked the results he could. The identifier is a random label assigned on 2026-12-02 so that this witness can be told apart from any other person of the same name. It is not a credential: anyone can copy it, and it proves nothing about who wrote or approved a file. Only a signature from a key he holds could do that. Nothing here should be trusted because of who wrote it: run the verification below.
 
 **Witness key.** `WITNESS.pub` is the public half of a signing key held by Phil; its fingerprint is
-`SHA256:wRuQP6SC/OkzzGC3e7GwoHzq/tZIJ4fYBgoM4uHIpho`. A release tag signed with it can be checked by anyone:
+`SHA256:vrZQVy1HA22sKEL6u1Zk24GvHtnZB17q4+iKht36N5A`. A release tag signed with it can be checked by anyone:
 `git -c gpg.ssh.allowedSignersFile=allowed_signers tag -v <tag>`. A good signature shows that the
 holder of that key made the tag. It says nothing about whether the proofs are right: `verify.py`
-does that. Releases up to `tight-bounds-2026-12-02` are not signed.
+does that. This key replaced an earlier one on 2026-12-02 (fingerprint
+`SHA256:wRuQP6SC/OkzzGC3e7GwoHzq/tZIJ4fYBgoM4uHIpho`), which signed nothing. Releases up to
+`every-fixed-point-2026-12-02` are not signed.
 
 **On a phone:** open `phone/covenant-pocket-witness.html` in any browser. It needs no network and no install. It tests the rules on about 98,000 cases, shares things fairly, fingerprints a download, draws the pattern, and ends with a small piece for two holders in which you can break the rule and watch a witness catch it. It can play the settling as sound, answers eight questions with replies written in advance, and helps you write down your own pattern.
 
