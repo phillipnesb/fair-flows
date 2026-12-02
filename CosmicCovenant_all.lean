@@ -784,6 +784,28 @@ theorem shiftAmount_eq_zero_iff (c : Nat) (f : ι → Nat) (u v : ι) (hv : c �
     shiftAmount c f u v = 0 ↔ f u ≤ f v + 1 := by
   rw [shiftAmount_eq_halfGap c f u v hv, halfGap_eq_zero_iff]
 
+-- With no assumption on the state: nothing moves from `u` to `v` exactly when `u` is at or below
+-- the lower bound, or within one unit of `v`.
+theorem shiftAmount_eq_zero_iff_stuck_or_close (c : Nat) (f : ι → Nat) (u v : ι) :
+    shiftAmount c f u v = 0 ↔ f u ≤ c ∨ f u ≤ f v + 1 := by
+  unfold shiftAmount halfGap
+  constructor
+  · intro h
+    by_cases hg : f v + 2 ≤ f u
+    · rw [if_pos' hg] at h
+      rw [Nat.min_def] at h
+      by_cases hm : f u - c ≤ (f u - f v) / 2
+      · rw [if_pos' hm] at h; omega
+      · rw [if_neg' hm] at h; omega
+    · omega
+  · intro h
+    by_cases hg : f v + 2 ≤ f u
+    · rw [if_pos' hg, Nat.min_def]
+      by_cases hm : f u - c ≤ (f u - f v) / 2
+      · rw [if_pos' hm]; omega
+      · rw [if_neg' hm]; omega
+    · rw [if_neg' hg]; exact Nat.min_zero _
+
 variable [DecidableEq ι]
 
 /-- The bounded half-gap shift from `u` to `v` above the lower bound `c`. -/
@@ -1099,6 +1121,18 @@ theorem sweep_eq_self_iff_balanced {L : List ι} (hL : L.Nodup) (c : Nat)
     exact (shiftAmount_eq_zero_iff c f e.1 e.2 (hf e.2)).1 (h e he)
   · intro h e he
     exact (shiftAmount_eq_zero_iff c f e.1 e.2 (hf e.2)).2 (h e he)
+
+-- With no assumption on the state, a sweep fixes `f` exactly when every scheduled pair `(u, v)`
+-- has `u` at or below the lower bound, or `f u ≤ f v + 1`.
+theorem sweep_eq_self_iff_stuck_or_close {L : List ι} (hL : L.Nodup) (c : Nat)
+    (pairs : List (ι × ι)) (hS : Supported L pairs) (f : ι → Nat) :
+    sweep c pairs f = f ↔ ∀ e ∈ pairs, f e.1 ≤ c ∨ f e.1 ≤ f e.2 + 1 := by
+  rw [sweep_eq_self_iff hL c pairs hS f]
+  constructor
+  · intro h e he
+    exact (shiftAmount_eq_zero_iff_stuck_or_close c f e.1 e.2).1 (h e he)
+  · intro h e he
+    exact (shiftAmount_eq_zero_iff_stuck_or_close c f e.1 e.2).2 (h e he)
 
 /-- Iterated sweeps reach a balanced state within `Σ (f i)² / 2` repetitions. -/
 theorem sweep_reaches_balanced {L : List ι} (hL : L.Nodup) (c : Nat) (pairs : List (ι × ι))

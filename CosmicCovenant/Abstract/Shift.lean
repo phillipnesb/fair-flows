@@ -170,6 +170,28 @@ theorem shiftAmount_eq_zero_iff (c : Nat) (f : ι → Nat) (u v : ι) (hv : c �
     shiftAmount c f u v = 0 ↔ f u ≤ f v + 1 := by
   rw [shiftAmount_eq_halfGap c f u v hv, halfGap_eq_zero_iff]
 
+-- With no assumption on the state: nothing moves from `u` to `v` exactly when `u` is at or below
+-- the lower bound, or within one unit of `v`.
+theorem shiftAmount_eq_zero_iff_stuck_or_close (c : Nat) (f : ι → Nat) (u v : ι) :
+    shiftAmount c f u v = 0 ↔ f u ≤ c ∨ f u ≤ f v + 1 := by
+  unfold shiftAmount halfGap
+  constructor
+  · intro h
+    by_cases hg : f v + 2 ≤ f u
+    · rw [if_pos' hg] at h
+      rw [Nat.min_def] at h
+      by_cases hm : f u - c ≤ (f u - f v) / 2
+      · rw [if_pos' hm] at h; omega
+      · rw [if_neg' hm] at h; omega
+    · omega
+  · intro h
+    by_cases hg : f v + 2 ≤ f u
+    · rw [if_pos' hg, Nat.min_def]
+      by_cases hm : f u - c ≤ (f u - f v) / 2
+      · rw [if_pos' hm]; omega
+      · rw [if_neg' hm]; omega
+    · rw [if_neg' hg]; exact Nat.min_zero _
+
 variable [DecidableEq ι]
 
 /-- The bounded half-gap shift from `u` to `v` above the lower bound `c`. -/

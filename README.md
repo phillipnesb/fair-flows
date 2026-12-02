@@ -131,6 +131,8 @@ account starts at or above the floor `c` (`∀ i, c ≤ f i`).
   `guardedShift_drop_or_eq` → `mutualAidStep_totalMass`, `_floor`, `_systemEnergy_le`.
 * **Equilibria** — `sweep_eq_self_iff_balanced`: fixed points are exactly the states with
   `f u ≤ f v + 1` on every scheduled pair → `scheduleStep_fixed_iff_balanced`.
+  With no assumption on the state (`sweep_eq_self_iff_stuck_or_close`): fixed points are
+  exactly the states where every scheduled pair has `f u ≤ c` or `f u ≤ f v + 1`.
 * **Convergence** — within `Σf²/2` and within `(Σf² − (Σf)²/n)/2` sweeps
   (`sweep_stabilises_half`, `sweep_stabilises_excess`).
 * **Any order** — `productiveCount_le`: however steps are chosen, at most `excess/2` of them
@@ -188,7 +190,8 @@ account starts at or above the floor `c` (`∀ i, c ≤ f i`).
   complete schedules, the outcome profile.
 * Below the floor those statements do not apply: with floor 5 and two accounts holding 3 and 0,
   no move is allowed, so the state is fixed without being balanced and never reaches the
-  outcome profile (a kernel test exhibits it). Part IX is about getting above the floor.
+  outcome profile (a kernel test exhibits it; `sweep_eq_self_iff_stuck_or_close` says exactly
+  which states are fixed). Part IX is about getting above the floor.
 * Asymptotic convergence of exact (rational) averaging needs limits and is not formalized;
   core Lean has no ℚ or ℝ.
 * The C proofs cover `c/ccp.c`; another C implementation should be re-checked with

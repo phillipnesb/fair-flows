@@ -153,6 +153,18 @@ theorem sweep_eq_self_iff_balanced {L : List ι} (hL : L.Nodup) (c : Nat)
   · intro h e he
     exact (shiftAmount_eq_zero_iff c f e.1 e.2 (hf e.2)).2 (h e he)
 
+-- With no assumption on the state, a sweep fixes `f` exactly when every scheduled pair `(u, v)`
+-- has `u` at or below the lower bound, or `f u ≤ f v + 1`.
+theorem sweep_eq_self_iff_stuck_or_close {L : List ι} (hL : L.Nodup) (c : Nat)
+    (pairs : List (ι × ι)) (hS : Supported L pairs) (f : ι → Nat) :
+    sweep c pairs f = f ↔ ∀ e ∈ pairs, f e.1 ≤ c ∨ f e.1 ≤ f e.2 + 1 := by
+  rw [sweep_eq_self_iff hL c pairs hS f]
+  constructor
+  · intro h e he
+    exact (shiftAmount_eq_zero_iff_stuck_or_close c f e.1 e.2).1 (h e he)
+  · intro h e he
+    exact (shiftAmount_eq_zero_iff_stuck_or_close c f e.1 e.2).2 (h e he)
+
 /-- Iterated sweeps reach a balanced state within `Σ (f i)² / 2` repetitions. -/
 theorem sweep_reaches_balanced {L : List ι} (hL : L.Nodup) (c : Nat) (pairs : List (ι × ι))
     (hS : Supported L pairs) (f : ι → Nat) (hf : ∀ i, c ≤ f i) :

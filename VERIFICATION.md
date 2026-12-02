@@ -171,7 +171,7 @@ locally, but the workflow itself has not been executed on GitHub.
 `Applications.Reserve` adds 54 theorems (the price of a floor; the levy and backstop that pay
 it; when a group can pay for itself; how long a backstop lasts; repeated rounds; goods that can
 be copied; the largest floor a reserve can keep). With it the library builds on Lean 4.14.0
-(audit: 614 theorems) and 4.36.0 (590), 0 warnings;
+(audit: 616 theorems) and 4.36.0 (592), 0 warnings;
 `commons/tests.py`: 10,755 checks pass, including
 the levy and funding round against these theorems; the audit allows only `propext` and `Quot.sound`. `python3 verify.py
 --strict` at the standard tier: 15 passed. CI on GitHub also ran lean4checker and CBMC on this
@@ -214,3 +214,8 @@ This describes the Cauchy–Schwarz step only. It does not say when the full bou
 `2 · V² ≤ m · E(f)` is tight, which also needs the potential to be spent entirely on the
 squares; that case is not characterised here. Before it was proved the statement was tested
 on 9,330 small cases with no counterexample. The counts above include these theorems.
+
+Added on 2026-12-02: `shiftAmount_eq_zero_iff_stuck_or_close` and
+`sweep_eq_self_iff_stuck_or_close` (Part I) say which states a sweep fixes with no assumption on
+the state: every scheduled pair has `f u ≤ c` or `f u ≤ f v + 1`. The older
+`sweep_eq_self_iff_balanced` is the case where every account is at or above the floor.

@@ -98,12 +98,12 @@
     "Quot.sound"
    ],
    "theorems_audited": {
-    "lean-4.14.0": 614,
-    "lean-4.36.0": 590
+    "lean-4.14.0": 616,
+    "lean-4.36.0": 592
    }
   },
-  "theorems_written": 526,
-  "theorems_catalogued": 548,
+  "theorems_written": 528,
+  "theorems_catalogued": 550,
   "documented_theorems_translated": "334/334",
   "c_selftest": "11164282 cases, 0 mismatches",
   "difftest": "10435072 cases, 0 mismatches",
