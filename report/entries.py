@@ -280,6 +280,9 @@ bounded by the excess potential.""", ['mean'], [
  ('Abstract.sqSumOver_guardedShift_add_sq Abstract.sqSumOver_run_add_runSqVolume Abstract.two_runSqVolume_le_excessPotential', r'Q(\text{run}_t)+2\sum d_k^2\le Q(f),\ \ 2\sum d_k^2\le E(f)', r"\text{the squares of the shift-amount registers, doubled, never exceed the starting excess}"),
  ('Abstract.runVolume_weighted Abstract.runVolume_eq_zero_of_productiveCount_eq_zero Abstract.runVolume_sq_le', r'V=\sum d_k,\ m=\#\text{productive}:\ \ V^2\le m\sum d_k^2', r"2ab\,V\le a^2 m+b^2\textstyle\sum d_k^2 \text{ for all weights } a,b"),
  ('Abstract.two_runVolume_sq_le Abstract.ex_runVolume_bound_attained', r'2V^2\le m\cdot E(f);\ \ (10,0):\ 2\cdot 5^2=1\cdot 50', r"2\cdot 101_2^{\,2}=1\cdot 110010_2"),
+ ('Abstract.runVolume_succ Abstract.runSqVolume_succ Abstract.productiveCount_succ', r'V_{t+1}=V_t+d_t,\ \ Q_{t+1}=Q_t+d_t^2,\ \ m_{t+1}=m_t+[d_t>0]', r"\text{three counters, each advanced by the shift-amount register of step } t"),
+ ('Abstract.eq_of_sq_add_sq_le Abstract.runVolume_weighted_slack', r'x^2+y^2\le 2xy\Rightarrow x=y;\ \ 2abV+(a-b\,d_k)^2\le a^2m+b^2Q', r"\text{the weighted bound keeps one step's own slack: } a^2+(b\,d_k)^2 \text{ against } 2a(b\,d_k)"),
+ ('Abstract.stepAmount_eq_of_runVolume_sq_eq Abstract.runVolume_mul_eq_of_uniform Abstract.runVolume_sq_eq_iff', r'V^2=m\,Q\iff m\cdot d_k=V \text{ for every productive step } k', r"\text{tight exactly when every nonzero shift-amount register holds the same value}"),
 ], 'B')
 
 section('profile', 'Outcome profile', r"""

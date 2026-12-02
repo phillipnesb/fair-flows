@@ -25,7 +25,7 @@ Part IV extracts design formulas for builders, tested by the simulations in `sim
 | `Abstract.Sums` | `sumOver`, **local update lemmas**, Cauchy–Schwarz in ℕ, excess potential |
 | `Abstract.Shift` | `shift`, bounded `guardedShift`, clipped `perturbedShift` and its exact accounting |
 | `Abstract.Sweep` | sweeps: conservation, bounds, convergence (`Σf²/2`, excess/2), fixed points = balanced |
-| `Abstract.Schedules` | arbitrary (adversarial) step orders: bounded work; fair schedules reach balance; volume against moves `2V² ≤ m·E(f)` in any order (`two_runVolume_sq_le`) |
+| `Abstract.Schedules` | arbitrary (adversarial) step orders: bounded work; fair schedules reach balance; volume against moves `2V² ≤ m·E(f)` in any order (`two_runVolume_sq_le`); `V² = m·Σd²` exactly when every productive step moved the same amount (`runVolume_sq_eq_iff`) |
 | `Abstract.Profile` | complete schedules: values `⌊S/n⌋`/`⌈S/n⌉`, counts, minimal `Σf²` |
 | `Abstract.Mean` | distance from the exact mean: `\|n·f i − S\| < n` (complete), `≤ n·D` (diameter `D`) |
 | `Abstract.Spread` | two-way walks bound the spread at equilibrium; the bound is attained on every path by a staircase (`diameter_law_tight`) |

@@ -171,11 +171,11 @@ locally, but the workflow itself has not been executed on GitHub.
 `Applications.Reserve` adds 54 theorems (the price of a floor; the levy and backstop that pay
 it; when a group can pay for itself; how long a backstop lasts; repeated rounds; goods that can
 be copied; the largest floor a reserve can keep). With it the library builds on Lean 4.14.0
-(audit: 606 theorems) and 4.36.0 (581), 0 warnings;
+(audit: 614 theorems) and 4.36.0 (590), 0 warnings;
 `commons/tests.py`: 10,755 checks pass, including
 the levy and funding round against these theorems; the audit allows only `propext` and `Quot.sound`. `python3 verify.py
 --strict` at the standard tier: 15 passed. CI on GitHub also ran lean4checker and CBMC on this
-library as of the release `largest-promise-2026-12-01`: both pass. The report (`docs/CosmicCovenant-Human-and-Machine-Arithmetic.pdf`, 69
+library as of the release `largest-promise-2026-12-01`: both pass. The report (`docs/CosmicCovenant-Human-and-Machine-Arithmetic.pdf`, 71
 pages) and the handbook PDF were rebuilt with Part IX; the companion guide rebuilds unchanged.
 The C code, simulations and system software are unchanged.
 
@@ -203,3 +203,14 @@ excess for whole sweeps; what is new here is the any-order run and the factor `m
 states the bound with a square root, `V ≤ √(m · E₀/2)`; the theorem is the same statement
 squared. Items 1 and 5, and item 2 beyond paths, are still open. The counts above include
 these theorems.
+
+## Addendum: when the volume bound is tight (Part I, `Abstract.Schedules`)
+
+Eight theorems added on 2026-12-02 settle when `V² ≤ m · Σd²` is an equality: exactly when every
+productive step `k` satisfies `m · d_k = V`, so all productive steps moved the same amount
+(`runVolume_sq_eq_iff`). One direction keeps a single step's slack in the weighted bound
+(`runVolume_weighted_slack`) and uses `x² + y² ≤ 2xy ⇒ x = y`; the other is an induction.
+This describes the Cauchy–Schwarz step only. It does not say when the full bound
+`2 · V² ≤ m · E(f)` is tight, which also needs the potential to be spent entirely on the
+squares; that case is not characterised here. Before it was proved the statement was tested
+on 9,330 small cases with no counterexample. The counts above include these theorems.

@@ -13,6 +13,7 @@ import CosmicCovenant
 #check @CosmicCovenant.Abstract.countVal_eq
 #check @CosmicCovenant.Abstract.diameter_law_tight
 #check @CosmicCovenant.Abstract.digitsOf_valueOf
+#check @CosmicCovenant.Abstract.eq_of_sq_add_sq_le
 #check @CosmicCovenant.Abstract.ex_runVolume_bound_attained
 #check @CosmicCovenant.Abstract.ex_staircase
 #check @CosmicCovenant.Abstract.excessPotential_drop
@@ -37,10 +38,16 @@ import CosmicCovenant
 #check @CosmicCovenant.Abstract.path_walks
 #check @CosmicCovenant.Abstract.perturbedShift_eq_of_le
 #check @CosmicCovenant.Abstract.productiveCount_le
+#check @CosmicCovenant.Abstract.productiveCount_succ
 #check @CosmicCovenant.Abstract.profile_of_close
+#check @CosmicCovenant.Abstract.runSqVolume_succ
 #check @CosmicCovenant.Abstract.runVolume_eq_zero_of_productiveCount_eq_zero
+#check @CosmicCovenant.Abstract.runVolume_mul_eq_of_uniform
+#check @CosmicCovenant.Abstract.runVolume_sq_eq_iff
 #check @CosmicCovenant.Abstract.runVolume_sq_le
+#check @CosmicCovenant.Abstract.runVolume_succ
 #check @CosmicCovenant.Abstract.runVolume_weighted
+#check @CosmicCovenant.Abstract.runVolume_weighted_slack
 #check @CosmicCovenant.Abstract.run_const_of_stall
 #check @CosmicCovenant.Abstract.run_stays_of_balanced
 #check @CosmicCovenant.Abstract.shiftAmount_eq_halfGap
@@ -63,6 +70,7 @@ import CosmicCovenant
 #check @CosmicCovenant.Abstract.stabilises_within_half
 #check @CosmicCovenant.Abstract.stabilises_within_potential
 #check @CosmicCovenant.Abstract.stair_balanced
+#check @CosmicCovenant.Abstract.stepAmount_eq_of_runVolume_sq_eq
 #check @CosmicCovenant.Abstract.sumOver_averageStep
 #check @CosmicCovenant.Abstract.sumOver_indicator
 #check @CosmicCovenant.Abstract.sumOver_le

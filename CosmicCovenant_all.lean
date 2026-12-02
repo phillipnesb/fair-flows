@@ -1872,6 +1872,138 @@ theorem ex_runVolume_bound_attained :
 
 end Volume
 
+section VolumeEquality
+
+variable {ι : Type u} [DecidableEq ι]
+
+/-!
+## When the volume bound is tight
+
+`runVolume_sq_le` says `V² ≤ m · Σd²`. Equality holds exactly when every productive step
+moved the mean amount, `m · d_k = V`, which is to say when they all moved the same amount.
+-/
+
+/-- The amount moved at step `k` of a run. -/
+def stepAmount (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) (k : Nat) : Nat :=
+  shiftAmount c (run c s f k) (s k).1 (s k).2
+
+theorem runVolume_succ (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) (t : Nat) :
+    runVolume c s f (t + 1) = runVolume c s f t + stepAmount c s f t := rfl
+
+theorem runSqVolume_succ (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) (t : Nat) :
+    runSqVolume c s f (t + 1) =
+      runSqVolume c s f t + stepAmount c s f t * stepAmount c s f t := rfl
+
+theorem productiveCount_succ (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) (t : Nat) :
+    productiveCount c s f (t + 1) =
+      productiveCount c s f t + (if 0 < stepAmount c s f t then 1 else 0) := rfl
+
+/-- `x² + y² ≤ 2xy` forces `x = y`. -/
+theorem eq_of_sq_add_sq_le (x y : Nat) (h : x * x + y * y ≤ 2 * (x * y)) : x = y := by
+  rcases Nat.le_total x y with hxy | hxy
+  · obtain ⟨r, rfl⟩ := Nat.exists_eq_add_of_le hxy
+    have e1 : (x + r) * (x + r) = x * x + 2 * (x * r) + r * r := by
+      simp only [Nat.add_mul, Nat.mul_add, Nat.mul_comm r x]
+      omega
+    have e2 : x * (x + r) = x * x + x * r := Nat.mul_add _ _ _
+    rw [e1, e2] at h
+    rcases Nat.eq_zero_or_pos r with h0 | hp
+    · omega
+    · have := Nat.mul_pos hp hp
+      omega
+  · obtain ⟨r, rfl⟩ := Nat.exists_eq_add_of_le hxy
+    have e1 : (y + r) * (y + r) = y * y + 2 * (y * r) + r * r := by
+      simp only [Nat.add_mul, Nat.mul_add, Nat.mul_comm r y]
+      omega
+    have e2 : (y + r) * y = y * y + y * r := by
+      rw [Nat.add_mul, Nat.mul_comm r y]
+    rw [e1, e2] at h
+    rcases Nat.eq_zero_or_pos r with h0 | hp
+    · omega
+    · have := Nat.mul_pos hp hp
+      omega
+
+/-- The weighted bound with one productive step's own slack kept on the left. -/
+theorem runVolume_weighted_slack (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) (A B : Nat) :
+    ∀ t k, k < t → 0 < stepAmount c s f k →
+      2 * (A * B * runVolume c s f t) +
+          (A * A + B * stepAmount c s f k * (B * stepAmount c s f k)) ≤
+        A * A * productiveCount c s f t + B * B * runSqVolume c s f t +
+          2 * (A * (B * stepAmount c s f k))
+  | 0, k, hk, _ => absurd hk (Nat.not_lt_zero k)
+  | t + 1, k, hk, hpos => by
+      rw [runVolume_succ, runSqVolume_succ, productiveCount_succ]
+      have hw := runVolume_weighted c s f A B t
+      have e1 : ∀ d : Nat, B * d * (B * d) = B * B * (d * d) := by
+        intro d
+        rw [Nat.mul_assoc, Nat.mul_assoc, Nat.mul_left_comm _ B]
+      have e2 : ∀ d : Nat, A * (B * d) = A * B * d := fun d => (Nat.mul_assoc _ _ _).symm
+      by_cases hkt : k = t
+      · rw [hkt] at hpos ⊢
+        rw [if_pos' hpos, e1, e2]
+        simp only [Nat.mul_add, Nat.mul_one]
+        omega
+      · have ih := runVolume_weighted_slack c s f A B t k (by omega) hpos
+        by_cases hPos : 0 < stepAmount c s f t
+        · rw [if_pos' hPos]
+          have h2 := two_mul_le_sq_add_sq A (B * stepAmount c s f t)
+          rw [e1, e2] at h2
+          simp only [Nat.mul_add, Nat.mul_one]
+          omega
+        · have h0 : stepAmount c s f t = 0 := by omega
+          rw [if_neg' hPos, h0]
+          simpa only [Nat.add_zero, Nat.mul_zero] using ih
+
+/-- If the Cauchy–Schwarz bound is met, every productive step moved the mean amount:
+    `m · d_k = V`. -/
+theorem stepAmount_eq_of_runVolume_sq_eq (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) (t : Nat)
+    (h : runVolume c s f t * runVolume c s f t =
+      productiveCount c s f t * runSqVolume c s f t)
+    {k : Nat} (hk : k < t) (hpos : 0 < stepAmount c s f k) :
+    productiveCount c s f t * stepAmount c s f k = runVolume c s f t := by
+  have hs := runVolume_weighted_slack c s f (runVolume c s f t) (productiveCount c s f t)
+    t k hk hpos
+  have e1 : runVolume c s f t * runVolume c s f t * productiveCount c s f t =
+      productiveCount c s f t * (runVolume c s f t * runVolume c s f t) := Nat.mul_comm _ _
+  have e2 : productiveCount c s f t * productiveCount c s f t * runSqVolume c s f t =
+      productiveCount c s f t * (productiveCount c s f t * runSqVolume c s f t) :=
+    Nat.mul_assoc _ _ _
+  have e3 : runVolume c s f t * productiveCount c s f t * runVolume c s f t =
+      productiveCount c s f t * (runVolume c s f t * runVolume c s f t) := by
+    rw [Nat.mul_comm (runVolume c s f t) (productiveCount c s f t), Nat.mul_assoc]
+  rw [e1, e2, ← h, e3] at hs
+  exact (eq_of_sq_add_sq_le _ _ (by omega)).symm
+
+/-- If every productive step satisfies `M · d_k = W`, then `W · V = M · Σd²`. -/
+theorem runVolume_mul_eq_of_uniform (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) (M W : Nat) :
+    ∀ t, (∀ k, k < t → 0 < stepAmount c s f k → M * stepAmount c s f k = W) →
+      W * runVolume c s f t = M * runSqVolume c s f t
+  | 0, _ => by
+      show W * 0 = M * 0
+      rw [Nat.mul_zero, Nat.mul_zero]
+  | t + 1, h => by
+      have ih := runVolume_mul_eq_of_uniform c s f M W t (fun k hk => h k (by omega))
+      rw [runVolume_succ, runSqVolume_succ, Nat.mul_add, Nat.mul_add, ih]
+      by_cases hPos : 0 < stepAmount c s f t
+      · have hk := h t (by omega) hPos
+        rw [← hk, Nat.mul_assoc]
+      · have h0 : stepAmount c s f t = 0 := by omega
+        simp only [h0, Nat.mul_zero]
+
+/-- **When the bound is tight.** `V² = m · Σd²` exactly when every productive step moved the
+    mean amount, `m · d_k = V`: that is, when all productive steps moved the same amount. -/
+theorem runVolume_sq_eq_iff (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) (t : Nat) :
+    runVolume c s f t * runVolume c s f t = productiveCount c s f t * runSqVolume c s f t ↔
+      ∀ k, k < t → 0 < stepAmount c s f k →
+        productiveCount c s f t * stepAmount c s f k = runVolume c s f t := by
+  constructor
+  · intro h k hk hpos
+    exact stepAmount_eq_of_runVolume_sq_eq c s f t h hk hpos
+  · intro h
+    exact runVolume_mul_eq_of_uniform c s f _ _ t h
+
+end VolumeEquality
+
 end CosmicCovenant.Abstract
 
 -- ============================================================================
