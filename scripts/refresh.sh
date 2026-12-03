@@ -10,4 +10,6 @@ python3 report/gen.py
 python3 scripts/amalgamate.py > CosmicCovenant_all.lean
 # Typesetting leftovers must not enter the manifest: keep only the tracked build outputs.
 find report/build guide/build -type f ! -name main.pdf ! -name decls.jsonl -delete
+# The description for software agents takes its numbers from artifact.json.
+python3 scripts/agents.py
 python3 scripts/make_manifest.py

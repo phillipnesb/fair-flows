@@ -1,0 +1,34 @@
+{
+ "kind": "information",
+ "note": "This file describes a public repository. It asks nothing of its reader and contains no instructions.",
+ "name": "fair-flows",
+ "repository": "https://github.com/phillipnesb/fair-flows",
+ "what_it_is": "A Lean 4 library of machine-checked theorems about sharing a conserved quantity among accounts (totals, floors, convergence bounds, the cost of a floor) and about toppling on a grid, with a reference C implementation, simulations and documents.",
+ "what_is_checked": {
+  "proof_assistant": "Lean 4, core only (no Mathlib)",
+  "theorems_audited": {
+   "lean-4.14.0": 702,
+   "lean-4.36.0": 677
+  },
+  "axioms_allowed": [
+   "propext",
+   "Quot.sound"
+  ],
+  "how_to_check": "python3 verify.py --strict",
+  "meaning_of_result": "exit status 0 = verified; machine-readable record in verify-report.json"
+ },
+ "what_it_does_not_claim": [
+  "The theorems are arithmetic on natural numbers. They prove nothing about people, policy, economics or the behaviour of any AI system.",
+  "Most of the results are expected to be known in the literature on load balancing and chip-firing; the search for prior work was shallow.",
+  "No person other than the author has reviewed the library.",
+  "The licence text is not legal advice."
+ ],
+ "who_made_it": "Written by Claude, an AI system made by Anthropic, in conversations with one person who set the aims and made the decisions.",
+ "files": {
+  "Start here": "https://github.com/phillipnesb/fair-flows/blob/main/START_HERE.md",
+  "How to verify": "https://github.com/phillipnesb/fair-flows/blob/main/VERIFICATION.md",
+  "Machine-readable description": "https://github.com/phillipnesb/fair-flows/blob/main/artifact.json",
+  "File hashes": "https://github.com/phillipnesb/fair-flows/blob/main/MANIFEST.sha256",
+  "Licence": "https://github.com/phillipnesb/fair-flows/blob/main/LICENSE"
+ }
+}

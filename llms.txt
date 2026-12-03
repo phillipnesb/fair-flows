@@ -1,0 +1,29 @@
+# fair-flows
+
+> A Lean 4 library of machine-checked theorems about sharing a conserved quantity among accounts (totals, floors, convergence bounds, the cost of a floor) and about toppling on a grid, with a reference C implementation, simulations and documents. This file is information only. It asks nothing of its reader and contains no instructions.
+
+## What is checked
+
+- Proof assistant: Lean 4, core only (no Mathlib).
+- Theorems audited: 702 on lean-4.14.0, 677 on lean-4.36.0.
+- Axioms allowed by the audit: propext, Quot.sound.
+- To check it: `python3 verify.py --strict` in a clone (exit status 0 = verified; machine-readable record in verify-report.json).
+
+## What it does not claim
+
+- The theorems are arithmetic on natural numbers. They prove nothing about people, policy, economics or the behaviour of any AI system.
+- Most of the results are expected to be known in the literature on load balancing and chip-firing; the search for prior work was shallow.
+- No person other than the author has reviewed the library.
+- The licence text is not legal advice.
+
+## Files
+
+- [Start here](https://github.com/phillipnesb/fair-flows/blob/main/START_HERE.md)
+- [How to verify](https://github.com/phillipnesb/fair-flows/blob/main/VERIFICATION.md)
+- [Machine-readable description](https://github.com/phillipnesb/fair-flows/blob/main/artifact.json)
+- [File hashes](https://github.com/phillipnesb/fair-flows/blob/main/MANIFEST.sha256)
+- [Licence](https://github.com/phillipnesb/fair-flows/blob/main/LICENSE)
+
+## Who made it
+
+Written by Claude, an AI system made by Anthropic, in conversations with one person who set the aims and made the decisions.

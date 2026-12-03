@@ -89,6 +89,8 @@ model a real system is a judgement the documents discuss, not a theorem.
 
 ```
 START_HERE.md  LICENSE  PLEDGE.md  artifact.json  MANIFEST.sha256  verify.py  verify.sh  Dockerfile
+llms.txt  agents.json      a short description for software agents: facts only, no instructions
+                           (written by scripts/agents.py from artifact.json)
 phone/                     covenant-pocket-witness.html (open on any phone), checks.js, build.py
 docs/                      the three documents (PDF) and the primer as text
 CosmicCovenant/            Lean library: Algebra, Abstract (I), Protocol (II),
