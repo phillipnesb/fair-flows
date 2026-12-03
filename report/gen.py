@@ -21,7 +21,7 @@ MODULE_ORDER = ['Algebra', 'Abstract.Quadratic', 'Abstract.Iteration', 'Abstract
     'Protocol.Outcomes', 'Protocol.FFI', 'Protocol.Codec', 'Compat', 'Representations.Numerals',
     'Representations.Columns', 'Representations.Machine', 'Representations.Examples',
     'Applications.Design', 'Applications.Relay', 'Applications.System', 'Applications.Parallel', 'Applications.Commons',
-    'Applications.Reserve']
+    'Applications.Reserve', 'Applications.Sandpile']
 
 decls = [json.loads(l) for l in open(os.path.join(BUILD, 'decls.jsonl'))]
 thms = [d for d in decls if d['kind'] == 'thm' and not AUTO.match(d['name'].split('.')[-1])]

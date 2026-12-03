@@ -455,3 +455,18 @@ shortfall $\sum (c \tsub f_i)$ is the exact price, and nothing cheaper works."""
  ('Reserve.ex_levy', r'(40,3,12),\ c=10:\ \text{levy } (6,0,0),\ \text{backstop } 1,\ \to (34,10,12)', r'\text{kernel-checked by evaluation}'),
  ('Reserve.ex_reserve', r'\text{floor } 10,\ (40,3,12):\ \text{shortfall } 7,\ \text{reserve } 20 \to 13', r'\text{kernel-checked by evaluation}'),
 ], 'B')
+
+section('sandpile', 'Sandpile: toppling on a grid always stops (Part X)', r"""
+From \lean{Applications.Sandpile}. A cell of an $N\times N$ grid holding four or more grains
+topples: it loses four and each neighbour inside the grid gains one. A potential $h$ pays for
+every topple, so every run stops; the order of topples does not matter; and no cell overflows
+a 62-bit counter. The file uses nothing from the other parts.""", [], [
+ ('Sandpile.f1D_eq Sandpile.f1D_bound Sandpile.invariant1_potential_bound', r'f(x) = x\,(N+1-x);\ \ 4 f(x) \le (N+1)^2;\ \ h = f(r)+f(c) \le \lfloor (N+1)^2/2 \rfloor', r'\text{the potential of a cell fits in } 2\lceil\log_2 (N+1)\rceil \text{ bits}'),
+ ('Sandpile.discrete_second_diff_1d Sandpile.h_neighbor_r Sandpile.invariant2_laplacian_exact', r'2 f(x) = f(x-1)+f(x+1)+2;\ \ 4h - \textstyle\sum_{\text{4 neighbours}} h = 4 + \text{boundary term}', r'\text{one multiply and four subtractions per cell, exact in } \mathbb{Z}'),
+ ('Sandpile.topple_mono Sandpile.topple_add_left', r'z \le z^\prime \Rightarrow T z \le T z^\prime;\ \ z_{rc} \ge 4 \Rightarrow T(z+w) = T z + w', r'\text{adding grains to other registers does not change what a topple does}'),
+ ('Sandpile.invariant3_abelian_commutativity Sandpile.topple_comm', r'z_{r_1c_1} \ge 4,\ z_{r_2c_2} \ge 4 \Rightarrow T_1 T_2 z = T_2 T_1 z', r'\text{two legal updates give the same registers in either order}'),
+ ('Sandpile.stepStar_preserves_valid Sandpile.cert01_lyapunov_descent', r'\Psi(\text{after}) + 4S + \text{loss} \le \Psi(\text{before});\ \ S \le \lfloor \Psi(\text{before})/4 \rfloor', r'\text{a loop counter bounded by } \Psi/4 \text{ suffices for any run of } S \text{ topples}'),
+ ('Sandpile.toppleAll_add_burnSeed Sandpile.validBurnScript_to_stepStar Sandpile.validBurnScript_mono Sandpile.cert03_dhar_burning_soundness', r'\text{seed the edge, topple each of the } N^2 \text{ cells once, return to } z', r'\text{a script of } N^2 \text{ legal updates, checked step by step}'),
+ ('Sandpile.cert02_dynamic_overflow_immunity', r'N \le 2^{29},\ \text{at most } 4N^2+1 \text{ grains} \Rightarrow \text{every cell} < 2^{62}-1', r'\text{no 64-bit signed counter overflows during any run}'),
+ ('Sandpile.runVerifiedBurnScript_sound Sandpile.findDharBurningScript_sound Sandpile.stabilize_sound', r'\text{stabilize}(z) \text{ is stable, reached in } S \le \lfloor \Psi(z)/4 \rfloor \text{ topples}', r'\text{the executable checker accepts only scripts of legal updates}'),
+], 'B')

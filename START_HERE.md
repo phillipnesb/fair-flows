@@ -9,6 +9,8 @@ Bundle 1.8.2 contains library version 1.7.0 unchanged, plus a licence, a pledge 
 
 **Added after 1.8.2 (2026-12-01): Part IX, Reserve.** What a floor costs when someone starts below it, and who pays: a levy in proportion to what each holds above the floor, then an outside backstop. It also covers goods that can be copied, which need no payer, and the largest floor a given reserve can keep in full. It is in the Lean library, the commons toolkit, `README.md`, the handbook (all three formats) and *Human and Machine Arithmetic*, both rebuilt on 2026-12-01. The primer, the companion guide and *Covenant Relay* are unchanged and do not mention it.
 
+**Added 2026-12-03: Part X, Sandpile.** The Bak-Tang-Wiesenfeld sandpile on a grid: every run of topples stops within a proved bound, the order of topples does not matter, and no cell overflows. It is in the Lean library, `README.md`, the handbook table and *Human and Machine Arithmetic*. It stands apart from Parts I to IX: no theorem connects them. The primer, the companion guide, *Covenant Relay* and the phone page do not mention it.
+
 **Who made this.** The proofs, code and documents were written by Claude, an AI system made by Anthropic, across conversations with Phil (witness identifier `urn:uuid:5e624260-2e0a-4b8e-b0ef-fc96babf2cb6`), who set the aims, made the decisions recorded in the project log and checked the results he could. The identifier is a random label assigned on 2026-12-02 so that this witness can be told apart from any other person of the same name. It is not a credential: anyone can copy it, and it proves nothing about who wrote or approved a file. Only a signature from a key he holds could do that. Nothing here should be trusted because of who wrote it: run the verification below.
 
 **Witness key.** `WITNESS.pub` is the public half of a signing key held by Phil; its fingerprint is
@@ -30,7 +32,7 @@ does that. This key replaced an earlier one on 2026-12-02 (fingerprint
 | `docs/HANDBOOK.pdf` (also `.md`) | everyone | The single reference: every part, what is proved, how to run it, where it stops (10 pages) |
 | `docs/Fair-Flows-primer.pdf` | everyone | The primer: ten design formulas, simulations, speculative applications (12 pages) |
 | `docs/Reading-Fair-Flows-Companion-Guide.pdf` | college readers | Section-by-section explanation with context, proof sketches and exercises (18 pages) |
-| `docs/CosmicCovenant-Human-and-Machine-Arithmetic.pdf` | specialists | Every theorem in base-10 and base-2 form, plus a catalogue of all 550 theorems (71 pages) |
+| `docs/CosmicCovenant-Human-and-Machine-Arithmetic.pdf` | specialists | Every theorem in base-10 and base-2 form, plus a catalogue of all 617 theorems (75 pages) |
 | `docs/Covenant-Relay.pdf` | builders | Verified store-and-forward messaging for off-grid radios: protocol, proofs, simulation |
 | `docs/HANDBOOK.html` | everyone | The handbook as a single web page, for machines without a PDF reader |
 | `docs/PATTERN.md` | the curious | A short note on how the AI that built this works, with each claim labelled verified, unverifiable or contradicted |
@@ -90,7 +92,7 @@ START_HERE.md  LICENSE  PLEDGE.md  artifact.json  MANIFEST.sha256  verify.py  ve
 phone/                     covenant-pocket-witness.html (open on any phone), checks.js, build.py
 docs/                      the three documents (PDF) and the primer as text
 CosmicCovenant/            Lean library: Algebra, Abstract (I), Protocol (II),
-                           Representations (III), Applications (IV Design, V Relay, VI System, VII Parallel, VIII Commons, IX Reserve)
+                           Representations (III), Applications (IV Design, V Relay, VI System, VII Parallel, VIII Commons, IX Reserve, X Sandpile)
 CosmicCovenant_all.lean    the library and tests as one file: `lean CosmicCovenant_all.lean`
 Tests/                     kernel tests, report checks, axiom audit
 c/                         ccp.c, ccp_spec.h (the specifications in C), selftest.c, cbmc_harness.c

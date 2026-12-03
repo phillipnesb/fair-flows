@@ -39,6 +39,8 @@ import CosmicCovenant.Applications.Parallel
 import CosmicCovenant.Applications.Commons
 -- Part IX: who pays for the floor (shortfall, reserve)
 import CosmicCovenant.Applications.Reserve
+-- Part X: toppling on a grid (the Bak-Tang-Wiesenfeld sandpile)
+import CosmicCovenant.Applications.Sandpile
 
 /-!
 # Cosmic Covenant Protocol (RFC-0001) — machine-checked formalization

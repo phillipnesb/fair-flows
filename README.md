@@ -58,6 +58,8 @@ Part IV extracts design formulas for builders, tested by the simulations in `sim
 | `Applications.Commons` | lossy transfers (`lossy_ledger`: after + lost = before; floor kept; pair energy still falls) and protected accounts (`protected_never_decreases`); toolkit in `commons/` |
 | **Part IX — reserve** | |
 | `Applications.Reserve` | who pays for the floor: sharing alone cannot create one (`short_total_leaves_someone_below`); the shortfall is the exact price (`topUp_ledger`) and nothing cheaper works (`shortfall_least`); after the top-up every floor theorem applies (`topUp_then_sweep_floor`). Filling it: a levy in proportion to what each holds above the floor, which pushes no payer below it (`levy_le_excess`), with an outside backstop that pays the group's gap plus at most one unit of rounding per account (`backstopDraw_le`); how long a backstop lasts (`backstop_lasts`, `backstop_runs_out`). For a good that can be copied, such as a message or a proof, the floor needs no payer: it is reachable exactly when one holder already has it (`spread_floor_iff`) The largest promise a reserve can keep: raising the floor never lowers its price (`shortfall_mono`), so every reserve has a greatest floor it pays in full, and one unit more fails (`largest_kept_floor`, `next_floor_breaks`). |
+| **Part X — sandpile** | |
+| `Applications.Sandpile` | the Bak-Tang-Wiesenfeld sandpile on an `N × N` grid, self-contained: a potential whose weighted sum drops by at least 4 with every legal topple, so a run of `S` topples has `S ≤ psiH / 4` (`cert01_lyapunov_descent`); legal topples at two sites commute (`topple_comm`); a stabiliser proved to end in a stable configuration (`stabilize_sound`); a burning test whose passing configurations return to themselves (`cert03_dhar_burning_soundness`, with `IsRecurrent` as defined in the file); no cell reaches `2^62 - 1` on grids up to `2^29` (`cert02_dynamic_overflow_immunity`). |
 | `Tests.KernelTests` / `Tests.Audit` | closed instances by `decide`, `#guard_msgs` checks, axiom audit |
 | `Tests.ReportNumerals` / `Tests.ReportNames` | every numeral printed in the report denotes its value; every cited theorem exists |
 
@@ -201,5 +203,8 @@ account starts at or above the floor `c` (`∀ i, c ≤ f i`).
 * Part IX says what a floor costs and proves the levy-then-backstop rule that pays it. It does
   not model where the backstop comes from, and it treats funding as separate rounds between
   sharing sweeps, not interleaved with single moves.
+* Part X defines `IsRecurrent` by the burning test's own return to the starting configuration.
+  It is not proved equal to the usual definition of a recurrent state of the sandpile Markov
+  chain, and Part X uses nothing from Parts I to IX and is not connected to them by a theorem.
 * States are functions, so evaluating long runs is exponential in nesting depth; this
   affects `decide`/`#eval` on concrete instances, not the proofs.

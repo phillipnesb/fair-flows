@@ -48,6 +48,7 @@ Every claim in this bundle carries one of four labels.
 | VII Parallel moves | `Applications/Parallel` | Moves on disjoint pairs commute | Proved |
 | VIII Commons | `Applications/Commons` | Lossy transfers; protected accounts | Proved |
 | IX Reserve | `Applications/Reserve` | What a floor costs when someone starts below it, and who pays | Proved |
+| X Sandpile | `Applications/Sandpile` | Toppling on a grid always stops, in any order, without overflow | Proved; stands apart from I to IX |
 | Commons toolkit | `commons/` | Fair shares, pool, microgrid, steward, funding the floor, signed claims | Tested against IV, VIII and IX |
 | Kernel | `system/` kernel | Deterministic task kernel with conserved credits and capabilities | Tested against VI |
 | Messenger | `system/` messenger | Encrypted messaging, signed copy grants, Kind Delivery | Tested against V and VI |
