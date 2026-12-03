@@ -5,7 +5,7 @@
 ## What is checked
 
 - Proof assistant: Lean 4, core only (no Mathlib).
-- Theorems audited: 702 on lean-4.14.0, 677 on lean-4.36.0.
+- Theorems audited: 720 on lean-4.14.0, 695 on lean-4.36.0.
 - Axioms allowed by the audit: propext, Quot.sound.
 - To check it: `python3 verify.py --strict` in a clone (exit status 0 = verified; machine-readable record in verify-report.json).
 

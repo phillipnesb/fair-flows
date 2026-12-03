@@ -99,20 +99,20 @@
     "Quot.sound"
    ],
    "theorems_audited": {
-    "lean-4.14.0": 702,
-    "lean-4.36.0": 677
+    "lean-4.14.0": 720,
+    "lean-4.36.0": 695
    }
   },
-  "theorems_written": 609,
+  "theorems_written": 619,
   "theorems_written_definition": "source lines under CosmicCovenant/ that begin with `theorem` or `private theorem`; counted and compared by the report-sources step of verify.py",
-  "theorems_catalogued": 617,
-  "documented_theorems_translated": "334/334",
+  "theorems_catalogued": 627,
+  "documented_theorems_translated": "364/364",
   "c_selftest": "11164282 cases, 0 mismatches",
   "difftest": "10435072 cases, 0 mismatches",
   "cbmc": "3 harnesses: VERIFICATION SUCCESSFUL",
   "simulations": "380 runs, 0 violations of proved formulas",
   "guide_checks": 24051,
-  "sandpile_tests": "72310 checks passed; the burning test equals reachability on 1x1, 2x2 and 3x3 grids (tested, not proved)",
+  "sandpile_tests": "76810 checks passed; the burning test equals reachability on 1x1, 2x2 and 3x3 grids (tested, not proved)",
   "relay_simulation": "2400 messages, 0 violations of proved invariants",
   "system_tests": "13053 checks passed (kernel, messaging)",
   "commons_tests": "10755 checks passed (core, signed claims)",

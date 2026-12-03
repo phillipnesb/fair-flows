@@ -55,6 +55,29 @@ def run(topple):
         ok(m.psiH(N, out) + 4 * steps + loss == m.psiH(N, z), "cert01: the potential ledger is exact")
         ok(m.total_grains(N, out) <= m.total_grains(N, z), "stepStar_totalGrains_le")
         ok(max(out.values()) <= m.total_grains(N, z), "cert02: no cell exceeds the starting total")
+    # the pile settles one way: random orders, same end, same topple counts; least action
+    def random_run(N, z, stop=None):
+        z, counts, n = dict(z), {}, 0
+        while stop is None or n < stop:
+            hot = [s for s in m.all_sites(N) if z[s] >= 4]
+            if not hot:
+                break
+            r, c = rng.choice(hot)
+            z = topple(N, r, c, z)
+            counts[(r, c)] = counts.get((r, c), 0) + 1
+            n += 1
+        return z, counts
+    for _ in range(1500):
+        N = rng.randint(1, 5)
+        z = random_config(N, 9)
+        e1, k1 = random_run(N, z)
+        e2, k2 = random_run(N, z)
+        ok(e1 == e2 and k1 == k2,
+           "stabilization_unique: two settling orders end in the same place with the same counts")
+        ok(e1 == m.stabilize(N, z, topple)[0], "settles_to_stabilize: a settling run ends at stabilize")
+        _, kp = random_run(N, z, stop=rng.randint(0, 6))
+        ok(all(kp[s] <= k1.get(s, 0) for s in kp),
+           "least_action: no legal run topples a cell more than a settling run")
     # the potential itself
     for N in range(1, 40):
         for r in range(0, N + 2):

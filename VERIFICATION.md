@@ -211,6 +211,26 @@ with `theorem` or `private theorem`; it is 609. The earlier value, 528, had no w
 definition and was out of date. No Lean source changed: the audit is still 702 theorems on
 Lean 4.14.0 and 677 on 4.36.0.
 
+## Addendum: the pile settles one way (Part X, 3 December 2026)
+
+Ten theorems added to `Applications.Sandpile` take the commuting of two topples to whole runs. A
+run is a list of sites, legal when each site is in the grid and holds at least four grains at
+its turn. `least_action`: no legal run topples a cell more often than a legal run that settles
+the pile. `stabilization_unique`: two legal runs that settle a pile topple every cell equally
+often and end in the same configuration. `settles_to_stabilize`: that configuration is
+`stabilize N z`. This is the abelian property of the sandpile, a known result (Dhar, 1990); it
+is new to this library, not to mathematics. The proofs use no `omega`.
+
+The library builds on Lean 4.14.0 (audit: 720 theorems) and 4.36.0 (695), 0 warnings; the audit
+allows only `propext` and `Quot.sound`. `theorems_written` is 619. The report has 77 pages and
+catalogues 627 theorems; 364 documented theorems have a translation, all of them
+(`documented_theorems_translated` in `artifact.json` read 334/334 and was out of date).
+`sandpile/tests.py` gains a block for whole runs (random orders, same end, same counts, the end
+equals `stabilize`, least action): 76,810 checks pass in all, and that block fails when a run
+is allowed one topple of a cell holding three grains. Earlier counts in this file (702, 677,
+609, 617, 72,310, 75 pages) describe the library before this addition. The handbook was not rebuilt: its
+text did not change. No person other than the authors has read these proofs.
+
 ## Addendum: the diameter law is tight (Part I, `Abstract.Spread`)
 
 Eleven theorems added on 2026-12-01 answer, for paths, the second open problem in Part 6 of the

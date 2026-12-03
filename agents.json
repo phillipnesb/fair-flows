@@ -7,8 +7,8 @@
  "what_is_checked": {
   "proof_assistant": "Lean 4, core only (no Mathlib)",
   "theorems_audited": {
-   "lean-4.14.0": 702,
-   "lean-4.36.0": 677
+   "lean-4.14.0": 720,
+   "lean-4.36.0": 695
   },
   "axioms_allowed": [
    "propext",

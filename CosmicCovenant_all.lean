@@ -6847,7 +6847,11 @@ sent over the edge are lost. This file is self-contained and uses nothing from P
   the grid. Its discrete Laplacian is exactly `4` plus a boundary term
   (`invariant2_laplacian_exact`), so the weighted sum `psiH` drops by at least 4 with each
   legal topple, and a run of `S` topples satisfies `S ≤ psiH / 4` (`cert01_lyapunov_descent`).
-* **Order does not matter.** Legal topples at two sites commute (`topple_comm`).
+* **Order does not matter.** Legal topples at two sites commute (`topple_comm`). For whole runs:
+  no legal run topples a cell more often than a legal run that settles the pile
+  (`least_action`); two legal runs that settle a pile topple every cell equally often and end
+  in the same configuration (`stabilization_unique`); and that configuration is `stabilize N z`
+  (`settles_to_stabilize`).
 * **A stabiliser that is proved to stop.** `stabilize` runs with fuel `psiH / 4` and ends in a
   stable configuration reached by legal topples (`stabilize_sound`).
 * **The burning test.** A configuration that passes the test here returns to itself after the
@@ -8022,6 +8026,181 @@ theorem findDharBurningScript_sound {N : Nat} {z : Config} {script : List (Nat �
   · exact checkDharBurning_sound h_valid h_stable h_check
   · simp only [h_check] at h_some
     contradiction
+
+/-! ## The pile settles one way
+
+A run is a list of sites. It is legal when each site is inside the grid and holds at least four
+grains at the moment it topples. Two legal topples commute (`topple_comm`); this section proves
+what follows from that for whole runs. -/
+
+/-- Topple the listed sites in order. -/
+def runTopples (N : Nat) : List (Nat × Nat) → Config → Config
+  | [], z => z
+  | (r, c) :: t, z => runTopples N t (topple N r c z)
+
+/-- Every listed site is in the grid and holds at least four grains when its turn comes. -/
+def Legal (N : Nat) : List (Nat × Nat) → Config → Prop
+  | [], _ => True
+  | (r, c) :: t, z => InOmega N r c ∧ 4 <= z r c ∧ Legal N t (topple N r c z)
+
+/-- How many times the site `(r, c)` appears in a run. -/
+def countSite (r c : Nat) : List (Nat × Nat) → Nat
+  | [] => 0
+  | (i, j) :: t => (if i = r ∧ j = c then 1 else 0) + countSite r c t
+
+/-- The run with its first topple of `(r, c)` taken out. -/
+def dropFirst (r c : Nat) : List (Nat × Nat) → List (Nat × Nat)
+  | [] => []
+  | (i, j) :: t => if i = r ∧ j = c then t else (i, j) :: dropFirst r c t
+
+/-- Toppling one site never takes grains from another site of the grid. -/
+theorem topple_other_ge (N r c i j : Nat) (z : Config) (hin : InOmega N i j)
+    (hne : ¬ (i = r ∧ j = c)) : z i j <= topple N r c z i j := by
+  simp only [topple]
+  rw [ifN (fun hn => hn hin), ifN hne]
+  exact Nat.le_add_right _ _
+
+/-- A site that a run never topples holds at least as much afterwards. -/
+theorem run_untouched_ge (N r c : Nat) (hin : InOmega N r c) :
+    ∀ (t : List (Nat × Nat)) (z : Config), countSite r c t = 0 → z r c <= runTopples N t z r c
+  | [], _, _ => Nat.le_refl _
+  | (i, j) :: t, z, h => by
+    simp only [countSite] at h
+    by_cases he : i = r ∧ j = c
+    · rw [ifP he, Nat.add_comm] at h
+      exact absurd h (Nat.succ_ne_zero _)
+    · rw [ifN he, Nat.zero_add] at h
+      have hne : ¬ (r = i ∧ c = j) := fun hh => he ⟨hh.1.symm, hh.2.symm⟩
+      exact Nat.le_trans (topple_other_ge N i j r c z hin hne)
+        (run_untouched_ge N r c hin t _ h)
+
+/-- A site that can topple now, and that a legal run topples later, can be toppled first:
+the rest of the run stays legal and ends in the same place. -/
+theorem pull_first (N r c : Nat) (hin : InOmega N r c) :
+    ∀ (t : List (Nat × Nat)) (z : Config), Legal N t z → 4 <= z r c → 1 <= countSite r c t →
+      Legal N (dropFirst r c t) (topple N r c z) ∧
+      runTopples N (dropFirst r c t) (topple N r c z) = runTopples N t z
+  | [], _, _, _, h => absurd h (Nat.not_succ_le_zero 0)
+  | (i, j) :: t, z, hl, h4, hc => by
+    obtain ⟨hinu, hu4, hrest⟩ := hl
+    by_cases he : i = r ∧ j = c
+    · simp only [dropFirst, ifP he, runTopples]
+      obtain ⟨rfl, rfl⟩ := he
+      exact ⟨hrest, rfl⟩
+    · have hc' : 1 <= countSite r c t := by
+        simp only [countSite] at hc
+        rw [ifN he, Nat.zero_add] at hc
+        exact hc
+      have hne : ¬ (r = i ∧ c = j) := fun hh => he ⟨hh.1.symm, hh.2.symm⟩
+      have hv : 4 <= topple N i j z r c :=
+        Nat.le_trans h4 (topple_other_ge N i j r c z hin hne)
+      have ih := pull_first N r c hin t (topple N i j z) hrest hv hc'
+      have hcomm : topple N i j (topple N r c z) = topple N r c (topple N i j z) :=
+        topple_comm N i j r c z hu4 h4
+      have hu : 4 <= topple N r c z i j :=
+        Nat.le_trans hu4 (topple_other_ge N r c i j z hinu he)
+      simp only [dropFirst, ifN he, Legal, runTopples, hcomm]
+      exact ⟨⟨hinu, hu, ih.1⟩, ih.2⟩
+
+/-- Taking out the first topple of `(r, c)` lowers the count of `(r, c)` by one and no other. -/
+theorem count_dropFirst (r c i j : Nat) :
+    ∀ (t : List (Nat × Nat)), 1 <= countSite r c t →
+      countSite i j t = countSite i j (dropFirst r c t) + (if r = i ∧ c = j then 1 else 0)
+  | [], h => absurd h (Nat.not_succ_le_zero 0)
+  | (a, b) :: t, h => by
+    by_cases he : a = r ∧ b = c
+    · simp only [dropFirst, ifP he, countSite]
+      obtain ⟨rfl, rfl⟩ := he
+      exact Nat.add_comm _ _
+    · have h' : 1 <= countSite r c t := by
+        simp only [countSite] at h
+        rw [ifN he, Nat.zero_add] at h
+        exact h
+      simp only [dropFirst, ifN he, countSite]
+      rw [count_dropFirst r c i j t h', Nat.add_assoc]
+
+/-- A stable pile has no legal topple. -/
+theorem legal_of_stable (N : Nat) (z : Config) (hs : IsStable N z) :
+    ∀ (t : List (Nat × Nat)), Legal N t z → t = []
+  | [], _ => rfl
+  | (i, j) :: _, hl => absurd hl.2.1 (Nat.not_le.mpr (hs i j hl.1))
+
+/-- A run that settles the pile topples every site it could have toppled at the start. -/
+theorem settles_topples (N r c : Nat) (hin : InOmega N r c) (t : List (Nat × Nat)) (z : Config)
+    (h4 : 4 <= z r c) (hs : IsStable N (runTopples N t z)) : 1 <= countSite r c t := by
+  rcases Nat.eq_zero_or_pos (countSite r c t) with h0 | hpos
+  · exact absurd (Nat.le_trans h4 (run_untouched_ge N r c hin t z h0)) (Nat.not_le.mpr (hs r c hin))
+  · exact hpos
+
+/-- **Least action.** No legal run topples a site more often than a legal run that settles
+the pile. -/
+theorem least_action (N : Nat) :
+    ∀ (s : List (Nat × Nat)) (z : Config) (t : List (Nat × Nat)),
+      Legal N s z → Legal N t z → IsStable N (runTopples N t z) →
+      ∀ i j, countSite i j s <= countSite i j t
+  | [], _, _, _, _, _ => fun _ _ => Nat.zero_le _
+  | (r, c) :: s, z, t, hs, ht, hst => by
+    obtain ⟨hin, h4, hrest⟩ := hs
+    have hc := settles_topples N r c hin t z h4 hst
+    have hp := pull_first N r c hin t z ht h4 hc
+    have hst' : IsStable N (runTopples N (dropFirst r c t) (topple N r c z)) := by
+      rw [hp.2]; exact hst
+    intro i j
+    have ih := least_action N s (topple N r c z) (dropFirst r c t) hrest hp.1 hst' i j
+    rw [count_dropFirst r c i j t hc]
+    simp only [countSite]
+    rw [Nat.add_comm]
+    exact Nat.add_le_add_right ih _
+
+/-- **The sandpile settles one way.** Two legal runs that both settle the pile end in the
+same configuration, and topple every site the same number of times. -/
+theorem stabilization_unique (N : Nat) (z : Config) (s t : List (Nat × Nat))
+    (hs : Legal N s z) (hss : IsStable N (runTopples N s z))
+    (ht : Legal N t z) (hts : IsStable N (runTopples N t z)) :
+    (∀ i j, countSite i j s = countSite i j t) ∧ runTopples N s z = runTopples N t z := by
+  have hcount : ∀ i j, countSite i j s = countSite i j t := fun i j =>
+    Nat.le_antisymm (least_action N s z t hs ht hts i j) (least_action N t z s ht hs hss i j)
+  refine ⟨hcount, ?_⟩
+  -- the end state: by induction, pulling each topple of `s` to the front of `t`
+  have key : ∀ (s : List (Nat × Nat)) (z : Config) (t : List (Nat × Nat)),
+      Legal N s z → IsStable N (runTopples N s z) → Legal N t z →
+      IsStable N (runTopples N t z) → runTopples N s z = runTopples N t z := by
+    intro s
+    induction s with
+    | nil =>
+      intro z t _ hss ht _
+      rw [legal_of_stable N z hss t ht]
+    | cons p s ih =>
+      obtain ⟨r, c⟩ := p
+      intro z t hs hss ht hts
+      obtain ⟨hin, h4, hrest⟩ := hs
+      have hc := settles_topples N r c hin t z h4 hts
+      have hp := pull_first N r c hin t z ht h4 hc
+      have hts' : IsStable N (runTopples N (dropFirst r c t) (topple N r c z)) := by
+        rw [hp.2]; exact hts
+      have := ih (topple N r c z) (dropFirst r c t) hrest hss hp.1 hts'
+      rw [← hp.2]; exact this
+  exact key s z t hs hss ht hts
+
+/-- A certified avalanche is a legal run. -/
+theorem stepStar_to_run {N : Nat} {z z' : Config} {S loss : Nat} (h : StepStar N z z' S loss) :
+    ∃ t : List (Nat × Nat), Legal N t z ∧ runTopples N t z = z' := by
+  induction h with
+  | refl z => exact ⟨[], True.intro, rfl⟩
+  | step h_in hz h_eq _ ih =>
+    obtain ⟨t, hl, hr⟩ := ih
+    subst h_eq
+    exact ⟨(_, _) :: t, ⟨h_in, hz, hl⟩, hr⟩
+
+/-- **Every legal run that settles the pile ends at `stabilize N z`.** The order of topples
+that `stabilize` happens to choose does not matter. -/
+theorem settles_to_stabilize (N : Nat) (z : Config) (s : List (Nat × Nat))
+    (hs : Legal N s z) (hss : IsStable N (runTopples N s z)) :
+    runTopples N s z = stabilize N z := by
+  obtain ⟨hstab, _, _, _, hstar⟩ := stabilize_sound N z
+  obtain ⟨t, hl, hr⟩ := stepStar_to_run hstar
+  have hts : IsStable N (runTopples N t z) := by rw [hr]; exact hstab
+  rw [(stabilization_unique N z s t hs hss hl hts).2, hr]
 
 end CosmicCovenant.Sandpile
 
