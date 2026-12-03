@@ -53,7 +53,7 @@ nothing failed. It works in a temporary copy, so the bundle is never modified.
 
 | Tier | Command | Needs | Checks | Time |
 |---|---|---|---|---|
-| quick | `python3 verify.py --tier quick` | Python 3.8+ (NumPy optional) | file integrity (SHA-256), generated sources in sync, every documented theorem translated, both simulations reproduce with 0 violations, kernel and commons tests, every number in the guide | ~30 s |
+| quick | `python3 verify.py --tier quick` | Python 3.8+ (NumPy optional) | file integrity (SHA-256), generated sources in sync, every documented theorem translated, both simulations reproduce with 0 violations, kernel and commons tests, every number in the guide, a Python copy of the sandpile against its theorems | ~1 min |
 | standard (default) | `python3 verify.py` | + 64-bit GCC or Clang, + elan (Lean) | + messenger, witness and signed-claims tests (need the Python package `cryptography`), + C equals the Lean specification on 11.2 million cases, + whole library checked from one file, + Lake build with axiom audit | ~2 min (+ first-time toolchain download) |
 | full | `python3 verify.py --tier full` | + XeLaTeX, CBMC, `LEAN4CHECKER` | + 10.4M-case compiled differential test, + independent kernel replay, + PDFs rebuilt, + C proved equal to the specification for all 64-bit inputs | ~10 min |
 
@@ -102,6 +102,7 @@ DiffTest.lean              compiled differential test (lake build difftest)
 sim/                       simulate.py, relay_sim.py and their recorded results
 commons/                   covenant_commons.py (fair shares, pool, microgrid, steward), covenant_claims.py, tests.py
 system/                    covenant_kernel.py, covenant_messenger.py, covenant_witness.py, tests.py
+sandpile/                  mirror.py (the definitions of Part X in Python), tests.py
 report/  guide/            sources of the companion report and the guide (LaTeX + generators)
 scripts/                   verify.sh (Lake pipeline), report.sh, guide.sh, cbmc.sh, amalgamate.py
 README.md  VERIFICATION.md  lakefile.toml  lean-toolchain

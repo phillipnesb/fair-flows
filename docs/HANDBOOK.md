@@ -288,7 +288,7 @@ Each step reports PASS, SKIP (tool missing, with the reason) or FAIL, and the ru
 | Step | Tier | Needs | What it establishes |
 |---|---|---|---|
 | integrity | quick | Python | Every file matches `MANIFEST.sha256` |
-| report-sources | quick | Python | Generated Lean examples match their source |
+| report-sources | quick | Python | Generated Lean examples and the description for software agents match their sources; the count of written theorems matches |
 | coverage | quick | Python | Every documented theorem has a base-10 and base-2 reading; every cited name exists |
 | simulations | quick | Python | 380 runs, no proved formula violated, results reproduce |
 | relay-simulation | quick | Python | 2,400 messages, relay invariants hold, results reproduce |
@@ -296,6 +296,7 @@ Each step reports PASS, SKIP (tool missing, with the reason) or FAIL, and the ru
 | commons | quick | Python | Fair shares, pool, lossy microgrid and steward obey the proved rules |
 | phone-page | quick | Python | The phone page embeds the current checks; licence and pledge present |
 | guide-numbers | quick | Python | Every number and exercise answer in the guide |
+| sandpile | quick | Python | A Python copy of Part X obeys its theorems on random cases; its burning test picks the reachable states on grids up to 3 × 3 (tested, not proved) |
 | system-messaging | standard | `cryptography` | Encryption, Kind Delivery, witness verdicts and attack detection |
 | commons-claims | standard | `cryptography` | Signed measurement claims: verdicts and observer-independence |
 | phone-checks | standard | Node.js | The phone checks pass and reproduce their fingerprint |

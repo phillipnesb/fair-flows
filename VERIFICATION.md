@@ -189,8 +189,27 @@ audit allows only `propext` and `Quot.sound`. The file came from an uncompiled d
 statements were false as first written and were corrected, and 23 proofs that depended on
 `Classical.choice` were rewritten. It is self-contained and no theorem connects it to Parts I
 to IX. The report (`docs/CosmicCovenant-Human-and-Machine-Arithmetic.pdf`, now 75 pages, 617
-theorems catalogued) and the handbook (Markdown, HTML and PDF) were rebuilt with Part X. No Python or C mirrors it, so it has no randomised tests. Earlier counts in this file
+theorems catalogued) and the handbook (Markdown, HTML and PDF) were rebuilt with Part X. Earlier counts in this file
 (616 and 592) describe the library before this part.
+
+## Addendum: tests for Part X, and two checks added (3 December 2026)
+
+`sandpile/mirror.py` copies the definitions of `Applications.Sandpile` into Python and
+`sandpile/tests.py` checks them against the theorems on random cases: 72,310 checks pass, and a
+topple rule broken on purpose (`--break`) is caught. The tests also cover something Lean does
+not prove: on 1 × 1, 2 × 2 and 3 × 3 grids the file's burning test accepts exactly the states
+reachable from the full grid by adding grains and stabilising, and there are 4, 192 and 100,352
+of them, the determinant of the grid Laplacian each time. That is a test on three small grids,
+not a proof that `IsRecurrent` equals the usual definition. No C mirrors Part X.
+
+`verify.py` gains one step, `sandpile`, in the quick tier, so the tiers now have 10, 16 and 20
+steps; counts of 9, 15 and 19 elsewhere in this file describe earlier runs. Its `report-sources`
+step now also fails if `llms.txt` or `agents.json` differ from what `scripts/agents.py` writes,
+or if `theorems_written` in `artifact.json` differs from a count of the sources.
+`theorems_written` is defined as the number of source lines under `CosmicCovenant/` that begin
+with `theorem` or `private theorem`; it is 609. The earlier value, 528, had no written
+definition and was out of date. No Lean source changed: the audit is still 702 theorems on
+Lean 4.14.0 and 677 on 4.36.0.
 
 ## Addendum: the diameter law is tight (Part I, `Abstract.Spread`)
 

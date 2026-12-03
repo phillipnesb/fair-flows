@@ -2,7 +2,7 @@
 """One-command verification of the Cosmic Covenant bundle.
 
     python3 verify.py                 # standard tier: everything this machine can run
-    python3 verify.py --tier quick    # Python 3 only (no compiler, no Lean): about 30 s
+    python3 verify.py --tier quick    # Python 3 only (no compiler, no Lean): about a minute
     python3 verify.py --tier full     # also difftest, kernel replay, PDFs and CBMC if installed
     python3 verify.py --list          # what each step checks and what it needs
 
@@ -96,7 +96,38 @@ def step_generated(ctx):
         b = open(os.path.join(ctx.work, rel), 'rb').read()
         if a != b:
             raise Fail(f'{rel} does not regenerate identically from report/spec.py')
-    return 'Lean examples and numeral checks regenerate byte-for-byte from report/spec.py'
+    code, out = run([sys.executable, 'scripts/agents.py', '--check'], ctx.work)
+    if code:
+        raise Fail(tail(out))
+    art = json.load(open(os.path.join(ROOT, 'artifact.json'), encoding='utf-8'))
+    written = count_written_theorems(ROOT)
+    if art['expected_results']['theorems_written'] != written:
+        raise Fail(f"artifact.json says {art['expected_results']['theorems_written']} written "
+                   f'theorems; the Lean sources hold {written}')
+    return ('Lean examples and numeral checks regenerate byte-for-byte from report/spec.py; '
+            f'llms.txt and agents.json match artifact.json; {written} written theorems counted')
+
+
+def count_written_theorems(root):
+    """Lines under CosmicCovenant/ that begin with `theorem` or `private theorem`."""
+    n = 0
+    for d, _, files in os.walk(os.path.join(root, 'CosmicCovenant')):
+        for f in sorted(files):
+            if f.endswith('.lean'):
+                for line in open(os.path.join(d, f), encoding='utf-8'):
+                    if re.match(r'(private )?theorem ', line):
+                        n += 1
+    return n
+
+
+def step_sandpile(ctx):
+    code, out = run([sys.executable, 'sandpile/tests.py'], ctx.work, timeout=1800)
+    if code:
+        raise Fail(tail(out))
+    code2, out2 = run([sys.executable, 'sandpile/tests.py', '--break'], ctx.work, timeout=1800)
+    if code2 or 'broken rule caught' not in out2:
+        raise Fail('a deliberately broken topple rule was not caught: ' + tail(out2))
+    return tail(out, 1) + '; a deliberately broken topple rule is caught'
 
 
 def step_coverage(ctx):
@@ -313,7 +344,7 @@ def step_cbmc(ctx):
 
 STEPS = [
     ('integrity', 'quick', 'Every file matches MANIFEST.sha256', 'Python', step_manifest),
-    ('report-sources', 'quick', 'Generated Lean examples match report/spec.py', 'Python', step_generated),
+    ('report-sources', 'quick', 'Generated files match their sources (report/spec.py, artifact.json)', 'Python', step_generated),
     ('coverage', 'quick', 'Every documented theorem translated; every cited name exists', 'Python', step_coverage),
     ('simulations', 'quick', 'Simulations: 0 violations, deterministic results reproduce', 'Python (NumPy optional)', step_simulations),
     ('relay-simulation', 'quick', 'Relay simulation: invariants hold, results reproduce', 'Python', step_relay),
@@ -321,6 +352,7 @@ STEPS = [
     ('commons', 'quick', 'Commons toolkit: fair shares, pool, lossy microgrid, steward', 'Python', step_commons),
     ('phone-page', 'quick', 'Phone page in sync; licence and pledge present', 'Python', step_phone_page),
     ('guide-numbers', 'quick', 'Every number and exercise answer in the guide', 'Python', step_guide),
+    ('sandpile', 'quick', 'Sandpile mirror: Part X theorems on random cases; burning test = reachability up to 3 x 3', 'Python', step_sandpile),
     ('system-messaging', 'standard', 'Messenger and witness: encryption, Kind Delivery, attacks detected', 'Python + cryptography', step_messaging),
     ('commons-claims', 'standard', 'Signed measurement claims: same verdict for every observer', 'Python + cryptography', step_claims),
     ('phone-checks', 'standard', 'The phone page checks pass and reproduce their fingerprint', 'Node.js', step_phone_checks),

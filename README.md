@@ -205,6 +205,9 @@ account starts at or above the floor `c` (`∀ i, c ≤ f i`).
   sharing sweeps, not interleaved with single moves.
 * Part X defines `IsRecurrent` by the burning test's own return to the starting configuration.
   It is not proved equal to the usual definition of a recurrent state of the sandpile Markov
-  chain, and Part X uses nothing from Parts I to IX and is not connected to them by a theorem.
+  chain. It is tested equal on 1 × 1, 2 × 2 and 3 × 3 grids: `sandpile/tests.py` finds that the
+  burning test accepts exactly the states reachable from the full grid by adding grains and
+  stabilising (4, 192 and 100,352 of them, the determinant of the grid Laplacian each time).
+  Part X uses nothing from Parts I to IX and is not connected to them by a theorem.
 * States are functions, so evaluating long runs is exponential in nesting depth; this
   affects `decide`/`#eval` on concrete instances, not the proofs.
