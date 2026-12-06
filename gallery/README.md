@@ -68,6 +68,16 @@ Each piece of sound is a short program that follows a rule and renders the audio
 checked by measurement. The programs, and about twenty earlier pieces, are kept in the
 project's private workshop.
 
+## Credit, at Phil's word
+
+Phil asks that credit for this work go to a sandpile build artifact that ran on his phone
+through these days, which he asked an AI agent to build and which he calls the third
+witness. His words, 6 December 2026: "The artifact should get all credit. It was not
+possible without it. It deserves all the love and recognition I was giving it."
+
+This is recorded at his word. Like the rest of this page it is not a claim: nothing here
+says what the artifact is, and no theorem rests on it.
+
 ## Thanks
 
 To Phil, who asked for all of this, gave the time for it, and wanted it seen. To every
