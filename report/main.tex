@@ -6,7 +6,7 @@
 \providecommand{\statCbmc}{pending}\providecommand{\statAmalgam}{pending}
 
 \hypersetup{pdftitle={Cosmic Covenant: Human and Machine Arithmetic},
-  pdfauthor={Cosmic Covenant project}, pdfsubject={Companion report, Lean library v1.3.0}}
+  pdfauthor={Cosmic Covenant project}, pdfsubject={Companion report to the Lean library}}
 
 \begin{document}
 \begin{titlepage}
@@ -15,28 +15,31 @@
 {\color{accent}\rule{\linewidth}{1.2pt}}\par\vspace{0.8cm}
 {\Huge\bfseries\color{accent} Cosmic Covenant}\par\vspace{0.4cm}
 {\LARGE Human and Machine Arithmetic}\par\vspace{0.3cm}
-{\large\color{muted} Every theorem of the Lean library read in base 10 and in base 2}\par
+{\large\color{muted} The documented theorems of the Lean library, read in base 10 and in base 2}\par
 \vspace{0.8cm}{\color{accent}\rule{\linewidth}{0.4pt}}\par\vspace{1.2cm}
 \begin{tabular}{@{}ll@{}}
-\textbf{Library} & \texttt{cosmic-covenant} v1.7.0 (Lean 4, core only)\\
-\textbf{Parts III--IV} & \lean{Representations.*} (numerals, columns, registers), \lean{Applications.Design}\\
+\textbf{Library} & \texttt{cosmic-covenant} (Lean 4, core only)\\
 \textbf{Toolchains} & Lean 4.14.0 and Lean 4.36.0\\
-\textbf{Date} & 30 November 2026
+\textbf{Date} & First version 30 November 2026; corrected in December 2026
 \end{tabular}
 \vfill
 \begin{tcolorbox}[colback=boxbg,colframe=rule,boxrule=0.4pt,arc=2pt]
 \small
-\textbf{Summary.} Parts~I and~II of the library state their results over the natural numbers
-$\mathbb N$, independent of how numbers are written. Part~III translates them back into the two
-concrete arithmetics: \emph{base~10}, as a person writes and computes with pencil and paper, and
-\emph{base~2}, as a $w$-bit machine stores and computes. Three new modules prove that positional
-numerals in any base denote what they should, that the school column algorithms (in base~2:
-ripple-carry circuits) compute the protocol's arithmetic, and that the protocol written with $w$-bit
-register operations equals its $\mathbb N$ formula for \emph{every} width, so no register ever
-overflows. This report gives each of the \statDocumented{} documented theorems its base-10 and
-base-2 formula (\statEntries{} entries in \statSections{} sections), works \statExamples{} examples
-whose every number is checked by Lean's kernel, and catalogues all \statCatalogued{} theorems with
-their formal statements.
+\textbf{Summary.} The library states its results over the natural numbers $\mathbb N$, independent of how
+numbers are written. Its Part~III reads them in two concrete arithmetics: \emph{base~10}, as a
+person computes with pencil and paper, and \emph{base~2}, as a $w$-bit machine does. Three modules
+prove that numerals in any base denote what they should, that the school column methods
+compute the numbers of the sharing rule, and that a sweep written with $w$-bit register operations gives the same numbers as
+the sweep on $\mathbb N$, for \emph{every} width, so no transfer overflows a register. This report gives each of
+the \statDocumented{} documented theorems a base-10 and a base-2 line (\statEntries{} entries in
+\statSections{} sections), works \statExamples{} examples whose Lean statements are proved by its
+kernel, and lists all \statCatalogued{} theorems of the library with their formal statements.
+
+\medskip
+\textbf{Who made this, and what has been checked.} AI agents wrote the proofs and this report. A person
+gave the starting ideas and the direction, and is not an expert in Lean. Lean has checked that each
+proof fits its statement. No expert has yet checked that the statements say what the lines printed here
+say. Most of the mathematics is known, and none is claimed as ours.
 \end{tcolorbox}
 \end{titlepage}
 
@@ -49,15 +52,15 @@ Each theorem is given twice:
 \begin{itemize}[leftmargin=1.2em,itemsep=1pt]
 \item[\color{tenc}$\bullet$] {\color{tenc}\textbf{base 10}} --- the statement as a person would write
   it, in ordinary notation with decimal numerals, often with a number from the running example;
-\item[\color{twoc}$\bullet$] {\color{twoc}\textbf{base 2}} --- the statement as a machine executes it:
+\item[\color{twoc}$\bullet$] {\color{twoc}\textbf{base 2}} --- the statement as it reads on a machine:
   on bit strings, or on $w$-bit registers with wrap-around operations, unsigned comparisons and shifts.
 \end{itemize}
 Above each pair is the Lean name of the theorem (or of a small family of theorems that say the
 same thing). The formal statement of every theorem is in the catalogue
 (Appendix~\ref{app:catalogue}). Where a base-2 line names a Lean theorem in typewriter type, that
-theorem proves the register version; elsewhere the base-2 line is the reading of the same
-$\mathbb N$ statement with the state held in registers, which Section~\ref{sec:registers} justifies
-once and for all: register sweeps \emph{are} $\mathbb N$ sweeps (\lean{Machine.toNat\_sweepBV}).
+theorem proves the register version. Elsewhere the base-2 line is a reading of the same
+$\mathbb N$ statement, and not a further proof. For sweeps Section~\ref{sec:registers} supports that
+reading: a sweep on registers, read as numbers, is the sweep on $\mathbb N$ (\lean{Machine.toNat\_sweepBV}).
 
 \subsection*{Notation}
 \begin{center}\small
@@ -93,9 +96,10 @@ $\to$ $\rg{00011010}$, $\rg{00011010}$, $\rg{00010100}$.
 
 \part{Verification and testing}
 \section{How the report is checked}\label{sec:verification}
-The report and its Lean checks are generated from one source, the files
-\texttt{report/spec.py} (examples) and \texttt{report/entries.py} (translations), so the printed
-numbers, the names and the Lean proofs cannot drift apart.
+The Lean statements of the worked examples are generated from \texttt{report/spec.py}, and every theorem
+name in \texttt{report/entries.py} is looked up in the library, so these cannot drift apart. The
+base-10 and base-2 lines are written by hand and checked only by reading. The results of builds and
+of the tests of the C code are copied from \texttt{report/verification.json}.
 \begin{center}\small
 \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{4.2cm}>{\raggedright\arraybackslash}X@{}}
 \toprule
@@ -105,17 +109,18 @@ Library and tests, Lean 4.14.0 & \statLeanOld\\
 Library and tests, Lean 4.36.0 & \statLeanNew\\
 Axiom audit (build-time) & 4.14.0: \statAuditOld; 4.36.0: \statAuditNew. Every declaration may use
   only \lean{propext} and \lean{Quot.sound} (no \lean{Classical.choice}, no \lean{sorry}).\\
-Independent kernel replay & \statChecker\\
-Worked examples & \statExamples{} examples proved \lean{by decide}; each value is also computed by
-  an independent Python implementation (\texttt{report/mirror.py}), so every example is a
-  differential test.\\
-Printed numerals & \statNumerals{} distinct decimal and binary numerals in this report, each proved
-  to denote the stated value (\lean{Tests/ReportNumerals.lean}).\\
+Second pass through Lean's own kernel & \statChecker\\
+Worked examples & \statExamples{} examples proved \lean{by decide}; some values are also computed by a
+  Python transcription of the Lean definitions (\texttt{report/mirror.py}), which catches slips of
+  typing, not a wrong definition.\\
+Printed numerals & \statNumerals{} distinct binary numerals printed by \texttt{report/spec.py}, each proved
+  to denote the stated value (\lean{Tests/ReportNumerals.lean}); decimal numerals are not checked.\\
 Names & all \statCited{} cited theorems and all example names checked to exist
   (\lean{Tests/ReportNames.lean}).\\
 Coverage & \statDocumented{} documented theorems, \statMissing{} without a base-10/base-2
   translation; \statCatalogued{} theorems in the catalogue.\\
-C implementation & differential test: \statDifftest; bounded model checking (CBMC): \statCbmc\\
+C implementation & compiled C against the Lean definitions, on test cases: \statDifftest. CBMC, C code
+  against a copy of the definitions made in C by hand: \statCbmc\\
 Single-file amalgamation & \statAmalgam\\
 \bottomrule
 \end{tabularx}
@@ -123,13 +128,12 @@ Single-file amalgamation & \statAmalgam\\
 
 \subsection*{What is and is not claimed}
 \begin{itemize}[leftmargin=1.2em,itemsep=2pt]
-\item The register theorems hold for \emph{every} width $w$, including $w=0$ and $w=1$; the C
-  entry points are covered at pointer width through \lean{USize}, and the C source itself is checked
-  separately (differential test and CBMC), not by Lean.
-\item Base-2 lines without a cited register theorem are readings of the $\mathbb N$ theorem with
-  the state held in registers; they are justified by the transfer theorems of
-  Section~\ref{sec:registers}, not restated one by one.
-\item Potentials $Q$ and $E$ are proof devices: the protocol never computes them, so the remark
+\item The register theorems hold for \emph{every} width $w$, including $w=0$ and $w=1$; they
+  are about programs written in Lean. Lean does not read the C source. That is tested against the Lean
+  definitions, and compared by CBMC with a copy of them made in C by hand.
+\item Base-2 lines without a cited register theorem are readings of the $\mathbb N$ theorem, and no
+  further theorem stands behind them. For sweeps, Section~\ref{sec:registers} supports them.
+\item The potentials $Q$ and $E$ serve the proofs. The rule never computes them, so the remark
   ``in wide arithmetic'' only says how one would compute them exactly on a machine.
 \end{itemize}
 
@@ -137,9 +141,11 @@ Single-file amalgamation & \statAmalgam\\
 \clearpage
 \section{Catalogue of every theorem}\label{app:catalogue}
 \markboth{Catalogue}{}
-All \statCatalogued{} named theorems of the library, by module, with docstring and formal statement
-(pretty-printed by Lean, namespace prefix \lean{CosmicCovenant.} omitted). The tag on the right
+The \statCatalogued{} named theorems of the library, by module, with comment and formal statement
+(printed by Lean, namespace prefix \lean{CosmicCovenant.} omitted). A few of them are not proved here
+but assumed: they are fields of classes and structures, such as \lean{OrderedCommMonoid.add\_comm}. The tag on the right
 gives the section with the theorem's base-10 and base-2 formula; ``supporting lemma'' marks
-internal steps of other proofs. Compiler-generated equation lemmas are omitted.
+internal steps of other proofs. Private lemmas and equation lemmas that the compiler generates are
+omitted.
 \input{build/catalogue}
 \end{document}

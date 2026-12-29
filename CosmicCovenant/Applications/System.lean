@@ -7,12 +7,14 @@ import CosmicCovenant.Applications.Relay
 The software in `system/` (kernel, messenger, witness) is ordinary code; these theorems are the
 rules it is tested against on every verification run.
 
-* **Kernel budgets** — rebalancing credits between accounts conserves the total, never pushes
-  an account below the floor, and with a complete schedule ends with every account holding
-  `⌊S/n⌋` or `⌊S/n⌋ + 1` credits: nobody starves.
-* **Copy grants** — a grant of `t` copies from a holder of `x` to a holder of `y` always keeps
-  one copy (`t ≤ x − 1`) and never passes the midpoint (`2t ≤ x − y`). The witness checks
-  exactly these two inequalities on every observed grant.
+* **Kernel budgets.** Rebalancing keeps the total of the credits (`rebalance_conserves`), and an
+  account at or above the floor stays there (`rebalance_floor`). If the schedule is complete and the
+  total `S` is at least `n` times the floor, rebalancing ends with `⌊S/n⌋` or `⌊S/n⌋ + 1` credits on
+  every account (`rebalance_fair`); so nobody starves if there is a credit for each account, `n ≤ S`
+  (`rebalance_no_starvation`). With fewer credits than accounts some account has none.
+* **Copy grants.** A grant of `t` copies from a holder of `x` to a holder of `y` leaves the giver
+  one copy if it had one (`t ≤ x − 1`) and does not pass the midpoint (`2 t ≤ x − y`). The witness
+  checks these two upper limits, among other conditions, on every grant it sees.
 -/
 
 namespace CosmicCovenant.System
@@ -29,29 +31,45 @@ theorem rebalance_conserves {L : List ι} (hL : L.Nodup) (floor : Nat) (pairs : 
     sumOver L (sweep floor pairs credits) = sumOver L credits :=
   sweep_sumOver hL floor pairs hS credits
 
-/-- **Kernel: the floor holds**: no account at or above the floor is pushed below it. -/
-theorem rebalance_floor (floor : Nat) (pairs : List (ι × ι)) (credits : ι → Nat)
-    (h : ∀ i, floor ≤ credits i) (i : ι) : floor ≤ sweep floor pairs credits i :=
-  sweep_lower_bound floor pairs credits h i
+/-- **Kernel: the floor holds**: an account at or above the floor stays there, whatever the other
+    accounts hold. -/
+theorem rebalance_floor (floor : Nat) (pairs : List (ι × ι)) (credits : ι → Nat) {i : ι}
+    (h : floor ≤ credits i) : floor ≤ sweep floor pairs credits i := by
+  have := sweep_floor floor pairs credits i
+  rwa [Nat.min_eq_left h] at this
 
-/-- **Kernel: nobody starves.** With a complete schedule, within `⌊E/2⌋` passes every account
-    holds `⌊S/n⌋` or `⌊S/n⌋ + 1` credits. -/
-theorem rebalance_fair {L : List ι} (hL : L.Nodup) (hne : L ≠ []) (pairs : List (ι × ι))
-    (hS : Supported L pairs) (hC : Complete L pairs) (credits : ι → Nat) :
-    ∃ k, k ≤ excessPotential L credits / 2 ∧ ∀ i ∈ L,
-      sumOver L credits / L.length ≤ iter (sweep 0 pairs) k credits i := by
-  obtain ⟨k, hk, hprof, _⟩ :=
-    sweep_reaches_profile hL hne 0 pairs hS hC credits (fun _ => Nat.zero_le _)
-  refine ⟨k, hk, fun i hi => ?_⟩
-  rcases hprof i hi with h | h <;> omega
+/-- **Kernel: fair shares.** With a complete schedule and a total `S` of at least `n` times the
+    floor, whatever each account starts with: after `⌊E/2⌋` passes or more, where
+    `E = Σ credits² − ⌊S²/n⌋` at the start (`excessPotential`), every account holds `⌊S/n⌋` or
+    `⌊S/n⌋ + 1` credits, and exactly `S mod n` accounts hold the larger amount. -/
+theorem rebalance_fair {L : List ι} (hL : L.Nodup) (floor : Nat) (pairs : List (ι × ι))
+    (hS : Supported L pairs) (hC : Complete L pairs) (credits : ι → Nat)
+    (hT : L.length * floor ≤ sumOver L credits) {k : Nat}
+    (hk : excessPotential L credits / 2 ≤ k) :
+    (∀ i ∈ L, iter (sweep floor pairs) k credits i = sumOver L credits / L.length ∨
+        iter (sweep floor pairs) k credits i = sumOver L credits / L.length + 1) ∧
+      countVal L (iter (sweep floor pairs) k credits) (sumOver L credits / L.length + 1) =
+        sumOver L credits % L.length :=
+  sweep_reaches_profile hL floor pairs hS hC credits hT hk
+
+/-- **Kernel: nobody starves**, if in addition there is a credit for each account: `n ≤ S`. -/
+theorem rebalance_no_starvation {L : List ι} (hL : L.Nodup) (floor : Nat) (pairs : List (ι × ι))
+    (hS : Supported L pairs) (hC : Complete L pairs) (credits : ι → Nat)
+    (hT : L.length * floor ≤ sumOver L credits) (hn : L.length ≤ sumOver L credits) {k : Nat}
+    (hk : excessPotential L credits / 2 ≤ k) :
+    ∀ i ∈ L, 1 ≤ iter (sweep floor pairs) k credits i := by
+  intro i hi
+  have h1 : 1 ≤ sumOver L credits / L.length :=
+    (Nat.le_div_iff_mul_le (length_pos_of_mem hi)).2 (by rw [Nat.one_mul]; exact hn)
+  rcases (rebalance_fair hL floor pairs hS hC credits hT hk).1 i hi with h | h <;> omega
 
 omit [DecidableEq ι] in
-/-- **Grant rule, part 1**: a grant always leaves the holder one copy. -/
+/-- **Grant rule, part 1**: a grant leaves the giver one copy, if it had one. -/
 theorem grant_keeps_one (f : ι → Nat) (u v : ι) : shiftAmount 1 f u v ≤ f u - 1 :=
   shiftAmount_le_surplus 1 f u v
 
 omit [DecidableEq ι] in
-/-- **Grant rule, part 2**: a grant never passes the midpoint between the two holders. -/
+/-- **Grant rule, part 2**: a grant does not pass the midpoint between the two holders. -/
 theorem grant_le_half_gap (f : ι → Nat) (u v : ι) : 2 * shiftAmount 1 f u v ≤ f u - f v :=
   two_shiftAmount_le_gap 1 f u v
 

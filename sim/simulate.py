@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Simulations for the primer "Fair Flows". Pure Python 3; NumPy is needed only for the
-floating-point drift comparison (S3), which is skipped without it. Exact integer arithmetic (Python ints) mirrors the
-Lean definitions (see report/mirror.py, differentially tested against Lean by `decide`).
-Every proved formula is checked on every run (violations are counted and must be 0); the
-remaining measurements are empirical. Deterministic: fixed seed. Writes sim/results.json."""
+floating-point comparison (S3), which is skipped without it. Whole-number arithmetic copies the
+Lean definitions (see report/mirror.py, whose worked examples Lean proves by `decide`).
+S1 checks the proved formulas F1 to F5 at the end of each of its 300 runs, and S2 checks F4 on
+each of its 80; a violation makes the script fail. S3, S4 and S8 only measure, and S5 to S7 only
+tabulate formulas. All amounts start at or above the floor, so the floor never limits a move here.
+The same seed writes the same sim/results.json (S3 also depends on NumPy)."""
 import json, math, random, os, time
 from collections import deque
 
@@ -53,7 +55,7 @@ def diameter(n, pairs):
         best = max(best, max(d))
     return best
 
-# --- S1: sweeps to a fixed point, every proved formula checked -----------------------------------
+# --- S1: sweeps to a fixed point; F1 to F5 checked on every run ----------------------------------
 def s1(rng):
     rows, viol = [], 0
     tops = {'complete': complete, 'ring': ring, 'grid': grid, 'star': star, 'random': None}
@@ -83,7 +85,8 @@ def s1(rng):
                                  traf=traf, spread=max(f) - min(f)))
     return rows, viol
 
-# --- S2: any order: random single steps and an adversarial (smallest-move-first) order -----------
+# --- S2: any order: random single steps, and always the smallest move ("adversarial": a slow order,
+# not proved to be the slowest); F4 checked on every run --------------------------------------------
 def s2(rng):
     out, viol = [], 0
     for n in [8, 16]:
@@ -103,7 +106,7 @@ def s2(rng):
                 out.append(dict(n=n, mode=mode, E0=E0, prod=prod, ratio=prod / max(1, E0 // 2)))
     return out, viol
 
-# --- S3: exactness dividend: floating-point averaging drifts, integers do not --------------------
+# --- S3: rounding: floating-point averaging changes the total, whole-number sharing does not ------
 def s3(rng):
     try:
         import numpy as np                       # only the floating-point comparison needs NumPy
@@ -123,7 +126,7 @@ def s3(rng):
             if r in (1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000):
                 pts.append((r * (n // 2), abs(math.fsum(a.astype(np.float64)) - s0) / s0))
         res[name] = pts
-    # integer protocol with quanta of 1e-6: exact by construction; verify over the same schedule
+    # the guarded move on units of 1e-6, over a shorter schedule drawn the same way
     q = [int(round(x * 1e6)) for x in init]; s0 = sum(q); pts = []
     for r in range(1, 201):
         p = nrng.permutation(n)
@@ -152,7 +155,7 @@ def s4(rng):
         out[w]['double_predicted'] = 1 - 1 / M
     return out
 
-# --- S5: shock resilience -----------------------------------------------------------------------
+# --- S5: one move and one shock against a buffer that is full when it comes ----------------------
 def s5():
     rows = []
     x, y, c = 40, 12, 10
@@ -208,8 +211,7 @@ if __name__ == '__main__':
     r1, v1 = s1(rng); r2, v2 = s2(rng)
     res = dict(seed=SEED, s1=r1, s1_violations=v1, s2=r2, s2_violations=v2, s3=s3(rng), s4=s4(rng),
                s5=s5(), s6=s6(), s7=s7(), s8=s8(rng))
-    res['seconds'] = round(time.time() - t0, 1)
     json.dump(res, open(OUT, 'w'), indent=1)
-    print('S1 runs', len(r1), 'violations', v1, '| S2 runs', len(r2), 'violations', v2, '| time', res['seconds'], 's')
+    print('S1 runs', len(r1), 'violations', v1, '| S2 runs', len(r2), 'violations', v2, '| time', round(time.time() - t0, 1), 's')
     if v1 or v2:
         raise SystemExit('a proved formula was violated in simulation')

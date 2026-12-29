@@ -1,11 +1,12 @@
 import CosmicCovenant.Abstract.Digits
 
 /-!
-# Radix words and quaternary bytes (protocol vocabulary)
+# Bytes as four base-4 digits
 
-Radix-`R` words are `Abstract.Digits`; the byte codec is the case `R = 4, K = 4` composed with
-`UInt8`, lifted to `ByteArray` packets. All roundtrip theorems follow from
-`Abstract.valueOf_digitsOf` and `Abstract.digitsOf_valueOf`.
+Words of `K` digits in base `R` are `Abstract.Digits`. A byte is such a word with `R = 4` and `K = 4`,
+two bits to a digit, and a `ByteArray` is a list of them. Encoding and decoding undo each other, both
+ways, for bytes and for whole arrays. The code only changes the notation: it neither compresses nor
+finds or corrects errors.
 -/
 
 namespace CosmicCovenant.Codec

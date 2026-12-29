@@ -52,7 +52,7 @@ def ledger():
     ax.text(K, E0 * 1.03, f'E\u2080 = {E0:,}  (= E + D at every sweep)', ha='right', va='bottom', fontsize=8, color=INK)
     ax.plot(ks[:K + 1], Es[:K + 1], color=GREY, lw=2, marker='o', ms=3, label='remaining excess E')
     ax.plot(ks[:K + 1], Ds[:K + 1], color=ACC, lw=2, marker='o', ms=3, label='dissipated so far D')
-    ax.plot(ks[:K + 1], T2[:K + 1], color=INK, lw=1, ls='--', label='2\u03a3t\u00b2 (F3: never above D)')
+    ax.plot(ks[:K + 1], T2[:K + 1], color=INK, lw=1, ls='--', label='2\u03a3t\u00b2 (never above D)')
     ax.set_xlabel(f'sweeps (the run settles after {ks[-1]}; later sweeps change little)')
     ax.set_ylabel('energy units'); ax.set_xlim(0, K); ax.set_ylim(0, E0 * 1.15)
     ax.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f'{int(v):,}'))
@@ -67,7 +67,7 @@ def staircase():
     for i, v in enumerate(vals): ax.text(i, v + 0.2, str(v), ha='center', color=INK)
     for i in range(5): ax.annotate('', xy=(i + 0.72, 8.6), xytext=(i + 0.28, 8.6), arrowprops=dict(arrowstyle='<->', color=GREY, lw=0.8))
     ax.set_ylim(8, 16.5); ax.set_xticks(range(6), [f'agent {i}' for i in range(6)])
-    ax.set_title('A path of 6 agents (diameter 5), balanced: neighbours differ by 1, spread = 15 − 10 = 5', fontsize=9, color=INK)
+    ax.set_title('A path of 6 agents (diameter 5), settled: neighbours differ by 1, spread = 15 − 10 = 5', fontsize=9, color=INK)
     fig.tight_layout(); fig.savefig(os.path.join(OUT, 'fig_staircase.pdf'))
 
 if __name__ == '__main__':

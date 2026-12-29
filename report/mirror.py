@@ -1,8 +1,9 @@
-"""Python reference implementations of the Lean algorithms used in the report's examples.
+"""The Lean algorithms behind the report's examples, transcribed into Python.
 
-Every example value printed in the report is computed here *and* proved by Lean's kernel
-(`by decide` in `CosmicCovenant/Representations/Examples.lean`), so the two implementations are
-differentially tested against each other on every build.
+`spec.py` and the guide compute some of their numbers with these functions, and Lean proves the
+examples again (`by decide` in `CosmicCovenant/Representations/Examples.lean`). Agreement catches
+slips in typing and transcription. It is no evidence that a definition is the right one: these
+functions follow the Lean definitions line by line, so a mistake there would be a mistake here too.
 """
 
 def hg(x, y):            # Abstract.halfGap
@@ -68,8 +69,7 @@ def col_min(b, xs, ys):
     return ys if col_lt(b, ys, xs) else xs
 
 def col_halfgap(b, xs, ys):
-    d = col_tsub(b, xs, ys)
-    return [] if col_lt(b, d, to_digits(b, 2)) else col_halve(b, d)
+    return col_halve(b, col_tsub(b, xs, ys))
 
 def col_transfer(b, xs, ys, cs):
     return col_min(b, col_tsub(b, xs, cs), col_halfgap(b, xs, ys))
@@ -96,7 +96,12 @@ def S(L, f): return sum(f[i] for i in L)
 def Q(L, f): return sum(f[i] * f[i] for i in L)
 def E(L, f): return Q(L, f) - S(L, f) * S(L, f) // len(L)
 
-def gap(x, y): return abs(x - y)
-
 def full_adder(x, y, c):
     return ((x ^ y) ^ c, (x & y) | (c & (x ^ y)))
+
+def ripple(gate, n, c, xs, ys):
+    if n == 0:
+        return ([], c)
+    s, c1 = gate(xs[0] if xs else 0, ys[0] if ys else 0, c)
+    r = ripple(gate, n - 1, c1, xs[1:], ys[1:])
+    return ([s] + r[0], r[1])

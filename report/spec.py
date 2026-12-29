@@ -1,19 +1,17 @@
-r"""Single source for Part III's report and its Lean checks.
+r"""The worked examples of the companion report and their Lean statements.
 
-* `EXAMPLES`: worked examples. Each has a Lean proposition (proved `by decide` in the generated
-  `CosmicCovenant/Representations/Examples.lean`) and the decimal / binary rendering printed in
-  the report. Numbers are computed by `mirror.py`; every numeral printed with `D(...)`/`B(...)` is
-  additionally checked in Lean (`Tests/ReportNumerals.lean`) to denote the stated value.
-* `SECTIONS`: one entry per theorem (or small family), with its human (base 10) and machine
-  (base 2, w-bit) formula. Every documented theorem of the library must appear (coverage check).
+* `EXAMPLES`: each example has a Lean proposition, proved `by decide` in the generated
+  `CosmicCovenant/Representations/Examples.lean`, and the decimal and binary lines printed in the
+  report. Some values are computed here with `mirror.py`, others are typed; Lean checks every
+  proposition. Lean does not see the printed lines, so a number typed into one is checked by reading.
+* `NUMERALS`: every binary numeral printed with `B(...)`. Lean checks that its bits denote the number
+  (`Tests/ReportNumerals.lean`).
 """
 from mirror import *
 
 NUMERALS = []          # (base, digits, value) — each becomes a Lean check
 
-def D(n):
-    ds = to_digits(10, n)
-    NUMERALS.append((10, ds, n))
+def D(n):                # a decimal numeral: Python's own, not checked in Lean
     return str(n)
 
 def B(n, w=None):
@@ -32,8 +30,8 @@ def B(n, w=None):
 def L(ds):               # a digit list as Lean source
     return '[' + ', '.join(map(str, ds)) + ']'
 
-def W(n, w=8):           # a w-bit register literal in Lean
-    return f'{n}#{w}'
+def LB(bits):            # a list of bits as a Lean `List Bool`
+    return '[' + ', '.join('true' if b else 'false' for b in bits) + ']'
 
 # ---------------------------------------------------------------------------------------------
 # Running example: three agents, floor c = 10, schedule P = [(0,1), (2,1)].
@@ -86,11 +84,13 @@ ex('numerals_2144',
      f'{B(2144)} = 2^{{11}}+2^{{6}}+2^{{5}}'),
     (f'4\\text{{ digits}},\\ {D(2144)} < 10^4', f'12\\text{{ bits}},\\ {D(2144)} < 2^{{12}} = {D(4096)}')],
    'The system energy of the running example, written in base 10 and base 2.')
+last3, last8 = to_digits(10, 2144)[-3:], to_digits(2, 2144)[-8:]
+assert of_digits(10, last3) == 144 == 2144 % 10 ** 3 and of_digits(2, last8) == 96 == 2144 % 2 ** 8
 ex('numerals_mod',
-   'Abstract.valueOf 10 (Abstract.digitsOf 10 3 2144) = 144 ∧ Abstract.valueOf 2 (Abstract.digitsOf 2 8 2144) = 96',
+   f'(Numerals.toDigits 10 2144).drop 1 = {L(last3)} ∧ Numerals.ofDigits 10 {L(last3)} = 2144 % 10 ^ 3 ∧ (Numerals.toDigits 2 2144).drop 4 = {L(last8)} ∧ Numerals.ofDigits 2 {L(last8)} = 2144 % 2 ^ 8',
    [(f'\\text{{last 3 digits of }}{D(2144)} = {D(144)} = {D(2144)} \\bmod 10^3',
      f'\\text{{low 8 bits of }}{B(2144)} = {B(96, 8)} = {D(2144)} \\bmod 2^8')],
-   'Keeping the last $K$ digits is reduction modulo $b^K$.')
+   'The last $K$ digits of a number denote its remainder modulo $b^K$.')
 
 # --- columns --------------------------------------------------------------------------------
 a26 = to_digits(10, 26); b26 = to_digits(2, 26)
@@ -147,11 +147,18 @@ ex('columns_shortdiv_binary',
    [(f'{D(28)} = 2\\cdot{D(14)} + 0', f'{B(28)} \\to {B(14, 5)},\\ \\text{{remainder bit }}0')],
    'Short division by 2 in binary moves every bit one place right; the last bit is the remainder.')
 assert full_adder(1, 1, 1) == (1, 1) and full_adder(1, 0, 1) == (0, 1)
+le26 = to_digits(2, 26)[::-1]
+assert ripple(full_adder, 5, 0, le26, le26) == ([0, 0, 1, 0, 1], 1)
+LEAN_DEFS += f'''
+/-- The bits of 26, units first. -/
+def bits26 : List Bool := {LB(le26)}
+'''
 ex('full_adder',
-   'Columns.fullAdder true true true = (true, true) ∧ Columns.fullAdder true false true = (false, true)',
+   f'Columns.fullAdder true true true = (true, true) ∧ Columns.fullAdder true false true = (false, true) ∧ Columns.ripple Columns.fullAdder 5 false bits26 bits26 = ({LB([0, 0, 1, 0, 1])}, true)',
    [(r'1+1+1 = 3 = 1 + 2\cdot 1', r'\text{sum }1\oplus1\oplus1 = 1,\ \text{carry } 1'),
-    (r'1+0+1 = 2 = 0 + 2\cdot 1', r'\text{sum }1\oplus0\oplus1 = 0,\ \text{carry } 1')],
-   'The base-2 column is a full adder.')
+    (r'1+0+1 = 2 = 0 + 2\cdot 1', r'\text{sum }1\oplus0\oplus1 = 0,\ \text{carry } 1'),
+    (f'{D(26)}+{D(26)} = {D(52)} = {D(20)} + 2^5', f'\\text{{five adders: }}{B(26)} + {B(26)} = {B(20)},\\ \\text{{carry }}1')],
+   'A full adder adds one column of bits; a chain of five adds 26 and 26.')
 
 # --- registers ------------------------------------------------------------------------------
 ex('reg_halfgap',
@@ -159,18 +166,18 @@ ex('reg_halfgap',
    [(f'\\hg({D(40)},{D(12)}) = \\lfloor {D(28)}/2\\rfloor = {D(14)}',
      f'{B(28, 8)} \\shr 1 = {B(14, 8)}'),
     (f'{D(12)} \\tsub {D(40)} = 0', f'{B(40, 8)} \\not\\leu {B(12, 8)} \\Rightarrow {B(0, 8)}')],
-   '8-bit registers compute halfGap and truncated subtraction exactly.')
+   'The half gap and truncated subtraction in 8-bit registers.')
 ex('reg_route',
-   'Machine.routeAidBV (40#8) (12#8) (1#8) (10#8) (4#8) = 26#8 ∧ Machine.routeAidDonorBV (40#8) (12#8) (10#8) = 26#8 ∧ routeAidSpec (40 : UInt64) 12 1 10 4 = 26',
+   'Machine.routeAidBV (40#8) (12#8) (1#8) (10#8) (4#8) = 26#8 ∧ Machine.routeAidDonorBV (40#8) (12#8) (10#8) = 26#8 ∧ routeAidSpec (40 : UInt64) 12 1 10 4 = 26 ∧ routeAidDonorSpec (40 : UInt64) 12 10 = 26',
    [(f'\\text{{recipient}}\\ \\max({D(10)},\\ {D(12)}+{D(14)} \\tsub ({D(1)}\\tsub{D(4)})) = {D(26)}',
      f'{B(12, 8)} \\boxplus {B(14, 8)} = {B(26, 8)}'),
     (f'\\text{{donor}}\\ {D(40)} - {D(14)} = {D(26)}', f'{B(40, 8)} \\boxminus {B(14, 8)} = {B(26, 8)}')],
-   'The C entry points on the running pair, in 8-bit and 64-bit registers.')
+   'The two pair updates on the running pair: the register programs in 8 bits, and the specifications of the C functions in 64 bits.')
 ex('reg_high',
    'Machine.routeAidBV (250#8) (240#8) (0#8) (10#8) (0#8) = 245#8 ∧ Machine.routeAidDonorBV (250#8) (240#8) (10#8) = 245#8',
    [(f'{D(250)}, {D(240)}:\\ t=\\min({D(240)},\\hg({D(250)},{D(240)}))={D(5)}',
      f'{B(240, 8)}\\boxplus{B(5, 8)} = {B(245, 8)} \\le 2^8-1')],
-   'Near the top of the register range the transfer still never overflows.')
+   'Near the top of the range the recipient still fits its register.')
 ex('reg_wrap',
    '(12#8 - 40#8) = 228#8 ∧ (200#8 + 100#8) = 44#8 ∧ ¬ Machine.addFits (200#8) (100#8) ∧ Machine.addFits (100#8) (155#8)',
    [(f'{D(200)}+{D(100)} = {D(300)} \\ge 2^8', f'{B(200, 8)}\\boxplus{B(100, 8)} = {B(44, 8)}'),
@@ -184,15 +191,15 @@ ex('reg_sqshift',
    '(200#8 - 30#8) * (200#8 - 30#8) + (100#8 + 30#8) * (100#8 + 30#8) + 2#8 * 30#8 * (200#8 - 100#8 - 2#8 * 30#8) + 2#8 * 30#8 * 30#8 = 80#8 ∧ 200#8 * 200#8 + 100#8 * 100#8 = 80#8',
    [(f'{D(170)}^2+{D(130)}^2+2\\cdot{D(30)}\\cdot{D(40)}+2\\cdot{D(30)}^2 = {D(50000)} = {D(200)}^2+{D(100)}^2',
      f'\\text{{both sides}} \\equiv {B(80, 8)} \\pmod{{2^8}}')],
-   'The quadratic identity survives overflow: both sides agree modulo $2^8$.')
-p_l = (2 * sq((200 + 100) % 256) + 2 * sq(100)) % 256
-p_r = (sq(400) + sq(200)) % 256
-assert p_l == p_r
+   'The shift identity modulo $2^8$: the squares overflow, and both sides still agree.')
+p_l = (sq(100 + 200) + sq(100 - 200)) % 256
+p_r = (2 * sq(100) + 2 * sq(200)) % 256
+assert p_l == p_r == 160
 ex('reg_parallelogram',
-   f'(200#8 + 100#8) * (200#8 + 100#8) + (200#8 + 100#8) * (200#8 + 100#8) + 2#8 * (Machine.gapBV (200#8) (100#8) * Machine.gapBV (200#8) (100#8)) = {p_l}#8',
-   [(f'2\\cdot{D(300)}^2 + 2\\cdot{D(100)}^2 = {D(200000)} = {D(400)}^2+{D(200)}^2',
+   f'(100#8 + 200#8) * (100#8 + 200#8) + (100#8 - 200#8) * (100#8 - 200#8) = {p_l}#8 ∧ 2#8 * (100#8 * 100#8) + 2#8 * (200#8 * 200#8) = {p_r}#8',
+   [(f'{D(300)}^2 + (-{D(100)})^2 = {D(100000)} = 2\\cdot{D(100)}^2+2\\cdot{D(200)}^2',
      f'\\text{{both sides}} \\equiv {B(p_l, 8)} \\pmod{{2^8}}')],
-   'The parallelogram law in 8-bit registers.')
+   'The parallelogram law modulo $2^8$: the sum and the difference both wrap.')
 G0 = {0: 250, 1: 200, 2: 40}
 G1 = sweep(C, [(0, 1), (1, 2)], G0)
 assert [G1[i] for i in POP] == [225, 133, 132] and S(POP, G1) == 490 and 490 % 256 == 234
@@ -200,7 +207,7 @@ ex('reg_checksum',
    'pop.map (fun i => (Machine.sweepBV (10#8) [(0, 1), (1, 2)] G0 i).toNat) = [225, 133, 132] ∧ Machine.regSum pop (Machine.sweepBV (10#8) [(0, 1), (1, 2)] G0) = 234#8 ∧ Machine.regSum pop G0 = 234#8',
    [(f'({D(250)},{D(200)},{D(40)}) \\to ({D(225)},{D(133)},{D(132)}),\\ \\text{{total }}{D(490)}',
      f'\\text{{checksum }} {B(234, 8)} = {D(490)} \\bmod 2^8 \\text{{ before and after}}')],
-   'The total overflows 8 bits, but the wrap-around checksum is conserved and no register overflows.')
+   'The total does not fit 8 bits, but every register does, and the wrap-around checksum is unchanged.')
 
 # --- dynamics -------------------------------------------------------------------------------
 ex('run_sweep',
@@ -216,7 +223,7 @@ ex('run_sums',
 ex('run_balanced',
    '∀ e ∈ sched, Abstract.sweep 10 sched F0 e.1 ≤ Abstract.sweep 10 sched F0 e.2 + 1',
    [(f'{D(26)} \\le {D(26)}+1,\\ {D(20)} \\le {D(26)}+1', r'\text{same comparisons, unsigned}')],
-   'The result is balanced on every scheduled pair, as the fixed-point theorem predicts.')
+   'The result is balanced on every scheduled pair, as the fixed-point theorem says.')
 ex('run_registers',
    'pop.map (fun i => (Machine.sweepBV (10#8) sched R0 i).toNat) = [26, 26, 20] ∧ Machine.regSum pop (Machine.sweepBV (10#8) sched R0) = 72#8',
    [(f'\\text{{same values as }}\\Sw{{P}}', f'\\text{{checksum }}{B(72, 8)}')],
@@ -234,7 +241,7 @@ ex('mean',
    'Abstract.excessPotential pop H0 = 11 ∧ Abstract.productiveCount 0 (fun t => if t % 3 = 0 then (0, 1) else if t % 3 = 1 then (1, 2) else (2, 0)) H0 6 = 2',
    [(f'E(4,0,0) = 16 - \\lfloor 16/3\\rfloor = {D(11)};\\ \\text{{productive steps}} \\le \\lfloor 11/2\\rfloor = 5',
      f'E = {B(11)}')],
-   'Any order: an adversarial rotation makes 2 productive steps, within the bound.')
+   'Moves that go round and round: 2 productive steps, within the bound of 5.')
 ex('averaging',
    'pop.map (Abstract.averageStep H0 0 1) = [4, 4, 0]',
    [(r'(4,0,0)\ \text{at doubled resolution} \to (4,4,0):\ 2\cdot 4 = 8', r'\text{doubling is a one-bit left shift}')],
@@ -249,7 +256,7 @@ ex('game',
      f'{B(24)} < {B(30)}')],
    'Grim trigger: defecting with two rounds left loses.')
 ex('codec',
-   'Codec.decodeNat 4 (Codec.encodeNat 4 4 180) = 180 ∧ Abstract.valueOf 4 (Abstract.digitsOf 4 4 180) = 180',
+   '[3, 2, 1, 0].map (fun i : Fin 4 => (Codec.encodeNat 4 4 180 i).val) = [2, 3, 1, 0] ∧ Codec.decodeNat 4 (Codec.encodeNat 4 4 180) = 180',
    [(f'{D(180)} = 2\\cdot 4^3 + 3\\cdot 4^2 + 1\\cdot 4 + 0', f'{B(180, 8)} \\leftrightarrow (2,3,1,0)_4\\ \\text{{(two bits per digit)}}')],
    'A byte as four base-4 digits and back.')
 

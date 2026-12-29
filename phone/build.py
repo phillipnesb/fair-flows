@@ -4,7 +4,7 @@
 Needs Node.js only to compute the expected fingerprint; the result is one self-contained file."""
 import hashlib, os, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = '1.8.2'
+VERSION = '2.0.0'
 js = open(os.path.join(HERE, 'checks.js'), encoding='utf-8').read()
 text = subprocess.run(['node', '-e', "process.stdout.write(require(process.argv[1]).runChecks().text)",
                        os.path.join(HERE, 'checks.js')], capture_output=True, check=True).stdout

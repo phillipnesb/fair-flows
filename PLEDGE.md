@@ -2,8 +2,7 @@
 
 **This is not a licence and adds no condition to one.** The work is free for any use (see
 `LICENSE`). The pledge is a voluntary promise that people who build on the work may choose to
-make, and a way for others to check whether they keep it. It applies the bundle's own rules to
-the people who use it.
+make, and a way to sign it in public. It does not check whether anyone keeps it.
 
 ## The pledge
 
@@ -19,22 +18,22 @@ the people who use it.
 
 ## How the mechanism works
 
-A pledge is only worth what can be checked, so this one is made of the bundle's own parts.
+It uses the signed-claims tool of this library.
 
 - **Making it.** Sign a claim with the tools in `commons/covenant_claims.py`:
   site = the name of your project, metric = `covenant-pledge`, period = the version you are
   releasing, value = `1`. Publish the signed claim and your public key with your release.
 - **Witnessing it.** Anyone can run `assess_claims` on published pledge claims. One signer is
-  "unverifiable": a promise nobody else has vouched for. Two or more independent signers
-  (for example, you and a user or auditor of your system) make it "verified".
-- **Breaking it.** A pledge cannot be silently withdrawn. A signer who signs value `0` for the
-  same project and version after signing `1` produces a "contradicted" verdict that every
-  observer computes identically. So does a signer whose counter-claim disputes yours. The record
-  of a broken pledge is as public as the pledge.
-- **Integrity.** This file and `LICENSE` are listed in `MANIFEST.sha256`, so anyone can confirm
-  the words they are reading are the ones released.
+  "unverifiable": a promise nobody else has vouched for. Two or more different keys that agree make
+  it "verified". That counts keys, not people: one person can make two, so ask who holds them.
+- **Breaking it.** If a signer signs `0` for the same project and version after signing `1`, or
+  another signer disputes the claim, anyone who holds both claims gets "contradicted". Nothing is
+  recorded when a pledge is broken quietly or a claim is taken down.
+- **The words.** This file and `LICENSE` are listed in `MANIFEST.sha256`. That catches damage, not a
+  forger: whoever changes a file can write a new manifest. Only a signed release tag can show that
+  these are the words released.
 
 ## What it cannot do
 
-It cannot make anyone keep a promise, and it has no legal force. It shows who promised, who
-vouched, and who disputed. Judging whether the dispute is fair remains a human job.
+It cannot make anyone keep a promise, and it has no legal force. It shows which keys
+promised, vouched and disputed. Judging whether the dispute is fair remains a human job.

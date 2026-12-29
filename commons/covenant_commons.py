@@ -1,24 +1,26 @@
-"""Covenant Commons: small, deterministic tools for sharing real things, each resting on a
-theorem of the Lean library. Pure Python 3 standard library, integers only.
+"""Covenant Commons: small deterministic tools that apply the rules of the Lean library to shared
+things. Pure Python 3 standard library, whole numbers only. Beside each tool stands the theorem
+or design formula (F1 to F10 of docs/HANDBOOK.md) that it follows. The programs are not proved,
+they are tested in tests.py.
 
   fair_shares      divide a shared budget: everyone ends at S div n or one more
-                   (System.rebalance_fair, Abstract.sweep_reaches_profile)
-  Pool             a mutual-aid pool with a protected minimum, a reserve rule, a sanction
-                   schedule and an auditable hash-chained ledger (F1, F2, F6, F7, F9)
-  Microgrid        battery sharing over lossy lines with a per-home reserve
-                   (Commons.lossy_ledger, lossy_floor, lossy_pair_descent)
-  Steward          a commons with a protected ecosystem share that no trade can lower
+                   (Abstract.sweep_reaches_profile)
+  Pool             a mutual-aid pool: sharing that respects a minimum, a reserve against shocks,
+                   a checksum and a ledger that can be replayed (F1, F2, F6, F9)
+  Microgrid        battery sharing over lines that lose part of what is sent; sharing never takes
+                   a home below its reserve (Commons.lossy_ledger, lossy_floor, lossy_pair_descent)
+  Steward          a commons with an ecosystem share that no trade can lower
                    (Commons.protected_never_decreases)
   largest_floor    the greatest floor a reserve pays in full (Reserve.largest_kept_floor)
   spread           for a good that can be copied: one holder at the floor is enough, nothing is
                    paid (Reserve.spread_floor_iff)
-  shortfall, levy, fund   what a floor costs when someone starts below it, and who pays:
-                   a levy in proportion to what each holds above the floor, then an outside
-                   backstop (Reserve.levy_le_excess, fund_floor, fund_ledger, backstopDraw_le)
+  shortfall, levy, fund   what it costs to lift everyone to a floor, and who pays: a levy in
+                   proportion to what each holds above the floor, then an outside backstop
+                   (Reserve.levy_le_excess, fund_floor, fund_ledger, backstopDraw_le)
   reserve_needed, minimal_sanction, max_final_gap   the design formulas F6, F7, F5
 
-These are reference implementations for study and piloting. They model the arithmetic only:
-real energy systems, pools and commons add physics, law and people that are not modelled here.
+These are for study. They model the arithmetic only: real energy systems, pools and commons add
+physics, law and people that are not modelled here.
 
 Command line:  python3 covenant_commons.py shares 100 ana ben chi   (divide 100 among three)
 """
@@ -30,13 +32,13 @@ def half_gap(x, y):
 
 
 def amount(floor, x, y):
-    """The guarded amount: min(x - floor, half_gap(x, y))."""
+    """The guarded amount: min(max(x - floor, 0), half_gap(x, y))."""
     return min(max(x - floor, 0), half_gap(x, y))
 
 
 def settle(floor, holdings, pairs, deliver=None, on_move=None, limit=10 ** 6):
     """Apply guarded moves along `pairs` until nothing moves. `deliver(t)` models a lossy link
-    (default: lossless). Returns (sweeps, lost)."""
+    (default: lossless); a move that would deliver nothing is not made. Returns (sweeps, lost)."""
     lost = sweeps = 0
     while sweeps < limit:
         moved = 0
@@ -46,7 +48,7 @@ def settle(floor, holdings, pairs, deliver=None, on_move=None, limit=10 ** 6):
                 continue
             d = t if deliver is None else min(deliver(t), t)
             if d == 0:
-                continue                      # sending into a line that delivers nothing is waste
+                continue
             holdings[u] -= t
             holdings[v] += d
             lost += t - d
@@ -61,8 +63,8 @@ def settle(floor, holdings, pairs, deliver=None, on_move=None, limit=10 ** 6):
 
 def fair_shares(total, names):
     """Divide `total` whole units among `names` by sharing until settled. Everyone gets
-    total div n or one more, and exactly total mod n people get the extra unit. Which people
-    depends on the order of the names (a proved limit, not a bug); the result is deterministic."""
+    total div n or one more, and exactly total mod n people get the extra unit. The order of
+    the names decides who; the same names in the same order give the same result."""
     names = list(names)
     if not names or total < 0 or len(set(names)) != len(names):
         raise ValueError('need distinct names and a non-negative total')
@@ -82,9 +84,11 @@ def shortfall(floor, holdings):
 
 
 def largest_floor(holdings, reserve):
-    """The greatest floor a reserve pays in full. A promise too large for the reserve can be
-    restated at this size and kept (Reserve.largest_kept_floor). With no accounts every floor
-    is kept and None is returned."""
+    """The greatest floor a reserve pays in full, with no levy and no sharing. A promise too
+    large for the reserve can be restated at this size and kept (Reserve.largest_kept_floor).
+    With no accounts every floor is kept and None is returned."""
+    if reserve < 0:
+        raise ValueError('need a non-negative reserve')
     if not holdings:
         return None
     c = min(holdings.values()) + reserve          # no kept floor is above this (kept_floor_le)
@@ -106,7 +110,9 @@ def levy(floor, holdings):
 def fund(floor, holdings):
     """One funding round. Payers pay the levy; everyone below the floor is lifted to it; an
     outside backstop pays what the levy did not cover. Returns (new holdings, backstop draw).
-    The draw is at most max(shortfall - excess, 0) plus one unit of rounding per account."""
+    The draw is at most max(shortfall - excess, 0) plus one unit of rounding per account. The
+    rounding can be the whole of it: with 100 accounts 1,000 above the floor and one 99 below,
+    every levy rounds down to 0 and the backstop pays all 99."""
     pay = levy(floor, holdings)
     after = {k: max(x - pay[k], floor) for k, x in holdings.items()}
     return after, shortfall(floor, holdings) - sum(pay.values())
@@ -121,13 +127,16 @@ def spread(holdings, source):
 
 
 # --- design formulas -------------------------------------------------------------------------
-def reserve_needed(worst_shock, worst_harm):
-    """F6: a buffer of at least worst shock + worst harm absorbs every shock without loss."""
-    return worst_shock + worst_harm
+def reserve_needed(worst_shock, worst_harm, events=1):
+    """F6: a reserve that covers `events` worst cases, of worst shock + worst harm each. The
+    shocks it absorbs use it up, so after that many it must be refilled. (The Lean theorem,
+    mutualAidShockStep_eq_of_resilience, is about a buffer that is full again at every move.)"""
+    return events * (worst_shock + worst_harm)
 
 
 def minimal_sanction(temptation, benefit, rounds_left):
-    """F7: the smallest penalty that deters defection with `rounds_left` rounds remaining."""
+    """F7: the smallest penalty at which defecting once gains nothing, if it ends cooperation for
+    the `rounds_left` rounds that remain. If it is above 0, the two choices then pay the same."""
     return max(temptation - rounds_left * benefit, 0)
 
 
@@ -152,14 +161,17 @@ def diameter(nodes, links):
 
 
 def max_final_gap(nodes, links):
-    """F5: at equilibrium (lossless, two-way sharing) the gap between any two holders is at
-    most the diameter of the sharing network. None if the network is not connected."""
+    """F5: when lossless two-way sharing has settled, the gap between any two holders is at most
+    the diameter of the sharing network, if everyone started at or above the floor. None if the
+    network is not connected."""
     return diameter(nodes, links)
 
 
 # --- ledger ----------------------------------------------------------------------------------
 class Ledger:
-    """Append-only, hash-chained record. Anyone holding the entries can recompute the hash."""
+    """A list of entries, each hashed with the one before. `verify` recomputes the last hash,
+    `head`, and so finds a changed entry, unless `head` was changed to match: keep a copy of
+    `head` somewhere else and compare."""
 
     def __init__(self, label):
         self.entries = []
@@ -179,22 +191,28 @@ class Ledger:
 
 
 class Pool:
-    """A mutual-aid pool. Members hold whole units; `floor` is the protected minimum.
+    """A mutual-aid pool. Members hold whole units. `floor` is a minimum that sharing respects;
+    it does not protect a member from a shock.
     `share()` moves units from those with more to those with less by the guarded move.
-    `shock(member, size)` is a loss; the pool's reserve absorbs it up to its balance."""
+    `shock(member, size)` is a loss. The reserve pays it as far as it can, and is spent by doing
+    so; the member pays the rest as far as it can, and can end below the floor."""
 
     def __init__(self, members, floor, reserve, worst_shock, worst_harm=0, width=32):
         self.floor, self.width = floor, width
         self.h = dict(members)
         self.reserve = reserve
-        self.reserve_ok = reserve >= reserve_needed(worst_shock, worst_harm)        # F6
+        self.worst_case = reserve_needed(worst_shock, worst_harm)
         self.ledger = Ledger('covenant-pool-v1')
-        self.total0 = sum(self.h.values()) + reserve
-        self.lost = 0
         self.ledger.add(kind='open', members=sorted(self.h.items()), reserve=reserve, floor=floor)
 
+    @property
+    def reserve_ok(self):
+        """F6: does the reserve, as it stands now, cover one more worst case?"""
+        return self.reserve >= self.worst_case
+
     def checksum(self):
-        """F9: wrap-around sum of all accounts; changes if exactly one account is altered."""
+        """F9: the sum of all accounts and the reserve, modulo 2^width. For values below 2^width
+        it changes if exactly one of them is altered. Units moved between them do not show."""
         return (sum(self.h.values()) + self.reserve) % (1 << self.width)
 
     def energy(self):
@@ -202,6 +220,7 @@ class Pool:
         return sum(v * v for v in vals) - S * S // len(vals)
 
     def share(self):
+        """Share until nothing moves. Returns the drop in `energy`, checked against F2."""
         names = sorted(self.h)
         pairs = [(a, b) for a in names for b in names if a != b]
         e0 = self.energy(); diss = [0]
@@ -214,23 +233,35 @@ class Pool:
         return diss[0]
 
     def shock(self, member, size):
+        """Returns what the member lost: what the reserve did not pay, or all it had if less."""
         covered = min(size, self.reserve)
         self.reserve -= covered
         uncovered = min(size - covered, self.h[member])
         self.h[member] -= uncovered
-        self.lost += covered + uncovered
         self.ledger.add(kind='shock', member=member, size=size, covered=covered, uncovered=uncovered)
         return uncovered
 
     def audit(self):
-        """Everything is accounted for: holdings + reserve + losses = opening total."""
-        return (self.ledger.verify() and
-                sum(self.h.values()) + self.reserve + self.lost == self.total0)
+        """Is every unit accounted for? The ledger's hash must be right, and its entries, replayed
+        from the opening one, must end at the holdings and the reserve there are now."""
+        if not self.ledger.verify():
+            return False
+        opening, *rest = self.ledger.entries
+        h, reserve = dict(opening['members']), opening['reserve']
+        for e in rest:
+            if e['kind'] == 'move':
+                h[e['giver']] -= e['amount']
+                h[e['receiver']] += e['amount']
+            else:
+                h[e['member']] -= e['uncovered']
+                reserve -= e['covered']
+        return (h, reserve) == (self.h, self.reserve)
 
 
 class Microgrid:
     """Homes with batteries (whole units of energy) joined by lines. A line delivers
-    t - t // loss_div of what is sent (loss_div=None: lossless). Each home keeps `reserve`."""
+    t - t // loss_div of what is sent (loss_div=None: lossless). Sharing never takes a home
+    below `reserve`. It settles, but much of the total can be lost on the way."""
 
     def __init__(self, charge, lines, reserve, loss_div=None):
         self.h = dict(charge)
@@ -249,9 +280,9 @@ class Microgrid:
 
 
 class Steward:
-    """A commons (say, a river) with users and an ecosystem share. The ecosystem is never a
-    giver, so no sequence of trades can lower it (Commons.protected_never_decreases). Users may
-    give to the ecosystem; nobody can take from it."""
+    """A commons (say, a river) with users and an ecosystem share. `trade` refuses the ecosystem
+    as a giver, so no sequence of trades can lower its share (Commons.protected_never_decreases).
+    Users may give to it."""
 
     ECO = '~ecosystem'
 

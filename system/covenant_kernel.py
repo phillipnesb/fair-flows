@@ -1,31 +1,40 @@
-"""Covenant Kernel: a small, deterministic, machine-independent task kernel.
-
-Pure Python 3 standard library; integers only; no wall clock, no randomness, no threads. The same
-inputs give the same run on any machine, and every step is appended to a hash-chained log, so two
-independent observers can check that they saw the same history.
+"""Covenant Kernel: a small task kernel in plain Python (standard library only). It uses whole
+numbers, no clock, no randomness and no threads, so tasks that are themselves deterministic
+give the same run, and the same log hash, on every machine.
 
 Model
-* A *task* is a Python generator. It asks the kernel for services by yielding a request tuple:
+* A *task* is a Python generator. It asks the kernel for services by yielding a request:
     ('send', cap, message)   put a message in the mailbox the capability names
     ('recv',)                wait for a message in the task's own mailbox -> receives it
-    ('spawn', fn, name)      start a child task -> receives its send-capability
-    ('give', cap, to_cap)    pass a capability to the owner of to_cap
+    ('spawn', fn, name)      start a child task -> receives its capability, or None if refused
+    ('give', cap, to_cap)    let the owner of to_cap use cap (send it the token as a message)
     ('yield',)               let others run
-  Programs written by people and autonomous agents use the same interface.
-* A *capability* is an unforgeable token (an object only the kernel creates). A task can only
-  send to mailboxes it holds a capability for: there is no ambient authority.
-* Every step costs one *credit*. Credits are conserved: spent credits go to the kernel's pool
-  account, and at the end of each epoch the pool and the tasks are rebalanced with the guarded
-  move (the rule proved in the Lean library). Consequences, proved as
-  System.rebalance_conserves / rebalance_floor / rebalance_fair:
-    - the total number of credits never changes;
-    - rebalancing never pushes an account below the floor;
-    - after rebalancing, every account holds floor(S/n) or floor(S/n)+1: no task starves.
+* A *capability* is a token for one mailbox. The kernel makes it, and keeps for each task the
+  list of mailboxes that task may send to: its own, its children's, and those it was given.
+* A step is one run of a task up to its next request. It costs one *credit*, however long it
+  takes, and the credit goes to the pool (account 0). Each epoch starts by rebalancing the pool
+  and the tasks with the guarded move. Its floor is the least an account is promised.
+
+What holds. Lean proves the matching facts about the guarded move (Applications.System,
+Abstract.sweep_reaches_profile). This program is not proved; tests.py tests it.
+* The number of credits never changes.
+* A new task is refused unless the total covers the floor, and at least one credit, for every
+  account. So an epoch starts with S div n or S div n + 1 credits on each of the n accounts (S is
+  the total; the pool counts), and each task runs in it unless it is waiting for a message.
+* A request that is unknown, has the wrong number of parts, or uses a capability the task does
+  not hold is refused and logged.
+* The log lists each spawn, send (who to whom, not what), give, exit, refusal and rebalance, and
+  each record is hashed with the one before. Observers whose last hashes agree hold the same log.
+
+Limits. A task that loops without yielding stops the whole kernel, and so does an error in a task
+or in starting one. Tasks share one Python process with the kernel, so capabilities catch
+mistakes; they do not stop a hostile task. This code has had no security review.
 """
 import hashlib
 import json
 
 POOL = 0                      # account id of the kernel's pool
+REQUESTS = {'send': 3, 'recv': 1, 'spawn': 3, 'give': 3, 'yield': 1}     # request -> tuple length
 
 
 def half_gap(x, y):
@@ -33,7 +42,7 @@ def half_gap(x, y):
 
 
 def guarded_move(floor, credits, u, v):
-    """The proved move: u gives v min(x - floor, half_gap(x, y)). Returns the amount moved."""
+    """u gives v min(max(x - floor, 0), half_gap(x, y)). Returns the amount moved."""
     if u == v:
         return 0
     x, y = credits[u], credits[v]
@@ -58,12 +67,19 @@ def rebalance(floor, credits):
         sweeps += 1
 
 
-class Capability:
-    """Unforgeable: tasks cannot construct a valid one, only receive it from the kernel."""
-    __slots__ = ('_kernel', '_task')
+def label(value):
+    """How the log names something a task made up: a string as it is, anything else by its type.
+    (str(value) can contain a memory address, which changes from run to run.)"""
+    return value if isinstance(value, str) else type(value).__name__
 
-    def __init__(self, kernel, task):
-        self._kernel, self._task = kernel, task
+
+class Capability:
+    """A token for one mailbox. The kernel accepts only the very objects it made, so a copy or a
+    token that a task makes for itself is refused. The number is for people reading a printout."""
+    __slots__ = ('_task',)
+
+    def __init__(self, task):
+        self._task = task
 
     def __repr__(self):
         return f'<cap {self._task}>'
@@ -77,6 +93,7 @@ class Kernel:
         self.tasks = {}                # id -> generator
         self.names = {}
         self.mail = {}                 # id -> list of messages
+        self.mailbox = {}              # capability the kernel made -> task id it names
         self.caps = {}                 # id -> set of task ids it may send to
         self.waiting = {}              # id -> value to send into the generator next
         self.blocked = set()           # tasks waiting in recv
@@ -85,6 +102,8 @@ class Kernel:
         self.log_hash = hashlib.sha256(b'covenant-kernel-v1').hexdigest()
         self.log = []
         self.taps = []                 # observers: functions called with each log record
+        if floor < 0 or not self._covers(1):
+            raise ValueError('the total must cover the floor and one credit for the pool')
 
     # -- log ---------------------------------------------------------------------------------
     def _record(self, kind, **fields):
@@ -97,23 +116,39 @@ class Kernel:
             tap(rec)
 
     # -- tasks -------------------------------------------------------------------------------
+    def _covers(self, accounts):
+        """Does the total cover the floor, and one credit, for this many accounts?"""
+        return self.total >= accounts * max(self.floor, 1)
+
+    def _room(self):
+        """Can the total carry one more task beside the pool and the tasks there are?"""
+        return self._covers(len(self.tasks) + 2)
+
     def spawn(self, fn, name, parent=None):
+        """Start a task. It has no credits until the next rebalance."""
+        if not self._room():
+            raise ValueError(f'{self.total} credits do not cover {len(self.tasks) + 2} accounts '
+                             f'at {max(self.floor, 1)} each')
         tid = self.next_id
         self.next_id += 1
-        cap = Capability(self, tid)
+        cap = Capability(tid)
         self.tasks[tid] = fn(cap)
         self.names[tid] = name
         self.mail[tid] = []
+        self.mailbox[cap] = tid
         self.caps[tid] = {tid}
         self.credits[tid] = 0
         self.waiting[tid] = None
         if parent is not None:
             self.caps[parent].add(tid)
-        self._record('spawn', task=tid, name=name, parent=parent)
+        self._record('spawn', task=tid, name=label(name), parent=parent)
         return cap
 
-    def _valid(self, tid, cap):
-        return isinstance(cap, Capability) and cap._kernel is self and cap._task in self.caps[tid]
+    def _named(self, tid, cap):
+        """The task whose mailbox `cap` names, or None unless this kernel made `cap` and `tid`
+        may send there."""
+        dst = self.mailbox.get(cap) if type(cap) is Capability else None
+        return dst if dst in self.caps[tid] else None
 
     def _step(self, tid):
         if tid in self.blocked:
@@ -133,11 +168,14 @@ class Kernel:
             return True
         self.waiting[tid] = None
         op = req[0] if isinstance(req, tuple) and req else None
-        if op == 'send':
+        if not isinstance(op, str) or REQUESTS.get(op) != len(req):
+            self._record('denied', task=tid, op=label(op))
+        elif op == 'send':
             _, cap, msg = req
-            if self._valid(tid, cap):
-                self.mail[cap._task].append(msg)
-                self._record('send', src=tid, dst=cap._task)
+            dst = self._named(tid, cap)
+            if dst is not None:
+                self.mail[dst].append(msg)
+                self._record('send', src=tid, dst=dst)
             else:
                 self._record('denied', task=tid, op='send')
         elif op == 'recv':
@@ -147,16 +185,18 @@ class Kernel:
                 self.blocked.add(tid)
         elif op == 'spawn':
             _, fn, name = req
-            self.waiting[tid] = self.spawn(fn, name, parent=tid)
+            if self._room():
+                self.waiting[tid] = self.spawn(fn, name, parent=tid)
+            else:
+                self._record('denied', task=tid, op='spawn')
         elif op == 'give':
             _, cap, to_cap = req
-            if self._valid(tid, cap) and self._valid(tid, to_cap):
-                self.caps[to_cap._task].add(cap._task)
-                self._record('give', src=tid, dst=to_cap._task, target=cap._task)
+            target, dst = self._named(tid, cap), self._named(tid, to_cap)
+            if target is not None and dst is not None:
+                self.caps[dst].add(target)
+                self._record('give', src=tid, dst=dst, target=target)
             else:
                 self._record('denied', task=tid, op='give')
-        elif op != 'yield':
-            self._record('denied', task=tid, op=str(op))
         return True
 
     def run_epoch(self):
@@ -166,7 +206,9 @@ class Kernel:
             if tid not in live:
                 self.credits[POOL] += self.credits.pop(tid)
         sweeps = rebalance(self.floor, self.credits)
-        assert sum(self.credits.values()) == self.total          # System.rebalance_conserves
+        share = self.total // len(self.credits)
+        assert sum(self.credits.values()) == self.total
+        assert all(c in (share, share + 1) for c in self.credits.values())
         self._record('rebalance', sweeps=sweeps,
                      credits={str(k): v for k, v in sorted(self.credits.items())})
         progressed = True
@@ -180,6 +222,8 @@ class Kernel:
         return bool(self.tasks)
 
     def run(self, max_epochs=1000):
+        """Run epochs until every task has finished, all of them are waiting for messages, or
+        max_epochs is reached. Returns the log hash."""
         while self.epoch < max_epochs and self.run_epoch():
             if all(t in self.blocked and not self.mail[t] for t in self.tasks):
                 break                                             # everyone is waiting: idle

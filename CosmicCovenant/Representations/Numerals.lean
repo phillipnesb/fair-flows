@@ -1,20 +1,19 @@
 import CosmicCovenant.Algebra
-import CosmicCovenant.Abstract.Digits
 
 /-!
-# Positional numerals as written by people and machines
+# Positional numerals
 
-`toDigits b n` writes `n` in base `b` **most significant digit first, without leading zeros**
-(`[0]` for zero) — the way a person writes a decimal number (`b = 10`) or a machine prints a
-binary word (`b = 2`). `ofDigits b ds` reads such a list back by Horner's rule
-`((d₀·b + d₁)·b + d₂)…`.
+For a base `b ≥ 2`, `toDigits b n` writes `n` in base `b`, most significant digit first and without
+leading zeros (`[0]` for zero), the way people write numbers in base 10. `ofDigits b ds` reads a
+digit string back by Horner's rule `((d₀·b + d₁)·b + d₂)…`.
 
-* `ofDigits_toDigits`: reading back what was written returns the number (`b ≥ 2`).
-* `toDigits_lt`: every digit is below the base.
+* `ofDigits_toDigits`: reading back what was written returns the number.
+* `toDigits_lt`, `toDigits_head`, `toDigits_zero`: every digit is below the base, the first digit of
+  a positive number is not `0`, and zero is written `[0]`.
 * `ofDigits_cons`: positional expansion `d·b^k + rest`.
-* `ofDigits_lt`: `k` digits below `b` encode a number below `b^k`.
-* Specialisations: decimal (`b = 10`) and binary (`b = 2`); the same number has a decimal and a
-  binary numeral that both read back to it (`decimal_eq_binary`).
+* `ofDigits_lt`: `k` digits below `b` denote a number below `b^k`.
+* `last_digits`: the last `K` digits of `n` denote `n mod b^K`.
+* `decimal` and `binary` are the cases `b = 10` and `b = 2`.
 -/
 
 namespace CosmicCovenant.Numerals
@@ -28,13 +27,13 @@ def toDigitsAux (b : Nat) : Nat → Nat → List Nat
   | 0, _ => []
   | fuel + 1, n => if n < b then [n] else toDigitsAux b fuel (n / b) ++ [n % b]
 
-/-- Digits of `n` in base `b`, most significant first, without leading zeros. -/
+/-- Digits of `n` in base `b ≥ 2`, most significant first, without leading zeros. -/
 def toDigits (b n : Nat) : List Nat := toDigitsAux b (n + 1) n
 
-/-- Decimal numeral of `n` (human notation). -/
+/-- Decimal numeral of `n`. -/
 abbrev decimal (n : Nat) : List Nat := toDigits 10 n
 
-/-- Binary numeral of `n` (machine notation). -/
+/-- Binary numeral of `n`. -/
 abbrev binary (n : Nat) : List Nat := toDigits 2 n
 
 theorem foldl_horner (b : Nat) : ∀ (ds : List Nat) (acc : Nat),
@@ -54,14 +53,20 @@ theorem ofDigits_cons (b d : Nat) (ds : List Nat) :
   show ds.foldl (fun a d => a * b + d) (0 * b + d) = _
   rw [foldl_horner, Nat.zero_mul, Nat.zero_add]
 
+theorem ofDigits_nil (b : Nat) : ofDigits b [] = 0 := rfl
+
+theorem ofDigits_append (b : Nat) (xs ys : List Nat) :
+    ofDigits b (xs ++ ys) = ofDigits b xs * b ^ ys.length + ofDigits b ys := by
+  unfold ofDigits
+  rw [List.foldl_append, foldl_horner]
+  rfl
+
 /-- Appending a digit multiplies by the base and adds the digit. -/
 theorem ofDigits_append_digit (b : Nat) (ds : List Nat) (d : Nat) :
     ofDigits b (ds ++ [d]) = ofDigits b ds * b + d := by
   unfold ofDigits
   rw [List.foldl_append]
   rfl
-
-theorem ofDigits_nil (b : Nat) : ofDigits b [] = 0 := rfl
 
 /-- `k` digits below `b` encode a number below `b ^ k`. -/
 theorem ofDigits_lt (b : Nat) : ∀ ds : List Nat, (∀ d ∈ ds, d < b) →
@@ -103,6 +108,22 @@ theorem toDigitsAux_spec (b : Nat) (hb : 2 ≤ b) : ∀ (fuel n : Nat), n < fuel
             · exact Nat.mod_lt _ (by omega)
             · exact nomatch h''
 
+theorem toDigitsAux_head (b : Nat) (hb : 2 ≤ b) : ∀ (fuel n : Nat), n < fuel → 0 < n →
+    ∃ d ds, toDigitsAux b fuel n = d :: ds ∧ 0 < d
+  | 0, _, h, _ => absurd h (Nat.not_lt_zero _)
+  | fuel + 1, n, h, hn => by
+      unfold toDigitsAux
+      by_cases hlt : n < b
+      · rw [if_pos' hlt]
+        exact ⟨n, [], rfl, hn⟩
+      · rw [if_neg' hlt]
+        have hdiv : n / b < fuel := by
+          have : n / b < n := Nat.div_lt_self hn hb
+          omega
+        have hpos : 0 < n / b := (Nat.le_div_iff_mul_le (by omega)).mpr (by omega)
+        obtain ⟨d, ds, e, hd⟩ := toDigitsAux_head b hb fuel (n / b) hdiv hpos
+        exact ⟨d, ds ++ [n % b], by rw [e]; rfl, hd⟩
+
 /-- **Roundtrip.** Reading back the base-`b` numeral of `n` gives `n` (any base `b ≥ 2`). -/
 theorem ofDigits_toDigits (b n : Nat) (hb : 2 ≤ b) : ofDigits b (toDigits b n) = n :=
   (toDigitsAux_spec b hb (n + 1) n (Nat.lt_succ_self n)).1
@@ -111,11 +132,40 @@ theorem ofDigits_toDigits (b n : Nat) (hb : 2 ≤ b) : ofDigits b (toDigits b n)
 theorem toDigits_lt (b n : Nat) (hb : 2 ≤ b) : ∀ d ∈ toDigits b n, d < b :=
   (toDigitsAux_spec b hb (n + 1) n (Nat.lt_succ_self n)).2
 
+/-- **No leading zeros.** The numeral of a positive number starts with a positive digit. -/
+theorem toDigits_head (b n : Nat) (hb : 2 ≤ b) (hn : 0 < n) :
+    ∃ d ds, toDigits b n = d :: ds ∧ 0 < d :=
+  toDigitsAux_head b hb (n + 1) n (Nat.lt_succ_self n) hn
+
+/-- Zero is written `[0]`. -/
+theorem toDigits_zero {b : Nat} (hb : 0 < b) : toDigits b 0 = [0] := by
+  show (if 0 < b then [0] else toDigitsAux b 0 (0 / b) ++ [0 % b]) = [0]
+  exact if_pos' hb
+
 /-- A number is below `b ^ (number of its digits)`. -/
 theorem lt_pow_length (b n : Nat) (hb : 2 ≤ b) : n < b ^ (toDigits b n).length := by
   have h := ofDigits_lt b (toDigits b n) (toDigits_lt b n hb)
   rw [ofDigits_toDigits b n hb] at h
   exact h
+
+theorem ofDigits_last {b : Nat} (hb : 0 < b) {ds : List Nat} (hv : ∀ d ∈ ds, d < b) (K : Nat) :
+    ofDigits b (ds.drop (ds.length - K)) = ofDigits b ds % b ^ K := by
+  have hlt := ofDigits_lt b (ds.drop (ds.length - K)) (fun d hd => hv d (List.mem_of_mem_drop hd))
+  have e := ofDigits_append b (ds.take (ds.length - K)) (ds.drop (ds.length - K))
+  rw [List.take_append_drop] at e
+  rw [List.length_drop] at hlt e
+  rcases Nat.le_total K ds.length with h | h
+  · rw [Nat.sub_sub_self h] at hlt e
+    rw [e, Nat.mul_comm, Nat.mul_add_mod, Nat.mod_eq_of_lt hlt]
+  · rw [Nat.sub_eq_zero_of_le h, List.drop_zero, Nat.sub_zero] at hlt
+    rw [Nat.sub_eq_zero_of_le h, List.drop_zero]
+    exact (Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le hlt (Nat.pow_le_pow_right hb h))).symm
+
+/-- **The last `K` digits** of the base-`b` numeral of `n` denote `n mod b^K`. -/
+theorem last_digits (b n K : Nat) (hb : 2 ≤ b) :
+    ofDigits b ((toDigits b n).drop ((toDigits b n).length - K)) = n % b ^ K := by
+  rw [ofDigits_last (Nat.lt_of_lt_of_le (by decide) hb) (toDigits_lt b n hb),
+    ofDigits_toDigits b n hb]
 
 /-- Decimal roundtrip. -/
 theorem ofDigits_decimal (n : Nat) : ofDigits 10 (decimal n) = n :=
@@ -140,11 +190,5 @@ theorem decimal_eq_binary (n : Nat) : ofDigits 10 (decimal n) = ofDigits 2 (bina
 /-- A number with a `k`-bit binary numeral fits a `k`-bit register. -/
 theorem lt_two_pow_binary_length (n : Nat) : n < 2 ^ (binary n).length :=
   lt_pow_length 2 n (by decide)
-
-/-- Fixed-width registers (least significant digit first, `Abstract.Digits`) and human
-    numerals denote the same value: the register value is the numeral's value mod `R ^ K`. -/
-theorem valueOf_digitsOf_ofDigits (R K : Nat) [NeZero R] (hR : 2 ≤ R) (n : Nat) :
-    Abstract.valueOf R (Abstract.digitsOf R K n) = ofDigits R (toDigits R n) % R ^ K := by
-  rw [Abstract.valueOf_digitsOf, ofDigits_toDigits R n hR]
 
 end CosmicCovenant.Numerals

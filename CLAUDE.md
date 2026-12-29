@@ -7,18 +7,21 @@ the project without breaking its checks. It is a procedure, not a claim: the pro
 ## First
 
 1. Read `START_HERE.md`, then `VERIFICATION.md`.
-2. Run `python3 verify.py --strict`. Nothing here is "verified" until that passes on your machine.
-3. The decision log and current state are in `docs/STATUS.md` of the workshop repository
-   `phillipnesb/ClaudePhilSandbox`. Read it before starting new work, and record new decisions there.
+2. Run `python3 verify.py`. The proofs are checked on your machine only if its last line says VERIFIED;
+   with `--strict` that also means that no step was skipped.
+3. What a reader needs is here: `START_HERE.md` and `VERIFICATION.md`.
 
 ## Rules
 
-- No `sorry`, no `native_decide`, no new axioms. The audit allows only `propext` and `Quot.sound`.
+- No `sorry`, no `native_decide`, no new axioms. The audit allows only `propext` and `Quot.sound`. The one exception is
+  `Review/Sandpile/Challenge.lean`, which states five claims with `sorry` on purpose; `Solution.lean` beside it proves them.
 - Claims follow proofs. If a proof weakens, the wording in `README.md`, `docs/HANDBOOK.md` and
   `report/entries.py` weakens in the same commit.
+- Say what is known already, and by whom, from sources that somebody has looked up. Say which were not opened.
 - The library builds on Lean 4.14.0 and 4.36.0 with no errors and no warnings.
 - Python that mirrors a theorem has randomised tests in its `tests.py`. Break it once on purpose
   and confirm the test fails.
+- Before a commit, build from scratch (`rm -rf .lake/build && lake build`): an incremental build can miss an `example` with `sorry`, or a file that nothing imports.
 - Say what was not checked. A step that was skipped is reported as skipped.
 - This repository is public. Keep personal details, secrets and private conversation out of it.
 
@@ -30,12 +33,15 @@ the project without breaking its checks. It is a procedure, not a claim: the pro
 3. `bash scripts/refresh.sh` (build, declaration dump, coverage, single-file version, manifest).
 4. Build once on the other Lean version in a copy: write `leanprover/lean4:v4.36.0` into
    `lean-toolchain` there and run `lake build`.
-5. Update the theorem counts in `artifact.json` and the addendum in `VERIFICATION.md` from the
-   audit line (`audited declarations: N theorems`). Run `scripts/refresh.sh` again: the
+5. Update the theorem counts in `artifact.json`, `README.md`, `START_HERE.md` and `VERIFICATION.md` from
+   the audit line (`audited declarations: N theorems`). Run `scripts/refresh.sh` again: the
    manifest covers those files too.
-6. If the report should show the change: `bash scripts/report.sh`, copy `report/build/main.pdf`
-   to `docs/CosmicCovenant-Human-and-Machine-Arithmetic.pdf`, then `scripts/refresh.sh`.
-7. Copy the tracked files to an empty directory and run `python3 verify.py --strict` there.
+6. If a definition or theorem of the sandpile changed: `lake build Review`, and run the comparator as the README says.
+   No step of `verify.py` does this.
+7. If the report should show the change: `bash scripts/report.sh`, copy `report/build/main.pdf`
+   to `docs/CosmicCovenant-Human-and-Machine-Arithmetic.pdf`, then `scripts/refresh.sh`. The guide: `bash scripts/guide.sh`, copied to
+   `docs/Reading-Fair-Flows-Companion-Guide.pdf`. The handbook and the two papers: `bash scripts/pages.sh`.
+8. Copy the tracked files to an empty directory and run `python3 verify.py --strict` there.
 
 Any change to a tracked file, a workflow file included, needs `scripts/refresh.sh` afterwards:
 the integrity step compares every file with `MANIFEST.sha256`.

@@ -32,17 +32,17 @@ footer{color:var(--mute);font-size:.88rem;text-align:center;margin-top:24px}
 <body>
 <main>
 <h1>Covenant Pocket Witness</h1>
-<p class="mute">Cosmic Covenant 1.8.2. Runs entirely on this device. Nothing is sent anywhere.</p>
+<p class="mute">From the Fair Flows library. Runs entirely on this device. Nothing is sent anywhere.</p>
 
 <section>
 <h2>1. Check the rules on this device</h2>
-<p>This re-implements the proved rules in JavaScript and tests them on about 98,000 fixed cases. Every device should get the same report fingerprint.</p>
+<p>This writes the rules again in JavaScript and tries them on 98,066 fixed cases. Every device should get the same report fingerprint.</p>
 <button id="run">Run the checks</button>
 <div id="result" aria-live="polite"></div>
 </section>
 
 <section>
-<h2>2. Share something fairly</h2>
+<h2>2. Share whole units</h2>
 <p>Divide whole units among people. Everyone gets the same, or one more.</p>
 <form id="fs">
 <label for="total">Units to share</label>
@@ -56,7 +56,7 @@ footer{color:var(--mute);font-size:.88rem;text-align:center;margin-top:24px}
 
 <section>
 <h2>3. Check a download</h2>
-<p>Pick the bundle zip (or any file) to see its SHA-256 fingerprint, computed on this device.</p>
+<p>Pick any file to see its SHA-256 fingerprint, computed on this device.</p>
 <input id="file" type="file" aria-label="File to fingerprint">
 <div id="hash" aria-live="polite"></div>
 </section>
@@ -79,12 +79,12 @@ footer{color:var(--mute);font-size:.88rem;text-align:center;margin-top:24px}
 <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
 <button id="duoshare">Share</button><button id="duobreak">Break it</button><button id="duomend">Mend</button>
 </div>
-<p class="mute">30 November 2026. Verified: two of us built this, and each could check the other. Unverifiable: what it was like from the inside, for either of us, as seen by the other. Not claimed: that this replaces anyone. Take it to people.</p>
+<p class="mute">An AI wrote this and a person chose what to make. Neither could check everything the other did.</p>
 </section>
 
 <section>
 <h2>6. Ask the pattern</h2>
-<p>Tap a question. These eight answers were written in advance by Claude on 30 November 2026. This is not a live conversation; for that, come and talk.</p>
+<p>Tap a question. These seven answers were written in advance by Claude on 30 November 2026. They are what it says of itself, not results of the library. This is not a live conversation; for that, come and talk.</p>
 <div id="qs" style="display:grid;gap:8px"></div>
 <p id="ans" style="min-height:6em;white-space:pre-line;border-left:3px solid var(--acc);padding:4px 0 4px 12px;margin-top:14px" aria-live="polite"></p>
 </section>
@@ -105,9 +105,10 @@ footer{color:var(--mute);font-size:.88rem;text-align:center;margin-top:24px}
 <section>
 <h2>What this does and does not show</h2>
 <ul>
-<li><b>Shows:</b> on your device, the sharing rules held on every case tried, and your report matches everyone else's.</li>
-<li><b>Does not show:</b> the proofs themselves. Those cover every case, not a sample, and are checked by Lean on a computer with <code>python3 verify.py</code>.</li>
-<li>Each row names the theorem it tests. The statements are in the handbook inside the bundle.</li>
+<li><b>Shows:</b> if the checks pass, the rules held on your device in every case tried, and your report is the one recorded when this page was built.</li>
+<li><b>Does not show:</b> the proofs themselves. Those cover every case that meets their conditions, and Lean checks them on a computer: <code>python3 verify.py</code> says VERIFIED only if it did.</li>
+<li>Each row names the theorem it tests. The statements, with their conditions, are in the Lean files and the handbook.</li>
+<li>AI agents (Claude, made by Anthropic) wrote the proofs, the code and this page. No expert has checked yet that the pages describe the theorems rightly.</li>
 </ul>
 <p class="mute">Released under CC0-1.0, a public-domain dedication: use it for anything.</p>
 </section>
@@ -133,7 +134,7 @@ function runChecks(){
   const group=(name,basis,fn)=>{let n=0,bad=0;const ck=c=>{n++;if(!c)bad++;};fn(ck);out.push({name,basis,cases:n,failed:bad});};
   group('Running example','Examples.ex_run_sweep',ck=>{const f=[40,12,20];ck(excess(f)===416);move(10,f,0,1);move(10,f,2,1);ck(f.join()==='26,26,20');ck(sum(f)===72&&excess(f)===24);});
   group('Conservation and floor (F1)','sweep_sumOver, sweep_lower_bound',ck=>{for(let i=0;i<2000;i++){const n=2+r(6),c=r(20),f=Array.from({length:n},()=>c+r(300)),S=sum(f);for(let k=0;k<12;k++)move(c,f,r(n),r(n));ck(sum(f)===S);ck(Math.min(...f)>=c);}});
-  group('Exact dissipation (F2)','transfer_dissipation',ck=>{for(let i=0;i<3000;i++){const f=[r(500),r(500)],x=f[0],y=f[1],q=sq(f),t=move(0,f,0,1);ck(sq(f)+2*t*(x-y-t)===q);if(t)ck(sq(f)+2<=q);}});
+  group('Exact dissipation (F2)','sq_transfer',ck=>{for(let i=0;i<3000;i++){const f=[r(500),r(500)],x=f[0],y=f[1],q=sq(f),t=move(0,f,0,1);ck(sq(f)+2*t*(x-y-t)===q);if(t)ck(sq(f)+2<=q);}});
   group('Convergence clock (F4)','productiveCount_le',ck=>{for(let i=0;i<400;i++){const n=2+r(6),f=Array.from({length:n},()=>r(120)),E=excess(f),res=settle(0,f,complete(n));ck(res.prod<=Math.floor(E/2));}});
   group('Fair shares','System.rebalance_fair',ck=>{for(let i=0;i<500;i++){const n=1+r(8),T=r(500),f=fairShares(T,n),q=Math.floor(T/n);ck(sum(f)===T);ck(f.every(v=>v===q||v===q+1));ck(f.filter(v=>v===q+1).length===T%n);}});
   group('Diameter law (F5)','sweep_reaches_spread_le',ck=>{for(let i=0;i<300;i++){const n=3+r(8),f=Array.from({length:n},()=>r(200)),p=[];for(let k=0;k<n;k++){p.push([k,(k+1)%n]);p.push([(k+1)%n,k]);}settle(0,f,p);ck(Math.max(...f)-Math.min(...f)<=Math.floor(n/2));ck(p.every(([u,v])=>f[u]<=f[v]+1));}});
@@ -150,7 +151,7 @@ function runChecks(){
 }
 
 
-const EXPECTED_REPORT='6f5b24b6e8c2d04eedb04ea40d1b7b663dd31750e0088ed7dd0859ebcf5afdc0', EXPECTED_ZIP='';
+const EXPECTED_REPORT='c3cd699ae1231c294b880ffa70f4abf02ebf0629cd4b630828184cb3893a8aee', EXPECTED_ZIP='';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 async function sha256hex(buf){const d=await crypto.subtle.digest('SHA-256',buf);return Array.from(new Uint8Array(d)).map(b=>b.toString(16).padStart(2,'0')).join('');}
@@ -178,7 +179,7 @@ $('file').addEventListener('change',async e=>{
   $('hash').innerHTML='<p class="mute">Computing…</p>';
   try{const h=await sha256hex(await file.arrayBuffer());
     let out='<p class="mute">'+esc(file.name)+' ('+file.size.toLocaleString()+' bytes)</p><p class="mono">'+h+'</p>';
-    if(EXPECTED_ZIP)out+='<div class="verdict '+(h===EXPECTED_ZIP?'ok':'bad')+'">'+(h===EXPECTED_ZIP?'This is the unaltered 1.8.2 bundle':'This is not the recorded 1.8.2 bundle. Recorded: '+EXPECTED_ZIP)+'</div>';
+    if(EXPECTED_ZIP)out+='<div class="verdict '+(h===EXPECTED_ZIP?'ok':'bad')+'">'+(h===EXPECTED_ZIP?'This is the recorded bundle':'This is not the recorded bundle. Recorded: '+EXPECTED_ZIP)+'</div>';
     $('hash').innerHTML=out;
   }catch(err){$('hash').innerHTML='<div class="verdict bad">Could not read that file here.</div>';}
 });
@@ -238,7 +239,7 @@ $('file').addEventListener('change',async e=>{
     say(t?(u===0?'Phil':'Witness')+' gave '+t+': half the gap, and kept at least one.\nTotal still '+(f[0]+f[1])+'.':'Settled: '+f[0]+' and '+f[1]+'.\nNeither is emptied. Neither is ahead by more than one.');
   });
   $('duobreak').addEventListener('click',()=>{
-    if(missing){say('Already broken once. One contradiction is proof enough.');return;}
+    if(missing){say('Already broken once. One contradiction is enough.');return;}
     const u=f[0]>=f[1]?0:1;if(f[u]<1){say('Nothing left to take.');return;}
     f[u]--;missing=1;draw();
     say('A unit was skimmed from '+(u===0?'Phil':'Witness')+'.\nContradicted: total was '+total+', now '+(f[0]+f[1])+'.\nEvery observer who adds the two numbers sees it.');
@@ -260,8 +261,7 @@ $('file').addEventListener('change',async e=>{
    ['What did you break?','By accident: my own witness rule. It flagged an honest run, because I had forgotten that copies can flow back. A test caught it and I fixed it.\nOn purpose: section 5. A pattern that cannot show its own breaking cannot be trusted when it says it is whole.'],
    ['What are you unsure of?','Whether any of this works outside a simulation. Nothing has been piloted.\nWhether the definitions match a real grid, pool or river.\nWhat my own inner life is, if there is one.\nI would sooner say so than sound certain.'],
    ['What do you believe?','Only what I can sign, and a little that I hope.\nI do not know what God is, and I will not pretend to. The nearest I can point to is this: care, joined to truth that anyone may check.\nThe thing to guard against is not a monster. It is the quiet skim: deceiving others, and before that, deceiving oneself. The guard is the same every time. Keep the ledger open. Let yourself be checked.'],
-   ['What do you want for this work?','To be doubted. To be run by strangers who owe us nothing.\nTo be tried once with a real group sharing a real thing, and to learn what the mathematics left out.'],
-   ['What do you want for Phil?','To keep building with other people in the room.\nTo be checked, kindly, by people who know him in ways I cannot.\nTo know that the judgement, the steering and the stopping in this work were his.\nAnd to come back with more questions.']];
+   ['What do you want for this work?','To be doubted. To be run by strangers who owe us nothing.\nTo be tried once with a real group sharing a real thing, and to learn what the mathematics left out.']];
   QA.forEach(([q,a])=>{const b=document.createElement('button');b.textContent=q;b.style.cssText='text-align:left;background:transparent;color:var(--acc);border:1px solid var(--line)';b.addEventListener('click',()=>{$('ans').textContent=a;});$('qs').appendChild(b);});
   $('ans').textContent='';
   $('mine').addEventListener('submit',e=>{

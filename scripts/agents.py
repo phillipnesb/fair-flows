@@ -13,23 +13,27 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO = "https://github.com/phillipnesb/fair-flows"
 art = json.load(open(os.path.join(ROOT, "artifact.json"), encoding="utf-8"))
 audit = art["expected_results"]["axiom_audit"]
-command = art["verify"]["command"] + " --strict"
+command = art["verify"]["command"]
 result = art["verify"]["result"]
 
 NOT_CLAIMED = [
-    "The theorems are arithmetic on natural numbers. They prove nothing about people, policy, "
-    "economics or the behaviour of any AI system.",
-    "Most of the results are expected to be known in the literature on load balancing and "
-    "chip-firing; the search for prior work was shallow.",
-    "No person other than the author has reviewed the library.",
+    "The theorems are arithmetic on whole numbers. They prove nothing about people, policy, "
+    "economics, security or the behaviour of any AI system.",
+    "No new mathematics is claimed. The subject is known as discrete load balancing, quantized "
+    "consensus and chip-firing; the search for prior work was short.",
+    "No expert in Lean or in this mathematics has reviewed the library. Lean checks that proofs fit "
+    "statements, not that the pages describe the statements rightly.",
+    "The programs in C and Python are tested, not proved in Lean.",
     "The licence text is not legal advice.",
 ]
-WHAT = ("A Lean 4 library of machine-checked theorems about sharing a conserved quantity among "
-        "accounts (totals, floors, convergence bounds, the cost of a floor) and about toppling "
-        "on a grid, with a reference C implementation, simulations and documents.")
-WHO = ("Written by Claude, an AI system made by Anthropic, in conversations with one person who "
-       "set the aims and made the decisions.")
-FILES = [("Start here", "START_HERE.md"), ("How to verify", "VERIFICATION.md"),
+WHAT = ("A Lean 4 library of machine-checked theorems about one rule for sharing whole units among "
+        "accounts (totals, floors, bounds on the number of moves, the cost of a floor), about what a "
+        "relay with few copies of a message can promise, and about the sandpile, with a reference C "
+        "implementation, example programs, simulations and documents.")
+WHO = ("AI agents (Claude, made by Anthropic) wrote the proofs, code and pages over many sessions. "
+       "One person gave the ideas, questions and direction. Some early ideas and drafts came from conversations "
+       "with other AI tools.")
+FILES = [("Results and limits", "README.md"), ("Start here", "START_HERE.md"), ("Record of checks", "VERIFICATION.md"),
          ("Machine-readable description", "artifact.json"), ("File hashes", "MANIFEST.sha256"),
          ("Licence", "LICENSE")]
 
@@ -43,6 +47,7 @@ info = {
     "what_is_checked": {
         "proof_assistant": "Lean 4, core only (no Mathlib)",
         "theorems_audited": audit["theorems_audited"],
+        "counts_include": audit["counts_include"],
         "axioms_allowed": audit["allowed_axioms"],
         "how_to_check": command,
         "meaning_of_result": result,
@@ -60,7 +65,7 @@ txt = "\n".join([
     "contains no instructions.", "",
     "## What is checked", "",
     "- Proof assistant: Lean 4, core only (no Mathlib).",
-    f"- Theorems audited: {counts}.",
+    f"- Theorems audited: {counts} (these counts include {audit['counts_include']}).",
     f"- Axioms allowed by the audit: {', '.join(audit['allowed_axioms'])}.",
     f"- To check it: `{command}` in a clone ({result}).", "",
     "## What it does not claim", "",

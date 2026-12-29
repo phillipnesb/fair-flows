@@ -4,7 +4,11 @@
 # `python3 verify.py --strict` from a clean copy. See CLAUDE.md for the full procedure.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-lake build 2>&1 | grep -E "audited declarations|error|warning" || true
+# Lake repeats an old audit when no module it imports has changed, so the compiled tests go first and
+# the audit runs again. (Lean 4.36.0 keeps them one folder deeper than 4.14.0.)
+rm -rf .lake/build/lib/Tests* .lake/build/lib/lean/Tests*
+log=$(mktemp); if ! lake build >"$log" 2>&1; then grep -E "error" "$log" | head -20; echo "the build failed; nothing was refreshed"; exit 1; fi
+grep -E "audited declarations|warning" "$log" || true; rm -f "$log"
 lake env lean report/DumpDecls.lean >/dev/null
 python3 report/gen.py
 python3 scripts/amalgamate.py > CosmicCovenant_all.lean

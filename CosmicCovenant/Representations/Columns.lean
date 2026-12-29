@@ -3,23 +3,24 @@ import CosmicCovenant.Abstract.Shift
 import CosmicCovenant.Representations.Numerals
 
 /-!
-# Column arithmetic: pencil and paper in base 10, circuits in base 2
+# Column arithmetic
 
-The protocol's arithmetic — addition, truncated subtraction, comparison, halving, `halfGap`
-and the transfer `min (x ∸ c) (halfGap x y)` — done digit by digit, the way a person does it in
-base 10 and the way a ripple-carry circuit does it in base 2. Every algorithm is proved correct
-in **every** base `b ≥ 2`, so the two readings are literally the same theorems.
+Addition, truncated subtraction, comparison, halving, the half gap and the transfer
+`min (x ∸ c) (halfGap x y)`, worked out digit by digit. In base 10 the steps are the ones taught at
+school. Each method is proved correct in every base at once, so base 2 is not a separate case.
 
-* `addColumns` — column addition with carries: `Z + bⁿ·carry = c + X + Y`.
-* `subColumns` — column subtraction with borrows: `Z + Y + br = X + bⁿ·borrow`; the borrow-out
-  is the comparison `X < Y` (how a machine compares: subtract and read the borrow flag), and
-  the fixed-width result is the wrap-around difference `(bⁿ − Y + X) mod bⁿ`
-  (ten's complement in base 10, two's complement in base 2).
-* `shortDiv` — short division, most significant digit first: `Q·m + r = N`. In base 2,
-  halving is dropping the last bit (`shortDiv_binary`).
-* `add`, `tsub`, `lt`, `halve`, `halfGap`, `transfer` — numerals as written (most significant
-  digit first), each proved equal to its `ℕ` meaning.
-* `fullAdder` — the base-2 column as a Boolean gate.
+* `addColumns`: column addition with carries, `Z + bⁿ·carry = c + X + Y`.
+* `subColumns`: column subtraction with borrows, `Z + Y + br = X + bⁿ·borrow`. The borrow out of
+  the last column is `1` exactly when `X < Y`, and the `n` digits written denote
+  `(bⁿ − Y + X) mod bⁿ`: ten's complement in base 10, two's complement in base 2.
+* `shortDiv`: short division, most significant digit first, `Q·m + r = N`. In base 2, halving moves
+  every bit one place right (`shortDiv_binary`).
+* `add`, `tsub`, `lt`, `halve`, `minNum`, `halfGap`, `transfer`: the same on numerals as written,
+  most significant digit first. The result is a digit string with the right value, not always the
+  shortest one: zero may come out as `[]` or `[0, 0]`, and leading zeros are kept.
+* In base 2 the columns of addition are a chain of full adders and those of subtraction a chain of
+  full subtractors (`addColumns_two`, `subColumns_two`), with `fullAdder` and `fullSubtractor` given
+  as Boolean formulas.
 
 Internally columns are processed least significant first (`valueLE`); `ofDigits` reads the
 written order, and `ofDigits_eq_valueLE_reverse` connects the two.
@@ -77,38 +78,31 @@ theorem valueLE_lt {b : Nat} {ds : List Nat} (h : Valid b ds) : valueLE b ds < b
   have := ofDigits_lt b ds.reverse (fun d hd => h d (List.mem_reverse.mp hd))
   rwa [List.length_reverse, ← valueLE_eq_ofDigits_reverse] at this
 
-/-- Reversing keeps the digits valid. -/
 theorem valid_reverse {b : Nat} {ds : List Nat} (h : Valid b ds) : Valid b ds.reverse :=
   fun d hd => h d (List.mem_reverse.mp hd)
 
-/-- The units digit (or `0` if none) is a valid digit. -/
 theorem headD_lt {b : Nat} (hb : 0 < b) : ∀ {xs : List Nat}, Valid b xs → xs.headD 0 < b
   | [], _ => hb
   | x :: _, h => h x (List.mem_cons.mpr (Or.inl rfl))
 
-/-- Dropping the units column keeps the digits valid. -/
 theorem valid_tail {b : Nat} : ∀ {xs : List Nat}, Valid b xs → Valid b xs.tail
   | [], _ => fun _ hd => nomatch hd
   | _ :: _, h => fun d hd => h d (List.mem_cons.mpr (Or.inr hd))
 
-/-- Dropping a column shortens by one. -/
 theorem length_tail_le {xs : List Nat} {n : Nat} (h : xs.length ≤ n + 1) : xs.tail.length ≤ n := by
   cases xs with
   | nil => exact Nat.zero_le n
   | cons _ t => exact Nat.le_of_succ_le_succ h
 
-/-- A string of length `0` is empty. -/
 theorem eq_nil_of_length_le_zero {xs : List Nat} (h : xs.length ≤ 0) : xs = [] := by
   cases xs with
   | nil => rfl
   | cons _ t => exact absurd h (Nat.not_succ_le_zero t.length)
 
-/-- Scale an equation by `b`, distributing over the sums. -/
 theorem scale {A B k C D : Nat} (b : Nat) (h : A + B + k = C + D) :
     b * A + b * B + b * k = b * C + b * D := by
   rw [← Nat.mul_add, ← Nat.mul_add, ← Nat.mul_add, h]
 
-/-- Scale an equation by `b`, distributing over the sums (second shape). -/
 theorem scale' {A B C D E : Nat} (b : Nat) (h : A + B = C + D + E) :
     b * A + b * B = b * C + b * D + b * E := by
   rw [← Nat.mul_add, ← Nat.mul_add, ← Nat.mul_add, h]
@@ -259,7 +253,6 @@ theorem subColumns_valid (b : Nat) (hb : 0 < b) : ∀ (n br : Nat) (xs ys : List
         · rw [h]; omega
         · exact subColumns_valid b hb n 1 xs.tail ys.tail (valid_tail hx) d h
 
-/-- A number at most `1` is `0` or `1`. -/
 theorem zero_or_one {x : Nat} (h : x ≤ 1) : x = 0 ∨ x = 1 :=
   match x, h with
   | 0, _ => Or.inl rfl
@@ -287,8 +280,8 @@ theorem subColumns_borrow_iff (hb : 0 < b) (hx : xs.length ≤ n) (hy : ys.lengt
     rw [h]
     exact ⟨fun _ => by omega, fun _ => rfl⟩
 
-/-- **Wrap-around difference**: `n` columns of subtraction compute `(bⁿ − Y + X) mod bⁿ` —
-    ten's complement in base 10, two's complement in base 2. -/
+/-- **Wrap-around difference**: `n` columns of subtraction write the digits of
+    `(bⁿ − Y + X) mod bⁿ`, the ten's complement in base 10 and the two's complement in base 2. -/
 theorem subColumns_wrap (hb : 0 < b) (hx : xs.length ≤ n) (hy : ys.length ≤ n)
     (vx : Valid b xs) (vy : Valid b ys) :
     valueLE b (subColumns b n 0 xs ys).1 = (b ^ n - valueLE b ys + valueLE b xs) % b ^ n := by
@@ -403,16 +396,16 @@ def lastOr : List Nat → Nat → Nat
 /-- **Halving in binary is a right shift**: the quotient is the bit string shifted one place
     right (the incoming remainder entering on the left) and the remainder is the bit that falls
     out. -/
-theorem shortDiv_binary : ∀ (r : Nat) (ds : List Nat), r < 2 → Valid 2 ds →
+theorem shortDiv_binary : ∀ (r : Nat) (ds : List Nat), Valid 2 ds →
     shortDiv 2 2 r ds = (shiftIn r ds, lastOr ds r)
-  | _, [], _, _ => rfl
-  | r, d :: ds, _, hv => by
+  | _, [], _ => rfl
+  | r, d :: ds, hv => by
       have hd : d < 2 := hv d (List.mem_cons.mpr (Or.inl rfl))
       have e1 : (r * 2 + d) / 2 = r := by omega
       have e2 : (r * 2 + d) % 2 = d := by omega
       show (((r * 2 + d) / 2) :: (shortDiv 2 2 ((r * 2 + d) % 2) ds).1,
           (shortDiv 2 2 ((r * 2 + d) % 2) ds).2) = (r :: shiftIn d ds, lastOr ds d)
-      rw [e1, e2, shortDiv_binary d ds hd (fun x hx => hv x (List.mem_cons.mpr (Or.inr hx)))]
+      rw [e1, e2, shortDiv_binary d ds (fun x hx => hv x (List.mem_cons.mpr (Or.inr hx)))]
 
 /-! ## Numerals as written -/
 
@@ -422,7 +415,7 @@ def add (b : Nat) (xs ys : List Nat) : List Nat :=
   if r.2 = 0 then r.1.reverse else (r.1 ++ [r.2]).reverse
 
 /-- Truncated subtraction `X ∸ Y` of written numerals: subtract by columns; a borrow-out
-    means `X < Y`, and the answer is `0`. -/
+    means `X < Y`, and the answer is `0`, written `[]`. -/
 def tsub (b : Nat) (xs ys : List Nat) : List Nat :=
   let r := subColumns b (max xs.length ys.length) 0 xs.reverse ys.reverse
   if r.2 = 0 then r.1.reverse else []
@@ -437,12 +430,11 @@ def halve (b : Nat) (xs : List Nat) : List Nat := (shortDiv b 2 0 xs).1
 /-- The smaller of two written numerals. -/
 def minNum (b : Nat) (xs ys : List Nat) : List Nat := if lt b ys xs then ys else xs
 
-/-- `halfGap` by hand: subtract, compare the difference with `2`, halve. -/
-def halfGap (b : Nat) (xs ys : List Nat) : List Nat :=
-  let d := tsub b xs ys
-  if lt b d (toDigits b 2) then [] else halve b d
+/-- The half gap by hand: subtract, then halve. -/
+def halfGap (b : Nat) (xs ys : List Nat) : List Nat := halve b (tsub b xs ys)
 
-/-- The protocol transfer `min (X ∸ C) (halfGap X Y)` by hand. -/
+/-- The transfer `min (X ∸ C) (halfGap X Y)` by hand: two subtractions, one halving, one
+    comparison. -/
 def transfer (b : Nat) (xs ys cs : List Nat) : List Nat :=
   minNum b (tsub b xs cs) (halfGap b xs ys)
 
@@ -554,66 +546,101 @@ theorem minNum_valid (vx : Valid b xs) (vy : Valid b ys) : Valid b (minNum b xs 
   · exact vy
   · exact vx
 
-private theorem gap_lt_two {X Y : Nat} (h : X - Y < 2) : ¬(Y + 2 ≤ X) := by omega
-
-private theorem gap_not_lt_two {X Y : Nat} (h : ¬X - Y < 2) : Y + 2 ≤ X := by omega
-
-/-- **`halfGap` by hand** equals `halfGap` of the written values, in every base `b ≥ 2`. -/
-theorem ofDigits_halfGap (hb : 2 ≤ b) (vx : Valid b xs) (vy : Valid b ys) :
+/-- **The half gap by hand** has the value of `Abstract.halfGap`, in every base. -/
+theorem ofDigits_halfGap (hb : 0 < b) (vx : Valid b xs) (vy : Valid b ys) :
     ofDigits b (halfGap b xs ys) = Abstract.halfGap (ofDigits b xs) (ofDigits b ys) := by
-  have hd := ofDigits_tsub (Nat.lt_of_lt_of_le (by decide) hb) vx vy
-  have vd := tsub_valid (ys := ys) (Nat.lt_of_lt_of_le (by decide) hb) vx
-  have h2 := lt_iff (Nat.lt_of_lt_of_le (by decide) hb) vd (toDigits_lt b 2 hb)
-  rw [ofDigits_toDigits b 2 hb, hd] at h2
-  unfold halfGap Abstract.halfGap
-  dsimp only
-  split
-  · rename_i hc
-    rw [if_neg' (gap_lt_two (h2.mp hc))]
-    rfl
-  · rename_i hc
-    rw [if_pos' (gap_not_lt_two fun hlt => hc (h2.mpr hlt)), ofDigits_halve, hd]
-
-/-- `halfGap` by hand writes a valid numeral. -/
-theorem halfGap_valid (hb : 2 ≤ b) (vx : Valid b xs) : Valid b (halfGap b xs ys) := by
   unfold halfGap
-  dsimp only
-  split
-  · exact fun _ hd => nomatch hd
-  · exact halve_valid (tsub_valid (by omega) vx)
+  rw [ofDigits_halve, ofDigits_tsub hb vx vy, Abstract.halfGap_eq]
 
-/-- **The transfer by hand** equals `min (X ∸ C) (halfGap X Y)`, in every base `b ≥ 2`. -/
-theorem ofDigits_transfer (hb : 2 ≤ b) {cs : List Nat} (vx : Valid b xs) (vy : Valid b ys)
+/-- The half gap by hand writes a valid numeral. -/
+theorem halfGap_valid (hb : 0 < b) (vx : Valid b xs) : Valid b (halfGap b xs ys) :=
+  halve_valid (tsub_valid hb vx)
+
+/-- **The transfer by hand** has the value `min (X ∸ C) (halfGap X Y)`, in every base. -/
+theorem ofDigits_transfer (hb : 0 < b) {cs : List Nat} (vx : Valid b xs) (vy : Valid b ys)
     (vc : Valid b cs) :
     ofDigits b (transfer b xs ys cs) =
       min (ofDigits b xs - ofDigits b cs) (Abstract.halfGap (ofDigits b xs) (ofDigits b ys)) := by
-  have hb0 : 0 < b := by omega
   unfold transfer
-  rw [ofDigits_minNum hb0 (tsub_valid hb0 vx) (halfGap_valid hb vx), ofDigits_tsub hb0 vx vc,
+  rw [ofDigits_minNum hb (tsub_valid hb vx) (halfGap_valid hb vx), ofDigits_tsub hb vx vc,
     ofDigits_halfGap hb vx vy]
-
-/-- The transfer is the protocol's `shiftAmount` on the written values. -/
-theorem ofDigits_transfer_eq_shiftAmount (hb : 2 ≤ b) {cs : List Nat} (vx : Valid b xs)
-    (vy : Valid b ys) (vc : Valid b cs) :
-    ofDigits b (transfer b xs ys cs) =
-      Abstract.shiftAmount (ofDigits b cs) (fun i : Bool => if i then ofDigits b xs else ofDigits b ys)
-        true false := by
-  rw [ofDigits_transfer hb vx vy vc]
-  rfl
 
 end Written
 
-/-! ## The binary column as a gate -/
+/-! ## Base 2: chains of full adders and full subtractors -/
 
-/-- A full adder: sum bit `x ⊕ y ⊕ c`, carry bit `xy ∨ c(x ⊕ y)`. -/
+/-- A full adder: sum `x ⊕ y ⊕ c`, carry `xy ∨ c(x ⊕ y)`. -/
 def fullAdder (x y c : Bool) : Bool × Bool :=
   (xor (xor x y) c, (x && y) || (c && xor x y))
 
-/-- **The base-2 column is a full adder**: column digit and carry of `x + y + c` are the gate's
-    sum and carry bits. -/
-theorem column_eq_fullAdder : ∀ x y c : Bool,
+/-- A full subtractor for `x − y − b`: difference `x ⊕ y ⊕ b`, borrow `(¬x)y ∨ b¬(x ⊕ y)`. -/
+def fullSubtractor (x y b : Bool) : Bool × Bool :=
+  (xor (xor x y) b, (!x && y) || (b && !xor x y))
+
+/-- `n` copies of a one-column gate, units column first: the second output of each copy is the third
+    input of the next. A missing bit counts as `false`. -/
+def ripple (gate : Bool → Bool → Bool → Bool × Bool) :
+    Nat → Bool → List Bool → List Bool → List Bool × Bool
+  | 0, c, _, _ => ([], c)
+  | n + 1, c, xs, ys =>
+      let g := gate (xs.headD false) (ys.headD false) c
+      let r := ripple gate n g.2 xs.tail ys.tail
+      (g.1 :: r.1, r.2)
+
+private theorem headD_bits (xs : List Bool) :
+    (xs.map Bool.toNat).headD 0 = (xs.headD false).toNat := by
+  cases xs <;> rfl
+
+private theorem tail_bits (xs : List Bool) : (xs.map Bool.toNat).tail = xs.tail.map Bool.toNat := by
+  cases xs <;> rfl
+
+private theorem column_add : ∀ x y c : Bool,
     (x.toNat + y.toNat + c.toNat) % 2 = (fullAdder x y c).1.toNat ∧
       (x.toNat + y.toNat + c.toNat) / 2 = (fullAdder x y c).2.toNat := by
   decide
+
+private theorem column_sub : ∀ x y b : Bool,
+    (y.toNat + b.toNat ≤ x.toNat → x.toNat - y.toNat - b.toNat = (fullSubtractor x y b).1.toNat ∧
+      0 = (fullSubtractor x y b).2.toNat) ∧
+    (¬y.toNat + b.toNat ≤ x.toNat →
+      x.toNat + 2 - y.toNat - b.toNat = (fullSubtractor x y b).1.toNat ∧
+        1 = (fullSubtractor x y b).2.toNat) := by
+  decide
+
+/-- **Ripple-carry addition**: in base 2, `n` columns of addition are a chain of `n` full adders. -/
+theorem addColumns_two : ∀ (n : Nat) (c : Bool) (xs ys : List Bool),
+    addColumns 2 n c.toNat (xs.map Bool.toNat) (ys.map Bool.toNat) =
+      ((ripple fullAdder n c xs ys).1.map Bool.toNat, (ripple fullAdder n c xs ys).2.toNat)
+  | 0, _, _, _ => rfl
+  | n + 1, c, xs, ys => by
+      obtain ⟨h1, h2⟩ := column_add (xs.headD false) (ys.headD false) c
+      unfold addColumns
+      dsimp only
+      rw [headD_bits, headD_bits, tail_bits, tail_bits, h1, h2, addColumns_two n]
+      rfl
+
+/-- **Ripple-borrow subtraction**: in base 2, `n` columns of subtraction are a chain of `n` full
+    subtractors. -/
+theorem subColumns_two : ∀ (n : Nat) (b : Bool) (xs ys : List Bool),
+    subColumns 2 n b.toNat (xs.map Bool.toNat) (ys.map Bool.toNat) =
+      ((ripple fullSubtractor n b xs ys).1.map Bool.toNat,
+        (ripple fullSubtractor n b xs ys).2.toNat)
+  | 0, _, _, _ => rfl
+  | n + 1, b, xs, ys => by
+      have ih := subColumns_two n (fullSubtractor (xs.headD false) (ys.headD false) b).2
+        xs.tail ys.tail
+      obtain ⟨h0, h1⟩ := column_sub (xs.headD false) (ys.headD false) b
+      unfold subColumns
+      dsimp only
+      rw [headD_bits, headD_bits, tail_bits, tail_bits]
+      split
+      · rename_i hc
+        rw [← (h0 hc).2] at ih
+        rw [(h0 hc).1, ih]
+        rfl
+      · rename_i hc
+        rw [← (h1 hc).2] at ih
+        rw [(h1 hc).1, ih]
+        rfl
 
 end CosmicCovenant.Columns

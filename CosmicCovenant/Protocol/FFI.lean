@@ -2,15 +2,28 @@ import CosmicCovenant.Protocol.Network
 import CosmicCovenant.Abstract.Residues
 
 /-!
-# Fixed-width residue representations and the C ABI
+# Mutual aid on fixed-width words, and the names of the C functions
 
-`MachineWord W` describes a type whose values are exactly the residues `0 ≤ n < 2 ^ bits`
-(`toNat` is bounded, `ofNat` reduces modulo `2 ^ bits`, and `ofNat ∘ toNat = id`).
+`MachineWord W` describes a type whose values are exactly the numbers `0 ≤ n < 2 ^ bits` (`toNat` is
+bounded, `ofNat` reduces modulo `2 ^ bits`, and `ofNat ∘ toNat = id`).
 
-* The pairwise updates `routeAidSpec` / `routeAidDonorSpec` read through `toNat` are the
-  unbounded `ℕ` updates (`Abstract.Residues`): no value wraps around.
-* Whole-state execution `routeSweep` equals the abstract `sweep`, as states of `W`.
-* The C entry points are `@[extern]` definitions whose Lean bodies are the specifications.
+* `routeAidSpec` and `routeAidDonorSpec` compute what the receiver and the giver hold after one
+  move. For every input their results, read as numbers, are given by the formulas on `ℕ`
+  (`routeAidSpec_toNat_eq`, `routeAidDonorSpec_toNat_eq`); applied to a whole state they are one
+  mutual-aid step with a shock (`routeShockStep_toNat`).
+* If every value starts at or above the floor, a whole schedule on words, without shocks, does what
+  `Abstract.sweep` does on numbers (`iter_routeSweep_eq`).
+* Below the floor it does not. The result for the receiver is never below the floor, so a receiver
+  that is still short of it after the move is lifted to it, by units that nobody gives
+  (`routeAid_pair_total_lift`). With floor 5, holdings of 3 and 0 become 3 and 5, while
+  `Abstract.sweep` leaves them alone.
+* `guardToolCallSpec` compares eleven numbers that the caller supplies (`guardToolCallSpec_iff`). It
+  knows nothing about the call they are said to describe.
+
+**The C code.** `ccpGuardToolCall`, `ccpRouteAid` and `ccpRouteAidDonor` are definitions in Lean. The
+attribute `@[extern]` tells the compiler to call a C function of the given name in their place. No
+theorem here speaks of the C functions; that they agree with the Lean definitions is tested by
+`DiffTest.lean` and, by way of a copy of the definitions written by hand in C, checked by CBMC.
 -/
 
 universe u
@@ -70,7 +83,10 @@ instance : MachineWord USize where
     show (⟨BitVec.ofNat System.Platform.numBits bv.toNat⟩ : USize) = ⟨bv⟩
     rw [bitVec_ofNat_toNat]
 
-/-- Admissibility check computed on residues. -/
+/-- Eight comparisons between numbers that the caller supplies: what is held now (`current_f`) and how
+    much of it the call would use up (`impact_delta`), with the floor `f_min`; the harm so far
+    (`current_harm`) and a possible further `shock`, with the limits `h_max` and `xi_max` and the
+    buffer `gamma`; the benefit, gain and penalty `b`, `s`, `p` of the game in `Protocol.Game`. -/
 def guardToolCallSpec {W : Type} [MachineWord W]
     (current_f current_harm impact_delta shock b s p f_min h_max xi_max gamma : W) : Bool :=
   let cf := MachineWord.toNat current_f
@@ -95,37 +111,44 @@ def guardToolCallSpec {W : Type} [MachineWord W]
     sn ≤ pn ∧
     sh ≤ xm)
 
-/-- Shift amount capped additionally by the target's headroom `maxWord - rf`. -/
+/-- What is handed over, capped also by what the receiver's word has room for. -/
 def effectiveTransfer {W : Type} [MachineWord W] (donor_f recipient_f f_min : W) : Nat :=
   let df := MachineWord.toNat donor_f
   let rf := MachineWord.toNat recipient_f
   let fm := MachineWord.toNat f_min
   min (min (df - fm) (Abstract.halfGap df rf)) (maxWord (W := W) - rf)
 
-/-- Target update on residues. -/
+/-- What the receiver holds after the move and the shock. It is never below the floor. -/
 def routeAidSpec {W : Type} [MachineWord W] (donor_f recipient_f shock f_min gamma : W) : W :=
   let rf := MachineWord.toNat recipient_f
   let fm := MachineWord.toNat f_min
   let net_shock := MachineWord.toNat shock - MachineWord.toNat gamma
   MachineWord.ofNat (max fm (rf + effectiveTransfer donor_f recipient_f f_min - net_shock))
 
-/-- Source update on residues. -/
+/-- What the giver holds after the move. -/
 def routeAidDonorSpec {W : Type} [MachineWord W] (donor_f recipient_f f_min : W) : W :=
   MachineWord.ofNat (MachineWord.toNat donor_f - effectiveTransfer donor_f recipient_f f_min)
 
-/-- Passing the guard implies the stage-game equilibrium condition. -/
-theorem guardToolCallSpec_nash {W : Type} [MachineWord W]
-    (current_f current_harm impact_delta shock b s p f_min h_max xi_max gamma : W)
-    (hOk : guardToolCallSpec current_f current_harm impact_delta shock b s p f_min h_max
-      xi_max gamma = true) :
-    CosmicCovenant.payoff .Defect .Care
-        (MachineWord.toNat b) (MachineWord.toNat s) (MachineWord.toNat p) ≤
-      CosmicCovenant.payoff .Care .Care
-        (MachineWord.toNat b) (MachineWord.toNat s) (MachineWord.toNat p) := by
-  simp only [guardToolCallSpec, decide_eq_true_eq] at hOk
-  exact CosmicCovenant.care_nash_equilibrium hOk.2.2.2.2.2.2.1
+/-- What it means that the guard passes. -/
+theorem guardToolCallSpec_iff {W : Type} [MachineWord W]
+    (current_f current_harm impact_delta shock b s p f_min h_max xi_max gamma : W) :
+    guardToolCallSpec current_f current_harm impact_delta shock b s p f_min h_max xi_max gamma =
+        true ↔
+      MachineWord.toNat f_min + MachineWord.toNat impact_delta ≤ MachineWord.toNat current_f ∧
+      MachineWord.toNat current_harm + MachineWord.toNat shock ≤
+        MachineWord.toNat h_max + MachineWord.toNat gamma ∧
+      MachineWord.toNat shock ≤ MachineWord.toNat xi_max ∧
+      MachineWord.toNat s ≤ MachineWord.toNat p ∧
+      MachineWord.toNat current_harm + MachineWord.toNat shock < 2 ^ MachineWord.bits (W := W) ∧
+      MachineWord.toNat b + MachineWord.toNat s < 2 ^ MachineWord.bits (W := W) := by
+  simp only [guardToolCallSpec, decide_eq_true_eq]
+  constructor
+  · intro ⟨h1, h2, h3, h4, h5, _, h7, h8⟩
+    exact ⟨by omega, by omega, h8, h7, h2, h3⟩
+  · intro ⟨h1, h2, h3, h4, h5, h6⟩
+    exact ⟨by omega, h5, h6, by omega, by omega, by omega, h4, h3⟩
 
-/-- The guard without its redundant sixth conjunct `(b + s) - p ≤ b`, which follows from
+/-- The guard without its sixth test `(b + s) - p ≤ b`, which follows from
     `s ≤ p`. -/
 def guardToolCallSimple {W : Type} [MachineWord W]
     (current_f current_harm impact_delta shock b s p f_min h_max xi_max gamma : W) : Bool :=
@@ -150,7 +173,7 @@ def guardToolCallSimple {W : Type} [MachineWord W]
     sn ≤ pn ∧
     sh ≤ xm)
 
-/-- Removing the redundant conjunct does not change the guard. -/
+/-- Leaving out the sixth test does not change the guard. -/
 theorem guardToolCallSpec_eq_simple {W : Type} [MachineWord W]
     (current_f current_harm impact_delta shock b s p f_min h_max xi_max gamma : W) :
     guardToolCallSpec current_f current_harm impact_delta shock b s p f_min h_max xi_max gamma =
@@ -164,7 +187,7 @@ theorem guardToolCallSpec_eq_simple {W : Type} [MachineWord W]
   · intro ⟨h1, h2, h3, h4, h5, h7, h8⟩
     exact ⟨h1, h2, h3, h4, h5, by omega, h7, h8⟩
 
-/-- The headroom cap never binds (`Abstract.cap_inactive`). -/
+/-- The cap never matters: what is handed over is the amount of the guarded move on `ℕ`. -/
 theorem effectiveTransfer_eq_unbounded {W : Type} [MachineWord W]
     (donor_f recipient_f f_min : W) :
     effectiveTransfer donor_f recipient_f f_min =
@@ -173,7 +196,7 @@ theorem effectiveTransfer_eq_unbounded {W : Type} [MachineWord W]
   simp only [effectiveTransfer, maxWord]
   exact Abstract.cap_inactive (MachineWord.toNat_lt donor_f)
 
-/-- Residue semantics coincide with `ℕ` semantics for the target update. -/
+/-- The receiver's word, read as a number, for every input. -/
 theorem routeAidSpec_toNat_eq {W : Type} [MachineWord W]
     (donor_f recipient_f shock f_min gamma : W) :
     MachineWord.toNat (routeAidSpec donor_f recipient_f shock f_min gamma) =
@@ -186,7 +209,7 @@ theorem routeAidSpec_toNat_eq {W : Type} [MachineWord W]
   exact Nat.mod_eq_of_lt (Abstract.shifted_target_lt (MachineWord.toNat_lt donor_f)
     (MachineWord.toNat_lt recipient_f) (MachineWord.toNat_lt f_min))
 
-/-- Residue semantics coincide with `ℕ` semantics for the source update. -/
+/-- The giver's word, read as a number, for every input. -/
 theorem routeAidDonorSpec_toNat_eq {W : Type} [MachineWord W]
     (donor_f recipient_f f_min : W) :
     MachineWord.toNat (routeAidDonorSpec donor_f recipient_f f_min) =
@@ -196,7 +219,7 @@ theorem routeAidDonorSpec_toNat_eq {W : Type} [MachineWord W]
   simp only [routeAidDonorSpec, effectiveTransfer_eq_unbounded, MachineWord.toNat_ofNat]
   exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) (MachineWord.toNat_lt donor_f))
 
-/-- The target update never returns a value below the floor. -/
+/-- The result for the receiver is never below the floor, by definition. -/
 theorem routeAidSpec_floor {W : Type} [MachineWord W]
     (donor_f recipient_f shock f_min gamma : W) :
     MachineWord.toNat f_min ≤
@@ -204,7 +227,22 @@ theorem routeAidSpec_floor {W : Type} [MachineWord W]
   rw [routeAidSpec_toNat_eq]
   exact Nat.le_max_left _ _
 
-/-- The pair total is preserved on residues of any width when the buffer absorbs the shock. -/
+/-- If the buffer covers the shock, the pair's total goes up by exactly what the receiver still lacks
+    to the floor after the move: units that nobody gives. -/
+theorem routeAid_pair_total_lift {W : Type} [MachineWord W]
+    (donor_f recipient_f shock f_min gamma : W)
+    (hHeal : MachineWord.toNat shock ≤ MachineWord.toNat gamma) :
+    MachineWord.toNat (routeAidDonorSpec donor_f recipient_f f_min) +
+        MachineWord.toNat (routeAidSpec donor_f recipient_f shock f_min gamma) =
+      MachineWord.toNat donor_f + MachineWord.toNat recipient_f +
+        (MachineWord.toNat f_min - (MachineWord.toNat recipient_f +
+          effectiveTransfer donor_f recipient_f f_min)) := by
+  rw [effectiveTransfer_eq_unbounded, routeAidDonorSpec_toNat_eq, routeAidSpec_toNat_eq]
+  have h := Abstract.two_halfGap_le (MachineWord.toNat donor_f) (MachineWord.toNat recipient_f)
+  omega
+
+/-- If the receiver is at or above the floor and the buffer covers the shock, the pair keeps its
+    total. -/
 theorem routeAid_pair_total {W : Type} [MachineWord W]
     (donor_f recipient_f shock f_min gamma : W)
     (hRecFloor : MachineWord.toNat f_min ≤ MachineWord.toNat recipient_f)
@@ -212,26 +250,11 @@ theorem routeAid_pair_total {W : Type} [MachineWord W]
     MachineWord.toNat (routeAidDonorSpec donor_f recipient_f f_min) +
         MachineWord.toNat (routeAidSpec donor_f recipient_f shock f_min gamma) =
       MachineWord.toNat donor_f + MachineWord.toNat recipient_f := by
-  rw [routeAidDonorSpec_toNat_eq, routeAidSpec_toNat_eq]
-  exact Abstract.pair_total_preserved _ _ _ _ _ hRecFloor hHeal
-
-/-- The target update equals the abstract mutual-aid step at the recipient. -/
-theorem routeAidSpec_eq_mutualAidStep {W : Type} [MachineWord W] {ι : Type u} [DecidableEq ι]
-    (u v : ι) (hNe : u ≠ v) (F : ι → W) (shock f_min gamma : W)
-    (hFloor : ∀ i, MachineWord.toNat f_min ≤ MachineWord.toNat (F i))
-    (hHeal : MachineWord.toNat shock ≤ MachineWord.toNat gamma) :
-    MachineWord.toNat (routeAidSpec (F u) (F v) shock f_min gamma) =
-      CosmicCovenant.Network.mutualAidStep
-        (MachineWord.toNat f_min) (fun i => MachineWord.toNat (F i)) u v v := by
-  have hv := hFloor v
-  rw [routeAidSpec_toNat_eq]
-  simp only [CosmicCovenant.Network.mutualAidStep,
-    Abstract.guardedShift_target (MachineWord.toNat f_min) (fun i => MachineWord.toNat (F i)) hNe,
-    Abstract.shiftAmount]
+  rw [routeAid_pair_total_lift donor_f recipient_f shock f_min gamma hHeal]
   omega
 
 -- ------------------------------------------------------------------------------
--- Whole-state refinement: residue execution equals the abstract dynamics
+-- Whole states
 -- ------------------------------------------------------------------------------
 
 section Refinement
@@ -240,7 +263,35 @@ open CosmicCovenant.Abstract
 
 variable {W : Type} [MachineWord W] {ι : Type u} [DecidableEq ι]
 
-/-- Shock-free residue update of a whole state for the route `u → v`. -/
+/-- One move with a shock on a whole state of words, for the route `u → v`. -/
+def routeShockStep (f_min shock gamma : W) (F : ι → W) (u v : ι) : ι → W :=
+  fun k =>
+    if k = u then routeAidDonorSpec (F u) (F v) f_min
+    else if k = v then routeAidSpec (F u) (F v) shock f_min gamma
+    else F k
+
+/-- **One step, every input.** For `u ≠ v`, `routeShockStep` read as numbers is one mutual-aid step
+    with a shock. No account need be at the floor, and the shock may exceed the buffer. -/
+theorem routeShockStep_toNat (f_min shock gamma : W) (F : ι → W) {u v : ι} (hNe : u ≠ v) :
+    (fun k => MachineWord.toNat (routeShockStep f_min shock gamma F u v k)) =
+      Network.mutualAidShockStep (MachineWord.toNat f_min) (MachineWord.toNat shock)
+        (MachineWord.toNat gamma) (fun i => MachineWord.toNat (F i)) u v := by
+  funext k
+  show MachineWord.toNat (routeShockStep f_min shock gamma F u v k) =
+    perturbedShift _ _ _ _ u v k
+  unfold routeShockStep
+  by_cases hku : k = u
+  · rw [if_pos' hku, perturbedShift_other _ _ _ _ _ _ (fun h => hNe (hku.symm.trans h)), hku,
+      guardedShift_source, routeAidDonorSpec_toNat_eq]
+    rfl
+  · by_cases hkv : k = v
+    · rw [if_neg' hku, if_pos' hkv, hkv, routeAidSpec_toNat_eq, perturbedShift_target,
+        guardedShift_target _ _ hNe]
+      rfl
+    · rw [if_neg' hku, if_neg' hkv, perturbedShift_other _ _ _ _ _ _ hkv,
+        guardedShift_other _ _ _ _ hku hkv]
+
+/-- One move without a shock on a whole state of words, for the route `u → v`. -/
 def routeStep (f_min : W) (F : ι → W) (u v : ι) : ι → W :=
   fun k =>
     if k = u then routeAidDonorSpec (F u) (F v) f_min
@@ -248,12 +299,13 @@ def routeStep (f_min : W) (F : ι → W) (u v : ι) : ι → W :=
       routeAidSpec (F u) (F v) (MachineWord.ofNat 0) f_min (MachineWord.ofNat 0)
     else F k
 
-/-- Residue execution of a whole routing schedule. -/
+/-- The moves of a schedule on words, one after another. -/
 def routeSweep (f_min : W) : List (ι × ι) → (ι → W) → (ι → W)
   | [], F => F
   | (u, v) :: rest, F => routeSweep f_min rest (routeStep f_min F u v)
 
-/-- One residue step, read through `toNat`, is exactly one abstract guarded shift. -/
+/-- If every value is at or above the floor, one move on words, read as numbers, is one guarded
+    move. -/
 theorem routeStep_toNat (f_min : W) (F : ι → W) (u v : ι)
     (hF : ∀ i, MachineWord.toNat f_min ≤ MachineWord.toNat (F i)) (k : ι) :
     MachineWord.toNat (routeStep f_min F u v k) =
@@ -284,7 +336,8 @@ theorem routeStep_floor (f_min : W) (F : ι → W) (u v : ι)
   rw [routeStep_toNat f_min F u v hF i]
   exact guardedShift_lower_bound _ _ hF u v i
 
-/-- A residue sweep, read through `toNat`, is exactly the abstract sweep. -/
+/-- If every value starts at or above the floor, a sweep on words, read as numbers, is a sweep on
+    numbers. -/
 theorem routeSweep_toNat (f_min : W) :
     ∀ (pairs : List (ι × ι)) (F : ι → W),
       (∀ i, MachineWord.toNat f_min ≤ MachineWord.toNat (F i)) →
@@ -308,7 +361,7 @@ theorem routeSweep_floor (f_min : W) :
   | (u, v) :: rest, F, hF =>
       routeSweep_floor f_min rest (routeStep f_min F u v) (routeStep_floor f_min F u v hF)
 
-/-- Iterated residue sweeps, read through `toNat`, are exactly iterated abstract sweeps. -/
+/-- The same for any number of sweeps. -/
 theorem iter_routeSweep_toNat (f_min : W) (pairs : List (ι × ι)) :
     ∀ (k : Nat) (F : ι → W),
       (∀ i, MachineWord.toNat f_min ≤ MachineWord.toNat (F i)) →
@@ -323,7 +376,7 @@ theorem iter_routeSweep_toNat (f_min : W) (pairs : List (ι × ι)) :
       rw [iter_routeSweep_toNat f_min pairs k _ (routeSweep_floor f_min pairs F hF),
         routeSweep_toNat f_min pairs F hF]
 
-/-- Residue execution conserves the total on `L`, for every register width. -/
+/-- If every value starts at or above the floor, a sweep on words keeps the total, for every width. -/
 theorem routeSweep_sumOver_toNat {L : List ι} (hL : L.Nodup) (f_min : W) (pairs : List (ι × ι))
     (hS : Supported L pairs) (F : ι → W)
     (hF : ∀ i, MachineWord.toNat f_min ≤ MachineWord.toNat (F i)) :
@@ -332,30 +385,24 @@ theorem routeSweep_sumOver_toNat {L : List ι} (hL : L.Nodup) (f_min : W) (pairs
   rw [routeSweep_toNat f_min pairs F hF]
   exact sweep_sumOver hL _ pairs hS _
 
-/-- Residue execution reaches a balanced state within half the excess energy, for every
-    register width; along the way no value wraps around (the `toNat` images coincide with
-    the unbounded dynamics). -/
+/-- If every value starts at or above the floor, then for every width the state on words is balanced
+    from sweep `E / 2` on, with `E` the starting excess: every scheduled giver holds at most one unit
+    more than its receiver. -/
 theorem routeSweep_reaches_balanced {L : List ι} (hL : L.Nodup) (f_min : W)
     (pairs : List (ι × ι)) (hS : Supported L pairs) (F : ι → W)
-    (hF : ∀ i, MachineWord.toNat f_min ≤ MachineWord.toNat (F i)) :
-    ∃ k, k ≤ excessPotential L (fun i => MachineWord.toNat (F i)) / 2 ∧
-      ∀ e ∈ pairs,
-        MachineWord.toNat (iter (routeSweep f_min pairs) k F e.1) ≤
-          MachineWord.toNat (iter (routeSweep f_min pairs) k F e.2) + 1 := by
-  obtain ⟨k, hk, hfix⟩ := sweep_stabilises_excess hL (MachineWord.toNat f_min) pairs hS
-    (fun i => MachineWord.toNat (F i))
-  have hEq := iter_routeSweep_toNat f_min pairs k F hF
-  have hFloor := iter_preserves (sweep (MachineWord.toNat f_min) pairs)
-    (fun g => ∀ i, MachineWord.toNat f_min ≤ g i)
-    (sweep_lower_bound _ pairs) k _ hF
-  have hBal := (sweep_eq_self_iff_balanced hL _ pairs hS _ hFloor).1 hfix
-  refine ⟨k, hk, fun e he => ?_⟩
-  have h := hBal e he
-  rw [← hEq] at h
+    (hF : ∀ i, MachineWord.toNat f_min ≤ MachineWord.toNat (F i)) {k : Nat}
+    (hk : excessPotential L (fun i => MachineWord.toNat (F i)) / 2 ≤ k) :
+    ∀ e ∈ pairs,
+      MachineWord.toNat (iter (routeSweep f_min pairs) k F e.1) ≤
+        MachineWord.toNat (iter (routeSweep f_min pairs) k F e.2) + 1 := by
+  intro e he
+  have h := sweep_reaches_balanced hL (MachineWord.toNat f_min) pairs hS
+    (fun i => MachineWord.toNat (F i)) (fun i _ => hF i) hk e he
+  rw [← iter_routeSweep_toNat f_min pairs k F hF] at h
   exact h
 
-/-- **Refinement.** Iterated residue sweeps are exactly iterated abstract sweeps, as states of
-    `W`: each register holds `ofNat` of the unbounded value. -/
+/-- **Words and numbers agree.** If every value starts at or above the floor, then after any number
+    of sweeps each word is `ofNat` of the number that the sweeps on `ℕ` give. -/
 theorem iter_routeSweep_eq (f_min : W) (pairs : List (ι × ι)) (k : Nat) (F : ι → W)
     (hF : ∀ i, MachineWord.toNat f_min ≤ MachineWord.toNat (F i)) :
     iter (routeSweep f_min pairs) k F =
@@ -370,8 +417,8 @@ theorem iter_routeSweep_eq (f_min : W) (pairs : List (ι × ι)) (k : Nat) (F : 
       (iter (sweep (MachineWord.toNat f_min) pairs) k (fun j => MachineWord.toNat (F j)) i)
   rw [← h, MachineWord.ofNat_toNat]
 
-/-- A residue state is fixed by a residue sweep exactly when its `toNat` image is fixed by the
-    abstract sweep. -/
+/-- If every value is at or above the floor, a sweep leaves a state of words unchanged exactly when
+    the sweep on `ℕ` leaves its numbers unchanged. -/
 theorem routeSweep_eq_self_iff (f_min : W) (pairs : List (ι × ι)) (F : ι → W)
     (hF : ∀ i, MachineWord.toNat f_min ≤ MachineWord.toNat (F i)) :
     routeSweep f_min pairs F = F ↔
@@ -388,21 +435,21 @@ theorem routeSweep_eq_self_iff (f_min : W) (pairs : List (ι × ι)) (F : ι →
 end Refinement
 
 -- ------------------------------------------------------------------------------
--- C ABI: each extern symbol is defined by its specification
+-- Definitions that compiled code replaces by calls of C functions
 -- ------------------------------------------------------------------------------
 
-/-- C entry point; its Lean definition is `guardToolCallSpec`. -/
+/-- In Lean this is `guardToolCallSpec`; compiled code calls the C function `ccp_guard_tool_call`. -/
 @[extern "ccp_guard_tool_call"]
 def ccpGuardToolCall
     (current_f current_harm impact_delta shock b s p f_min h_max xi_max gamma : USize) : Bool :=
   guardToolCallSpec current_f current_harm impact_delta shock b s p f_min h_max xi_max gamma
 
-/-- C entry point; its Lean definition is `routeAidSpec`. -/
+/-- In Lean this is `routeAidSpec`; compiled code calls the C function `ccp_route_aid`. -/
 @[extern "ccp_route_aid"]
 def ccpRouteAid (donor_f recipient_f shock f_min gamma : USize) : USize :=
   routeAidSpec donor_f recipient_f shock f_min gamma
 
-/-- C entry point; its Lean definition is `routeAidDonorSpec`. -/
+/-- In Lean this is `routeAidDonorSpec`; compiled code calls the C function `ccp_route_aid_donor`. -/
 @[extern "ccp_route_aid_donor"]
 def ccpRouteAidDonor (donor_f recipient_f f_min : USize) : USize :=
   routeAidDonorSpec donor_f recipient_f f_min
@@ -420,14 +467,6 @@ theorem ccpRouteAid_eq (donor_f recipient_f shock f_min gamma : USize) :
 theorem ccpRouteAidDonor_eq (donor_f recipient_f f_min : USize) :
     ccpRouteAidDonor donor_f recipient_f f_min = routeAidDonorSpec donor_f recipient_f f_min :=
   rfl
-
-theorem ccpGuardToolCall_nash
-    (current_f current_harm impact_delta shock b s p f_min h_max xi_max gamma : USize)
-    (hOk : ccpGuardToolCall current_f current_harm impact_delta shock b s p f_min h_max
-      xi_max gamma = true) :
-    CosmicCovenant.payoff .Defect .Care b.toNat s.toNat p.toNat ≤
-      CosmicCovenant.payoff .Care .Care b.toNat s.toNat p.toNat :=
-  guardToolCallSpec_nash _ _ _ _ _ _ _ _ _ _ _ hOk
 
 theorem ccpRouteAid_floor (donor_f recipient_f shock f_min gamma : USize) :
     f_min.toNat ≤ (ccpRouteAid donor_f recipient_f shock f_min gamma).toNat :=

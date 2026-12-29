@@ -1,213 +1,142 @@
-# Cosmic Covenant Protocol (RFC-0001) — machine-checked
+# Fair Flows: Lean 4 theorems about sharing whole units above a floor
 
-A zero-dependency Lean 4 formalization (core library only, no Mathlib) of cooperative
-resource redistribution: conservation, lower bounds, a quadratic potential, convergence,
-equilibria, shock absorption, fixed-width execution and a positional codec — together with a
-reference C implementation proved equal to its Lean specification.
+This is a library of theorems, checked by Lean 4 with no other library, about one rule: whoever holds
+more gives half the difference, rounded down, to someone who holds less, but never goes below a floor to
+do it. A second, separate part is about the sandpile of Bak, Tang and Wiesenfeld. With the theorems come
+example programs that use the rule, simulations and explanations; the Lean library is named
+`CosmicCovenant`.
 
-Checked with **Lean 4.14.0** and **Lean 4.36.0**. Every declaration depends at most on the
-standard axioms `propext` and `Quot.sound` (no `Classical.choice`, no `sorry`, no native
-evaluation); the build fails otherwise.
+**Who made this.** AI agents (Claude, made by Anthropic) wrote the proofs, the code and these pages over
+many sessions. Phil, who is not an expert in Lean, gave the ideas, the questions and the direction; some
+early ideas and drafts also came from conversations with other AI tools ([more](START_HERE.md)).
 
-## Layout
+**What has been checked.** Lean checks that each proof fits its statement. It does not check that these
+pages describe the statements rightly, and no expert has checked that yet. If you find a sentence that says
+more than its theorem, please open an issue.
 
-Part I proves everything in neutral mathematical terms; Part II restates it in the RFC-0001
-vocabulary as short corollaries; Part III translates it back into the two concrete
-arithmetics — base-10 numerals computed by hand and base-2 words computed by a `w`-bit machine;
-Part IV extracts design formulas for builders, tested by the simulations in `sim/`.
+## What is known already
 
-| Module | Contents |
-|---|---|
-| **Part I — abstract core** | |
-| `Algebra` | ordered monoids, `foldSum`, permutation invariance, choice-free `if_pos'`/`if_neg'` |
-| `Abstract.Quadratic` | shift identity for `x² + y²`, `2ay ≤ a² + y²`, bracket `(2q+1)x ≤ x² + q(q+1)` |
-| `Abstract.Iteration` | `iter`, stabilisation under an ℕ-valued potential, minimum-drop bounds, stall lemma |
-| `Abstract.Sums` | `sumOver`, **local update lemmas**, Cauchy–Schwarz in ℕ, excess potential |
-| `Abstract.Shift` | `shift`, bounded `guardedShift`, clipped `perturbedShift` and its exact accounting |
-| `Abstract.Sweep` | sweeps: conservation, bounds, convergence (`Σf²/2`, excess/2), fixed points = balanced |
-| `Abstract.Schedules` | arbitrary (adversarial) step orders: bounded work; fair schedules reach balance; volume against moves `2V² ≤ m·E(f)` in any order (`two_runVolume_sq_le`); `V² = m·Σd²` exactly when every productive step moved the same amount (`runVolume_sq_eq_iff`) |
-| `Abstract.Profile` | complete schedules: values `⌊S/n⌋`/`⌈S/n⌉`, counts, minimal `Σf²` |
-| `Abstract.Mean` | distance from the exact mean: `\|n·f i − S\| < n` (complete), `≤ n·D` (diameter `D`) |
-| `Abstract.Spread` | two-way walks bound the spread at equilibrium; the bound is attained on every path by a staircase (`diameter_law_tight`) |
-| `Abstract.Relabel` | sweeps commute with bijective relabelling |
-| `Abstract.Averaging` | exact pairwise averaging (rational dynamics in integer coordinates) |
-| `Abstract.Integers` | ℤ-valued states reduce to the ℕ dynamics by translation |
-| `Abstract.Residues` | bounded arithmetic agrees with ℕ below the modulus |
-| `Abstract.Digits` | radix-`R` digit sequences ↔ `[0, Rᴷ)` |
-| **Part II — protocol vocabulary** | |
-| `Protocol.Game` | stage game, Nash/Pareto, unique strict equilibrium, grim-trigger repeated game |
-| `Protocol.Network` | populations, mutual aid, schedules, shock streams, sanctuary resilience |
-| `Protocol.Outcomes` | any-order bound, fair streams, outcome profile, exact mean |
-| `Protocol.FFI` | `MachineWord` residues, overflow-safe updates, whole-state refinement, C entry points |
-| `Protocol.Codec` | quaternary byte and `ByteArray` codecs |
-| `Compat` | former names as deprecated aliases |
-| **Part III — human and machine arithmetic** | |
-| `Representations.Numerals` | positional numerals in any base `b ≥ 2`; decimal and binary; last `K` digits = `n mod bᴷ` |
-| `Representations.Columns` | column addition and subtraction with carries/borrows (any base), borrow flag = comparison, wrap-around = ten's/two's complement, short division, halving = right shift in binary, `halfGap` and the transfer by hand, the full adder |
-| `Representations.Machine` | `w`-bit registers (`BitVec w`): every protocol operation written as `ccp.c` does equals its ℕ formula for **every** width (no overflow), bridges to `UInt64`/`UInt32`/`USize` and the C entry points, register sweeps, identities that survive overflow, a conserved wrap-around checksum |
-| `Representations.Examples` | 27 worked base-10/base-2 examples, generated from `report/spec.py` |
-| **Part IV — design formulas** | |
-| `Applications.Design` | exact dissipation law `Q(after) + 2t(x−y−t) = Q(before)` and lifetime balance `E_k + D_k = E₀`; lifetime traffic bound `2Σt ≤ 2Σt² ≤ E₀` with parity correction; minimal deterring sanction `P* = S ∸ rB` (tight); register sizing `S < 2^(w+k)`; single-change detection by the wrap-around checksum |
-| **Part V — Covenant Relay** | |
-| `Applications.Relay` | store-and-forward messaging with a bounded copy budget (binary spray-and-wait as the guarded move with floor 1): copies conserved, holders keep a copy, hand-overs bounded in any order; wrap-around sequence numbers compare correctly. Simulated in `sim/relay_sim.py`; described in `docs/Covenant-Relay.pdf` |
-| **Part VI — system rules** | |
-| `Applications.System` | the rules `system/` is tested against: credits conserved, floor kept, no starvation (`rebalance_fair`); grants keep one copy and never pass the midpoint |
-| **Part VII — parallel moves** | |
-| `Applications.Parallel` | guarded moves on disjoint pairs commute (`guardedShift_comm`, `sweep_swap`): simultaneous transfers between separate pairs are covered |
-| **Part VIII — commons** | |
-| `Applications.Commons` | lossy transfers (`lossy_ledger`: after + lost = before; floor kept; pair energy still falls) and protected accounts (`protected_never_decreases`); toolkit in `commons/` |
-| **Part IX — reserve** | |
-| `Applications.Reserve` | who pays for the floor: sharing alone cannot create one (`short_total_leaves_someone_below`); the shortfall is the exact price (`topUp_ledger`) and nothing cheaper works (`shortfall_least`); after the top-up every floor theorem applies (`topUp_then_sweep_floor`). Filling it: a levy in proportion to what each holds above the floor, which pushes no payer below it (`levy_le_excess`), with an outside backstop that pays the group's gap plus at most one unit of rounding per account (`backstopDraw_le`); how long a backstop lasts (`backstop_lasts`, `backstop_runs_out`). For a good that can be copied, such as a message or a proof, the floor needs no payer: it is reachable exactly when one holder already has it (`spread_floor_iff`) The largest promise a reserve can keep: raising the floor never lowers its price (`shortfall_mono`), so every reserve has a greatest floor it pays in full, and one unit more fails (`largest_kept_floor`, `next_floor_breaks`). |
-| **Part X — sandpile** | |
-| `Applications.Sandpile` | the Bak-Tang-Wiesenfeld sandpile on an `N × N` grid, self-contained: a potential whose weighted sum drops by at least 4 with every legal topple, so a run of `S` topples has `S ≤ psiH / 4` (`cert01_lyapunov_descent`); legal topples at two sites commute (`topple_comm`), and for whole runs the pile settles one way: two legal runs that settle it topple every cell equally often and end at `stabilize N z` (`least_action`, `stabilization_unique`, `settles_to_stabilize`); a stabiliser proved to end in a stable configuration (`stabilize_sound`); a burning test whose passing configurations return to themselves (`cert03_dhar_burning_soundness`, with `IsRecurrent` as defined in the file); no cell reaches `2^62 - 1` on grids up to `2^29` (`cert02_dynamic_overflow_immunity`). |
-| `Tests.KernelTests` / `Tests.Audit` | closed instances by `decide`, `#guard_msgs` checks, axiom audit |
-| `Tests.ReportNumerals` / `Tests.ReportNames` | every numeral printed in the report denotes its value; every cited theorem exists |
+We claim no new mathematics. The rule is studied as discrete load balancing (Ghosh and Muthukrishnan 1996;
+Rabani, Sinclair and Wanka 1998) and as quantized consensus (Kashyap, Başar and Srikant 2007); in economics
+one move is a Pigou-Dalton transfer. Bounds logarithmic in the amounts are known for related rules (Nedić
+et al. 2009; Dinitz, Dolev and Kumar 2020). Halving the copies of a message, when the other device has none,
+is binary spray and wait (Spyropoulos, Psounis and Raghavendra 2005 and 2008), and what one copy can promise is
+in Ramanathan, Basu and Krishnan (2007). That a sandpile settles in one way goes back to Dhar (1990) and to
+Björner, Lovász and Shor (1991). That the burning test finds the recurrent piles is due to Dhar (1990) and to Majumdar and Dhar
+(1992). Bou-Rabee's [laplacian-growth-lean](https://github.com/nitromannitol/laplacian-growth-lean) (Lean 4
+with Mathlib) has machine-checked proofs of these sandpile facts for wide classes of directed graphs. Our
+search was short, and some of these papers we know only from others that cite them
+([which](START_HERE.md#3-what-each-check-shows)). The headers of the main Lean files give the sources in detail.
 
-`c/ccp.c` is the reference C implementation of the three entry points; `c/cbmc_harness.c`
-proves it equal to the Lean specifications; `DiffTest.lean` tests it against them.
+## The main results
 
-## System software (`system/`)
+Accounts `1 … n` hold whole numbers with total `S`, and `c` is the floor. `E = Σf² − ⌊S²/n⌋` measures how
+uneven the start is. A *sweep* makes the moves of a fixed list of pairs, giver first, one after another.
+*Settled* means that another sweep changes nothing.
 
-Pure-Python, deterministic, integer-only software built on the proved rules; see `docs/HANDBOOK.md`.
-`covenant_kernel.py` is a task kernel with capabilities, conserved credits rebalanced by the guarded
-move, and a hash-chained log. `covenant_messenger.py` adds end-to-end encryption (standard primitives
-from the `cryptography` package), signed copy grants and the Kind Delivery rules.
-`covenant_witness.py` classifies observed relay claims as verified, unverifiable or contradicted,
-identically for every observer. `python3 system/tests.py` runs 13,053 checks. The code is tested
-against the theorems, not itself proved, and has had no security review.
+**Sharing** (`Abstract`)
 
-## Licence, pledge and phone page
+- **Total and floor.** In any order of moves the total stays `S`, and an account that starts with `x` never
+  holds less than `min(c, x)`: `run_sumOver`, `run_floor`.
+- **It stops.** In any order at most `⌊E/2⌋` moves carry anything: `productiveCount_le`.
+- **It stops sooner for large amounts.** If chains of at most `D` scheduled pairs lead from every account to
+  every other, `p` pairs are listed, all amounts are below `2^w` and `n ≤ 2^j`, the state is settled after
+  `18·n·D²·p·(2w + j)` sweeps: `sweep_settled_bits`.
+- **Where it stops.** A state is settled exactly when every scheduled giver holds at most `c`, or at most one
+  unit more than its receiver: `sweep_eq_self_iff_stuck_or_close`.
+- **Every pair scheduled, in both directions.** If `n·c ≤ S`, after `⌊E/2⌋` sweeps every account holds
+  `⌊S/n⌋` or one more, and exactly `S mod n` hold one more: `sweep_reaches_profile`. Sweeps bring everyone to the floor if and only if
+  `n·c ≤ S`: `sweep_reaches_floor_iff`.
+- **Only some pairs scheduled.** Let chains of at most `D` scheduled pairs, each from giver to receiver, lead from
+  every account to every other. From a start at or above the floor, the final gap is at most `D`:
+  `sweep_reaches_spread_le`. If no smaller `D` will do for the chains, none will do for the gap: some settled state
+  has a gap of `D` (`settled_gap_le_iff`).
+- **Losses on the way.** If transfers lose any part of what is sent, all that is ever sent is still at most
+  `n` times what the accounts held above the floor at the start: `Commons.lossySent_le_above`.
+- **Registers.** A sweep written with `w`-bit register operations gives the same numbers as the sweep on whole
+  numbers, for every `w` and every start: `Machine.toNat_sweepBV`.
 
-`LICENSE`: CC0-1.0, a public-domain dedication: free for any use, and no one claims ownership. `PLEDGE.md`: a voluntary promise made and witnessed
-with the signed-claims tool; not a licence condition. `phone/covenant-pocket-witness.html`: a
-self-contained page that tests the rules on a phone (98,066 cases) and draws them.
+**Passing on copies of a message** (`Applications/Relay`, `Applications/Timetable`)
 
-## Companion report
+- Let a rule see all meetings so far but none to come, and let at most `L` devices hold the message at a time.
+  Among `L + 2` devices or more, some list of `L + 1` meetings defeats it, although a chain of meetings led to
+  the addressee: `limited_copies_miss`.
+- Among at most `L + 1` devices, with `L ≥ 1`, some such rule never misses: `small_group_misses_nobody`. With
+  the meetings known ahead, one copy is enough wherever a chain of meetings leads: `one_copy_iff`.
 
-`report/build/main.pdf` (57 pages) gives each of the 234 documented theorems its base-10 and
-base-2 formula, works 27 examples and catalogues all 437 theorems with their formal statements.
-It is generated with the Lean checks from one source: `report/spec.py` (examples, computed by the
-reference implementation `report/mirror.py`) and `report/entries.py` (translations).
-`scripts/report.sh` regenerates everything, fails if the committed Lean files are stale, if a cited
-name does not exist or if a documented theorem has no translation, and typesets the PDF with
-XeLaTeX when available.
+**The sandpile on an `N × N` grid** (`Applications/Sandpile…`)
 
-## Simulations and the primer
+A cell with four grains or more may topple, one grain to each side; a run is *legal* if every topple in it is allowed
+when its turn comes.
 
-`sim/simulate.py` (exact integers, fixed seed, about 6 s) runs 380 randomized and adversarial
-executions on complete, star, grid, ring and random networks and asserts every proved formula on
-every run; it exits non-zero on any violation. Results are in `sim/results.json`. The primer
-*Fair Flows* presents the ten design formulas, the simulations and speculative applications.
+- From `G` grains no legal run has more than `G(N + 1)²/8` topples: `legal_run_length_le`.
+- Two legal runs that settle the same pile topple every cell equally often and end alike:
+  `Sandpile.stabilization_unique`, and `Sandpile.Graph.stabilization_unique` for any set of sites.
+- With no grains counted off the grid, a pile passes Dhar's burning test if and only if it is recurrent,
+  that is, stable and able to come back from wherever dropping grains and settling can lead: `burning_iff_recurrent`.
+- If a legal run after adding grains gives the same pile back, nothing was added or at least `4N` grains were:
+  `returns_gain`. We did not find this stated elsewhere; it is a short step from known lemmas.
 
-## Companion guide
+**Base 3**
 
-`guide/build/main.pdf` (18 pages) explains the primer portion by portion for a college reader:
-significance, historical and scientific context, proof sketches, pitfalls and exercises with answers.
-`scripts/guide.sh` regenerates its figures from exact simulations, re-checks every number, exercise
-answer and Lean name it quotes (`guide/checks.py`), and typesets it.
+- If a number with `d` digits in base `b` costs `b·d`, then for writing more than 65,536 different numbers no
+  base costs less than base 3: `base_three_is_cheapest`. Hayes (2001) states without proof that this holds for
+  all but finitely many sizes.
 
-## Verify
+The [handbook](docs/HANDBOOK.md) lists the rest: a two-player game, who pays for a floor, moves at the same time,
+arithmetic by hand.
 
-**One command, any OS:** `python3 verify.py` (see `START_HERE.md`). It needs only Python 3.8+,
-uses Lean, a C compiler, XeLaTeX and CBMC when present, reports every step as PASS/SKIP/FAIL and
-writes `verify-report.json`. `docker build -t cosmic-covenant . && docker run --rm cosmic-covenant`
-runs the full tier in a pinned environment. The commands below are the individual steps.
+## What is not proved
 
+- **Nothing about the world.** The theorems are arithmetic on whole numbers. They prove nothing about people,
+  policy, economics, security or the behaviour of any AI system. Words such as *care*, *dignity* and *mutual aid*
+  in the Lean files are names for terms in inequalities.
+- **Reaching the floor when only some pairs are scheduled.** With chains of at most `D` pairs as above, we prove that
+  sweeps bring everyone to the floor if `S` is at least `n·(c + D − 1)` (`sweep_reaches_floor_of_total`). With fewer
+  than `n·c` units somebody stays below it. Between the two we have no theorem. If everyone starts at or above the
+  floor, it never limits a move (`sweep_floor_idle`).
+- **Which account gets the extra unit.** That can depend on the order of the moves.
+- **Overlapping moves.** Moves at the same moment are covered only if they share no account
+  (`sweep_eq_allAtOnce`). A giver who acts on old news is not covered.
+- **The programs.** No theorem is about the C file `c/ccp.c` or the Python programs. The C file is tested against the
+  Lean definitions on 10.4 million cases, and the model checker CBMC finds it equal, for all 64-bit inputs, to a copy
+  of those definitions written in C by hand. For a receiver below the floor it does more than the rule: it lifts it
+  to the floor with units that nobody gave.
+- **The simulations** are models with stated assumptions. Nothing here has been tried on real radios, batteries or
+  funds, and the programs that use cryptography have had no security review.
+
+## Check it
 
 ```sh
-lake build CosmicCovenant Tests      # library + kernel tests + axiom audit
-lake build difftest && .lake/build/bin/difftest
-scripts/report.sh                    # report sources in sync, coverage, names, PDF
-python3 sim/simulate.py              # simulations; fails if a proved formula is violated
-scripts/verify.sh                    # all of the above + single-file check
-LEAN4CHECKER=… CBMC=… scripts/verify.sh   # also kernel replay and CBMC proofs
-python3 scripts/amalgamate.py > CosmicCovenant_all.lean   # one standalone file
+python3 verify.py
 ```
 
-## Main results (Part I name → Part II name)
+This needs Python 3.8 or later, and [elan](https://github.com/leanprover/elan) for Lean. It says `VERIFIED` only if Lean
+checked every proof on your machine and the axiom audit passed; the steps it skipped are named. To run Lean alone, use
+`lake build`.
 
-Statements about equilibria, fairness, the outcome profile and the exact mean assume every
-account starts at or above the floor `c` (`∀ i, c ≤ f i`).
+For the sandpile there is one page to read, [Review/Sandpile/Challenge.lean](Review/Sandpile/Challenge.lean): the
+definitions and five claims. On Linux, with `bubblewrap` and Lean 4.36.0 installed
+(`elan toolchain install leanprover/lean4:v4.36.0`), this checks that the library proves exactly those. It changes no
+file of the bundle:
 
-* **Conservation, floor, descent** — `sumOver_guardedShift`, `guardedShift_lower_bound`,
-  `guardedShift_drop_or_eq` → `mutualAidStep_totalMass`, `_floor`, `_systemEnergy_le`.
-* **Equilibria** — `sweep_eq_self_iff_balanced`: fixed points are exactly the states with
-  `f u ≤ f v + 1` on every scheduled pair → `scheduleStep_fixed_iff_balanced`.
-  With no assumption on the state (`sweep_eq_self_iff_stuck_or_close`): fixed points are
-  exactly the states where every scheduled pair has `f u ≤ c` or `f u ≤ f v + 1`.
-* **Convergence** — within `Σf²/2` and within `(Σf² − (Σf)²/n)/2` sweeps
-  (`sweep_stabilises_half`, `sweep_stabilises_excess`).
-* **Any order** — `productiveCount_le`: however steps are chosen, at most `excess/2` of them
-  move anything. **Fairness** — `fair_run_reaches_balanced`, `run_stays_of_balanced`.
-* **Outcome profile** — `sweep_reaches_profile`, `countVal_eq`, `sqSumOver_le_of_profile`:
-  complete schedules end at `⌊S/n⌋`/`⌈S/n⌉` with exactly `S mod n` rounded up, at minimal
-  `Σf²`, independent of schedule order and labelling. **Exact mean** — `sweep_reaches_mean`.
-* **Shocks** — exact accounting `sumOver_perturbedShift`; streams lose at most their net shock;
-  `mutualAidShockStep_eq_of_resilience` connects `sanctuary_shock_healing` to the dynamics.
-* **Game** — `strict_nash_iff_care`: mutual Care is the unique strict symmetric equilibrium
-  (mutual Defect is only weak); `grim_deviation_unprofitable` / `_profitable`: defecting with
-  `r` rounds left pays exactly when `S > P + r·B`.
-* **Fixed width** — `iter_routeSweep_eq`: residue execution of any width equals the unbounded
-  dynamics, as register states; `routeAid_pair_total`, `routeAidSpec_floor`.
-* **Beyond ℕ** — `intSweep_eq` (ℤ by translation), `sqSumOver_averageStep` (exact averaging
-  lowers the potential by exactly half the squared gap).
-* **By hand and by circuit** — `ofDigits_transfer`: the transfer `min (x ∸ c) (halfGap x y)`
-  computed with column subtraction, the borrow test and short division is correct in every
-  base; `subColumns_borrow_iff` (the borrow flag is the comparison), `subColumns_wrap`
-  (ten's/two's complement), `shortDiv_binary` (halving is a right shift), `column_eq_fullAdder`.
-* **Registers** — `toNat_sweepBV`: a sweep written with `w`-bit register operations equals the
-  ℕ sweep for every width and every state, so registers never overflow; `regSum_sweepBV`
-  (wrap-around checksum conserved); `sq_shift_identity_reg`, `parallelogram_reg` (identities
-  hold modulo `2^w` even when squares overflow); `ccpRouteAid_toBitVec` (the C entry point is
-  the bit-level program).
+```sh
+elan run leanprover/lean4:v4.36.0 lake comparator --config Review/Sandpile/comparator.json --paranoid
+```
 
-## Dictionary
+The library builds with Lean 4.14.0 and 4.36.0. Every declaration depends at most on the axioms `propext` and
+`Quot.sound`, and a build from scratch fails otherwise. The audit counts 1063 theorems and
+627 definitions on 4.14.0, and 1719 and 915 on 4.36.0; that includes tests and what Lean generates.
+821 theorems are written in the source; 48 of them keep former names and 42 are worked examples.
 
-| Protocol term | Abstract concept |
+## Where to go next
+
+| | |
 |---|---|
-| observer / frame independence | invariance under list permutation and relabelling |
-| population, agents | duplicate-free list `L : List ι` |
-| flourishing state, total mass | `f : ι → ℕ`, `sumOver L f` |
-| system energy (Lyapunov) | `sqSumOver L f = Σ (f i)²` |
-| transfer / mutual aid | `shift` / `guardedShift` |
-| dignity floor | uniform lower bound `c ≤ f i` |
-| shock, sanctuary buffer | perturbation `e`, buffer `b`, clipped at the bound |
-| routing schedule, epoch | `sweep` over index pairs, `iter` |
-| equilibrium / network diameter | `f u ≤ f v + 1` on pairs / length of two-way walks |
-| machine word | residues `< 2 ^ w` |
-| reserve, levy, backstop | `topUp` pays each account `c ∸ f i`; `levy` takes `⌊(f i ∸ c)·m / E⌋`; `backstopDraw` is the remainder |
-| Care / Defect | `s ≤ p → (b + s) − p ≤ b` in a truncated ordered monoid |
+| [START_HERE.md](START_HERE.md) | How to read, run and check everything, and what is in each folder |
+| [docs/Fair-Flows-primer.md](docs/Fair-Flows-primer.md) | The rule in ten formulas, with their conditions |
+| [docs/Covenant-Relay.md](docs/Covenant-Relay.md) | What a relay with a limited number of copies can and cannot promise |
+| [docs/HANDBOOK.md](docs/HANDBOOK.md) | One reference for the theorems and the programs |
+| [VERIFICATION.md](VERIFICATION.md) | The record of checks |
 
-## Conventions
-
-* Part II names follow `<operation>_<property>`, one fact per lemma
-  (`mutualAidStep_floor`, `scheduleStep_totalMass`, …).
-* Lemmas are written to be stable across Lean versions (e.g. `List.mem_cons.mpr` instead of
-  `List.mem_cons_self`, own `if_pos'`), so the same source builds on 4.14.0 and 4.36.0.
-
-## Limits
-
-* Final states depend on schedule order (a kernel test exhibits two orders); what is
-  order-independent is proved: totals, convergence bounds, equilibrium conditions and, on
-  complete schedules, the outcome profile.
-* Below the floor those statements do not apply: with floor 5 and two accounts holding 3 and 0,
-  no move is allowed, so the state is fixed without being balanced and never reaches the
-  outcome profile (a kernel test exhibits it; `sweep_eq_self_iff_stuck_or_close` says exactly
-  which states are fixed). Part IX is about getting above the floor.
-* Asymptotic convergence of exact (rational) averaging needs limits and is not formalized;
-  core Lean has no ℚ or ℝ.
-* The C proofs cover `c/ccp.c`; another C implementation should be re-checked with
-  `scripts/cbmc.sh` and `difftest`. CBMC checks the 64-bit build (`size_t` = 64 bits).
-* Part III's register theorems cover the arithmetic of `ccp.c` at every width; the C source
-  itself is tied to Lean by `difftest` and CBMC, not by a Lean proof about C.
-* Part IX says what a floor costs and proves the levy-then-backstop rule that pays it. It does
-  not model where the backstop comes from, and it treats funding as separate rounds between
-  sharing sweeps, not interleaved with single moves.
-* Part X defines `IsRecurrent` by the burning test's own return to the starting configuration.
-  It is not proved equal to the usual definition of a recurrent state of the sandpile Markov
-  chain. It is tested equal on 1 × 1, 2 × 2 and 3 × 3 grids: `sandpile/tests.py` finds that the
-  burning test accepts exactly the states reachable from the full grid by adding grains and
-  stabilising (4, 192 and 100,352 of them, the determinant of the grid Laplacian each time).
-  Part X uses nothing from Parts I to IX and is not connected to them by a theorem.
-* States are functions, so evaluating long runs is exponential in nesting depth; this
-  affects `decide`/`#eval` on concrete instances, not the proofs.
+Everything is dedicated to the public domain under CC0-1.0 ([LICENSE](LICENSE)).

@@ -1,8 +1,12 @@
-/* The three Lean specifications (FFI.guardToolCallSpec, FFI.routeAidSpec, FFI.routeAidDonorSpec)
-   transcribed into C with their ℕ arithmetic carried out in unsigned 128-bit integers. All inputs
-   are below 2^64 and every intermediate value stays below 2^66, so the 128-bit arithmetic is exact
-   ℕ arithmetic; `% WMOD` is MachineWord.ofNat (reduction modulo 2^64). Shared by the CBMC harness
-   (c/cbmc_harness.c) and the portable self-test (c/selftest.c). Requires GCC or Clang (64-bit). */
+/* A copy in C, made by hand, of the three Lean definitions guardToolCallSpec, routeAidSpec and
+   routeAidDonorSpec (CosmicCovenant/Protocol/FFI.lean). c/cbmc_harness.c and c/selftest.c compare
+   c/ccp.c with it. No tool compares this copy with the Lean text: read the two side by side. A
+   mistake made both here and in ccp.c would pass both. DiffTest.lean does without this file: it
+   compares ccp.c with the Lean definitions themselves, but only on test cases.
+
+   The arithmetic of the natural numbers is done in unsigned 128-bit integers. The inputs are
+   below 2^64 and every intermediate value is below 2^66, so nothing wraps. `% WMOD` is
+   MachineWord.ofNat, reduction modulo 2^64. Requires GCC or Clang (64-bit). */
 #ifndef CCP_SPEC_H
 #define CCP_SPEC_H
 typedef __SIZE_TYPE__ size_t;
@@ -13,6 +17,8 @@ uint8_t ccp_guard_tool_call(size_t, size_t, size_t, size_t, size_t, size_t, size
                             size_t, size_t, size_t);
 size_t ccp_route_aid(size_t, size_t, size_t, size_t, size_t);
 size_t ccp_route_aid_donor(size_t, size_t, size_t);
+typedef struct { size_t donor, recipient; } ccp_accounts;
+ccp_accounts ccp_move(size_t, size_t, size_t, size_t, size_t);
 
 #define WMOD ((u128)1 << 64) /* 2 ^ bits for 64-bit size_t */
 

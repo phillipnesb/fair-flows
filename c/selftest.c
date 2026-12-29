@@ -1,9 +1,9 @@
-/* Portable self-test of c/ccp.c against the Lean specifications (transcribed in ccp_spec.h).
-   Needs only a 64-bit GCC or Clang and no C library headers:
+/* Portable self-test of c/ccp.c against c/ccp_spec.h, a copy in C, made by hand, of the Lean
+   definitions. Needs only a 64-bit GCC or Clang and no C library headers:
      cc -O2 -o selftest c/selftest.c c/ccp.c && ./selftest
-   Checks every combination of boundary values for the two routing functions, then millions of
-   pseudo-random cases (fixed seed) biased towards 0 and 2^64 - 1, where overflow bugs live.
-   Exit status 0 = no mismatch. CBMC (scripts/cbmc.sh) proves the same equalities for ALL inputs. */
+   Checks every combination of boundary values for the functions of one move, then millions of
+   pseudo-random cases (fixed seed), many of them near 0 and near 2^64 - 1, where an overflow would
+   show. Exit status 0 = no mismatch. scripts/cbmc.sh compares the same files for all inputs. */
 #include "ccp_spec.h"
 int printf(const char *, ...);
 
@@ -31,7 +31,11 @@ int main(void) {
   unsigned long long cases = 0, bad = 0;
   /* exhaustive over boundary values */
   for (size_t a = 0; a < NE; a++) for (size_t b = 0; b < NE; b++) for (size_t c = 0; c < NE; c++) {
-    cases++; bad += (u128)ccp_route_aid_donor(edges[a], edges[b], edges[c]) != spec_donor(edges[a], edges[b], edges[c]);
+    size_t x = edges[a], y = edges[b], f = edges[c];
+    ccp_accounts m = ccp_move(x, y, 0, f, 0);
+    cases += 2;
+    bad += (u128)ccp_route_aid_donor(x, y, f) != spec_donor(x, y, f);
+    bad += (u128)m.donor != spec_donor(x, y, f) || (u128)m.recipient != spec_route(x, y, 0, f, 0);
     for (size_t d = 0; d < NE; d++) for (size_t e = 0; e < NE; e++) {
       size_t df = edges[a], rf = edges[b], sh = edges[c], fm = edges[d], gm = edges[e];
       cases++; bad += (u128)ccp_route_aid(df, rf, sh, fm, gm) != spec_route(df, rf, sh, fm, gm);
@@ -46,13 +50,16 @@ int main(void) {
     size_t g[11];
     for (int k = 0; k < 11; k++) g[k] = pick();
     cases++;
-    bad += (ccp_guard_tool_call(g[0], g[1], g[2], g[3], g[4], g[5], g[6], g[7], g[8], g[9], g[10]) != 0) !=
+    bad += ccp_guard_tool_call(g[0], g[1], g[2], g[3], g[4], g[5], g[6], g[7], g[8], g[9],
+                               g[10]) !=
            spec_guard(g[0], g[1], g[2], g[3], g[4], g[5], g[6], g[7], g[8], g[9], g[10]);
   }
   /* the running example of the report: donor 40 helps recipient 12 above floor 10 */
-  cases += 2;
+  ccp_accounts m = ccp_move(40, 12, 1, 10, 4);
+  cases += 3;
   bad += ccp_route_aid(40, 12, 1, 10, 4) != 26;
   bad += ccp_route_aid_donor(40, 12, 10) != 26;
+  bad += m.donor != 26 || m.recipient != 26;
   printf("selftest: %llu cases, %llu mismatches\n", cases, bad);
   return bad != 0;
 }

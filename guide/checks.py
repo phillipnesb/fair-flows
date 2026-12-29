@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Recompute every number and exercise answer in the companion guide, and resolve every Lean
-name it cites against the library's declaration dump (report/build/decls.jsonl)."""
+"""Recompute the numbers and exercise answers of the companion guide, and look up every Lean name it
+cites in the list of the library's declarations (report/build/decls.jsonl). Historical remarks and
+the case count of the C tests are not checked here."""
 import json, math, os, re, sys, random
 from fractions import Fraction as Fr
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.join(HERE, '..')
 sys.path.insert(0, os.path.join(ROOT, 'report'))
-from mirror import sweep, hg, S, Q, E, col_tsub
+from mirror import sweep, hg, guarded_shift, S, Q, E
 ok = 0
 def check(cond, what):
     global ok
@@ -28,6 +29,21 @@ for _ in range(2000):
 h = {0: 4, 1: 0, 2: 0}
 check(E(L3, h) == 11 and Fr(16) - Fr(16, 3) == Fr(32, 3) and E(L3, h) - Fr(32, 3) == Fr(1, 3), 'ex 3.1')
 check(E([0, 1], {0: 1, 1: 0}) == 1, 'ex 3.2')
+# section 4: who holds the larger value depends on the order; the floor; the loss of a shocked move
+def settle(c, pairs, f):
+    while sweep(c, pairs, f) != f: f = sweep(c, pairs, f)
+    return [f[i] for i in sorted(f)]
+two = {0: 2, 1: 0, 2: 0}; rest = [(1, 0), (2, 0), (1, 2), (2, 1)]
+check(settle(0, [(0, 1), (0, 2)] + rest, two) == [1, 1, 0], 'one order ends at (1,1,0)')
+check(settle(0, [(0, 2), (0, 1)] + rest, two) == [1, 0, 1], 'another order ends at (1,0,1)')
+check(settle(5, [(0, 1), (1, 0)], {0: 3, 1: 0}) == [3, 0], 'floor 5: (3, 0) is settled')
+def shocks(c, reserve, f, es):          # each shock hits agent 1 after a move from 0 to 1
+    for e in es:
+        f = guarded_shift(c, f, 0, 1); used = min(reserve, e); reserve -= used
+        f[1] = max(c, f[1] - (e - used))
+    return f
+check(sum(shocks(0, 4, {0: 40, 1: 40}, [4, 4]).values()) == 76, 'a reserve of 4, two shocks of 4: 4 lost')
+check(sum(shocks(10, 0, {0: 12, 1: 12}, [5]).values()) == 22, 'a loss stops at the floor')
 # 4.1
 g = {0: 9, 1: 0, 2: 0}
 a = sweep(0, [(0, 1), (1, 2)], g); b = sweep(0, [(1, 2), (0, 1)], g)
@@ -70,6 +86,13 @@ st = {0: 11, 1: 10, 2: 12, 3: 10, 4: 12, 5: 11, 6: 10}
 check(all(st[u] <= st[v] + 1 for u, v in star) and max(st.values()) - min(st.values()) == 2, 'ex 6.3 star state')
 check(sweep(0, star, st) == st, 'ex 6.3 star state is a fixed point')
 check([max(9 - 5 * r, 0) for r in range(3)] == [9, 4, 0] and [max(4 - 5 * r, 0) for r in range(2)] == [4, 0], 'ex 6.4, F7 example')
+def cost(b, N):                         # digits times symbols for N different numbers
+    d = 1
+    while b ** d < N: d += 1
+    return b * d
+check((cost(2, 65536), cost(3, 65536)) == (32, 33), 'F10: 65,536 numbers cost 32 and 33')
+check(all(cost(3, N) <= cost(b, N) for N in [65537, 3 ** 11, 3 ** 11 + 1, 2 ** 18, 4 ** 9 + 1, 2 ** 64]
+          for b in range(2, 40)), 'F10: base 3 is not dearer above 65,536')
 check(2 ** 19 < 10 ** 6 <= 2 ** 20 and abs(2 ** -16 - 1.53e-5) < 1e-7, 'ex 6.5')
 check(1000 <= 2 ** 10 and 32 + 10 == 42, 'F8 example')
 digits = {b: next(d for d in range(1, 200) if b ** d >= 2 ** 64) for b in (2, 3, 4, 10)}
@@ -89,23 +112,28 @@ r = json.load(open(os.path.join(ROOT, 'sim', 'results.json')))
 s1 = r['s1']
 tr = [x['traf'] / (x['E0'] / 2) for x in s1]
 check(round(100 * min(tr), 1) == 98.8 and round(100 * max(tr), 1) == 99.8, 'F3 tightness 98.8-99.8%')
-vol = [x['vol'] / (x['E0'] / 2) for x in s1 if x['n'] == 64]
-check(round(100 * min(max(v for v, x in zip(vol, [y for y in s1 if y['n'] == 64]) if x['top'] == t) for t in ['complete']), 1) == 0.8, 'volume min of worst 0.8%')
-check(round(100 * max(vol), 1) == 2.2, 'volume worst 2.2%')
-check(sum(1 for x in s1 if x['spread'] == x['D']) == 118 and len(s1) == 300, '118 of 300')
+vol = [x['vol'] / (x['E0'] / 2) for x in s1]
+check((round(100 * min(vol), 1), round(100 * max(vol), 1)) == (0.6, 2.2), 'volume 0.6-2.2%')
+full = [x for x in s1 if x['spread'] == x['D']]
+check(len(full) == 118 and len(s1) == 300, '118 of 300')
+check(sum(1 for x in full if x['top'] in ('complete', 'star')) == 110, '110 on complete networks and stars')
+rg = [x['D'] - x['spread'] for x in s1 if x['top'] in ('ring', 'grid')]
+check(len(rg) == 120 and sum(1 for d in rg if d <= 1) == 45 and max(rg) == 8, '45 of 120, furthest 8 below')
+check(max(x['D'] for x in s1) == 32 and min(x['D'] for x in s1) == 1, 'diameters from 1 to 32')
 s2 = r['s2']
 check(max(x['ratio'] for x in s2 if x['mode'] == 'random') < 0.01 and max(x['ratio'] for x in s2 if x['mode'] == 'adversarial') < 0.06, 'F4 <1% random, <6% adversarial')
 s8 = {(x['order'], x['top'], x['n']): x for x in r['s8']}
 check(all(s8[('shuffled', 'complete', n)]['max_sweeps'] == 1 for n in (64, 128)), 'complete one sweep from 64')
-check(abs(s8[('shuffled', 'ring', 128)]['mean_sweeps'] - 450) < 6 and abs(s8[('lexicographic', 'ring', 128)]['mean_sweeps'] - 450) < 6, 'ring 128 about 450')
+ring = s8[('shuffled', 'ring', 128)]['mean_sweeps']
+check(round(ring) == 445 and 128 * 127 == 16256 and round(256 * ring, -3) == 114000, 'ring 128: 445 sweeps, 114,000 pairs')
 check(round(100 * r['s4']['8']['double'], 3) == 99.606 and round(100 * (1 - 2 ** -8), 3) == 99.609, 'checksum 99.606 vs 99.609')
 if r['s3'] is not None:                         # S3 needs NumPy; skipped without it
-    check(abs(r['s3']['float32'][-1][1] - 4.2e-8) < 0.1e-8, 'float32 drift 4.2e-8')
+    f32, f64 = r['s3']['float32'][-1][1], r['s3']['float64'][-1][1]
+    check(abs(f32 - 4.2e-8) < 0.1e-8 and f64 < f32 / 1000, 'float32 drift 4.2e-8, float64 far less')
 check(r['s1_violations'] == 0 and r['s2_violations'] == 0 and len(s1) + len(s2) == 380, '380 runs, 0 violations')
-# the simulator's move function agrees with the Lean-tested reference implementation
+# the simulator's move agrees with the copy of the Lean definitions in report/mirror.py
 sys.path.insert(0, os.path.join(ROOT, 'sim'))
 import simulate
-from mirror import guarded_shift
 for _ in range(20000):
     n = rng.randrange(2, 6); c = rng.randrange(0, 5)
     f = {i: rng.randrange(0, 60) for i in range(n)}; u, v = rng.randrange(n), rng.randrange(n)

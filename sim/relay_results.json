@@ -11,6 +11,7 @@
   {
    "n": 10,
    "messages": 600,
+   "carried": 539,
    "violations": 0,
    "max_handoffs": 10,
    "handoff_bound": 29,
@@ -26,6 +27,24 @@
     "median_latency_min": 0,
     "p90_latency_min": 3
    },
+   "every5": {
+    "delivery": 0.955,
+    "tx_per_msg": 27.701666666666668,
+    "median_latency_min": 70,
+    "p90_latency_min": 215
+   },
+   "every15": {
+    "delivery": 0.9383333333333334,
+    "tx_per_msg": 12.098333333333333,
+    "median_latency_min": 90,
+    "p90_latency_min": 255
+   },
+   "every30": {
+    "delivery": 0.845,
+    "tx_per_msg": 8.515,
+    "median_latency_min": 120,
+    "p90_latency_min": 270
+   },
    "relay": {
     "delivery": 1.0,
     "tx_per_msg": 9.745,
@@ -36,6 +55,7 @@
   {
    "n": 20,
    "messages": 600,
+   "carried": 491,
    "violations": 0,
    "max_handoffs": 10,
    "handoff_bound": 30,
@@ -51,6 +71,24 @@
     "median_latency_min": 0,
     "p90_latency_min": 2
    },
+   "every5": {
+    "delivery": 0.965,
+    "tx_per_msg": 37.02,
+    "median_latency_min": 45,
+    "p90_latency_min": 195
+   },
+   "every15": {
+    "delivery": 0.95,
+    "tx_per_msg": 17.423333333333332,
+    "median_latency_min": 60,
+    "p90_latency_min": 240
+   },
+   "every30": {
+    "delivery": 0.8816666666666667,
+    "tx_per_msg": 12.681666666666667,
+    "median_latency_min": 90,
+    "p90_latency_min": 270
+   },
    "relay": {
     "delivery": 1.0,
     "tx_per_msg": 10.22,
@@ -61,6 +99,7 @@
   {
    "n": 40,
    "messages": 600,
+   "carried": 382,
    "violations": 0,
    "max_handoffs": 10,
    "handoff_bound": 31,
@@ -76,6 +115,24 @@
     "median_latency_min": 0,
     "p90_latency_min": 2
    },
+   "every5": {
+    "delivery": 1.0,
+    "tx_per_msg": 49.276666666666664,
+    "median_latency_min": 15,
+    "p90_latency_min": 120
+   },
+   "every15": {
+    "delivery": 1.0,
+    "tx_per_msg": 26.91,
+    "median_latency_min": 30,
+    "p90_latency_min": 150
+   },
+   "every30": {
+    "delivery": 0.99,
+    "tx_per_msg": 21.155,
+    "median_latency_min": 30,
+    "p90_latency_min": 180
+   },
    "relay": {
     "delivery": 1.0,
     "tx_per_msg": 12.678333333333333,
@@ -86,6 +143,7 @@
   {
    "n": 80,
    "messages": 600,
+   "carried": 260,
    "violations": 0,
    "max_handoffs": 10,
    "handoff_bound": 32,
@@ -100,6 +158,24 @@
     "tx_per_msg": 37.615,
     "median_latency_min": 0,
     "p90_latency_min": 0
+   },
+   "every5": {
+    "delivery": 1.0,
+    "tx_per_msg": 77.52666666666667,
+    "median_latency_min": 0,
+    "p90_latency_min": 80
+   },
+   "every15": {
+    "delivery": 1.0,
+    "tx_per_msg": 42.52166666666667,
+    "median_latency_min": 0,
+    "p90_latency_min": 90
+   },
+   "every30": {
+    "delivery": 1.0,
+    "tx_per_msg": 34.425,
+    "median_latency_min": 0,
+    "p90_latency_min": 120
    },
    "relay": {
     "delivery": 1.0,

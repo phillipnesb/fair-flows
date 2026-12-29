@@ -17,7 +17,7 @@ function runChecks(){
   const group=(name,basis,fn)=>{let n=0,bad=0;const ck=c=>{n++;if(!c)bad++;};fn(ck);out.push({name,basis,cases:n,failed:bad});};
   group('Running example','Examples.ex_run_sweep',ck=>{const f=[40,12,20];ck(excess(f)===416);move(10,f,0,1);move(10,f,2,1);ck(f.join()==='26,26,20');ck(sum(f)===72&&excess(f)===24);});
   group('Conservation and floor (F1)','sweep_sumOver, sweep_lower_bound',ck=>{for(let i=0;i<2000;i++){const n=2+r(6),c=r(20),f=Array.from({length:n},()=>c+r(300)),S=sum(f);for(let k=0;k<12;k++)move(c,f,r(n),r(n));ck(sum(f)===S);ck(Math.min(...f)>=c);}});
-  group('Exact dissipation (F2)','transfer_dissipation',ck=>{for(let i=0;i<3000;i++){const f=[r(500),r(500)],x=f[0],y=f[1],q=sq(f),t=move(0,f,0,1);ck(sq(f)+2*t*(x-y-t)===q);if(t)ck(sq(f)+2<=q);}});
+  group('Exact dissipation (F2)','sq_transfer',ck=>{for(let i=0;i<3000;i++){const f=[r(500),r(500)],x=f[0],y=f[1],q=sq(f),t=move(0,f,0,1);ck(sq(f)+2*t*(x-y-t)===q);if(t)ck(sq(f)+2<=q);}});
   group('Convergence clock (F4)','productiveCount_le',ck=>{for(let i=0;i<400;i++){const n=2+r(6),f=Array.from({length:n},()=>r(120)),E=excess(f),res=settle(0,f,complete(n));ck(res.prod<=Math.floor(E/2));}});
   group('Fair shares','System.rebalance_fair',ck=>{for(let i=0;i<500;i++){const n=1+r(8),T=r(500),f=fairShares(T,n),q=Math.floor(T/n);ck(sum(f)===T);ck(f.every(v=>v===q||v===q+1));ck(f.filter(v=>v===q+1).length===T%n);}});
   group('Diameter law (F5)','sweep_reaches_spread_le',ck=>{for(let i=0;i<300;i++){const n=3+r(8),f=Array.from({length:n},()=>r(200)),p=[];for(let k=0;k<n;k++){p.push([k,(k+1)%n]);p.push([(k+1)%n,k]);}settle(0,f,p);ck(Math.max(...f)-Math.min(...f)<=Math.floor(n/2));ck(p.every(([u,v])=>f[u]<=f[v]+1));}});

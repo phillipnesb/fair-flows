@@ -1,0 +1,6 @@
+{
+  "challenge_module": "Review.Sandpile.Challenge",
+  "solution_module": "Review.Sandpile.Solution",
+  "theorem_names": ["Sandpile.it_settles", "Sandpile.how_long", "Sandpile.one_way", "Sandpile.least_action", "Sandpile.burning_test"],
+  "permitted_axioms": ["propext", "Quot.sound"]
+}

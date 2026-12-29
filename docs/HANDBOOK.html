@@ -4,8 +4,8 @@
   <meta charset="utf-8" />
   <meta name="generator" content="pandoc" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
-  <meta name="dcterms.date" content="2026-11-30" />
-  <title>Cosmic Covenant Handbook</title>
+  <meta name="dcterms.date" content="2026-12-29" />
+  <title>Fair Flows — Handbook</title>
   <style>
     html {
       color: #1a1a1a;
@@ -162,7 +162,6 @@
       margin: 0 0.8em 0.2em -1.6em;
       vertical-align: middle;
     }
-    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
     /* CSS for syntax highlighting */
     pre > code.sourceCode { white-space: pre; position: relative; }
     pre > code.sourceCode > span { line-height: 1.25; }
@@ -231,32 +230,40 @@
 </head>
 <body>
 <header id="title-block-header">
-<h1 class="title">Cosmic Covenant Handbook</h1>
-<p class="subtitle">One reference for everything in the bundle: what it
-is, what is proved, how to run it, and where it stops</p>
-<p class="date">30 November 2026</p>
+<h1 class="title">Fair Flows — Handbook</h1>
+<p class="subtitle">One reference for the library and its programs: what
+is proved, how to run it, and where it stops</p>
+<p class="date">29 December 2026</p>
 </header>
 <h1 id="what-this-is">1. What this is</h1>
-<p>Cosmic Covenant is a machine-checked theory of sharing a conserved
-resource fairly and safely, plus working software built on it.
-Everything rests on one rule, the <em>guarded move</em>: a holder with
-more gives half the difference to a holder with less, but never drops
-below a floor.</p>
-<pre><code>t = min(x - c, hg(x, y))        hg(x, y) = (x - y) div 2  if y + 2 &lt;= x,  else 0</code></pre>
-<p>From that rule the Lean 4 library proves conservation, a guaranteed
-minimum, convergence, where the system settles, and that fixed-width
-machine arithmetic never overflows. The software then uses the same rule
-three times: to share processor credits between tasks (the kernel), to
-share copies of a message between radios (the relay and messenger), and
-as the yardstick an observer checks traffic against (the witness).</p>
-<p><strong>One command verifies the bundle:</strong>
-<code>python3 verify.py</code> (Section 10).</p>
-<p><strong>Why it exists.</strong> Sharing goes wrong in familiar ways:
-someone is drained, something is quietly skimmed, nobody can check. The
-aim here is modest and concrete: rules for sharing whose promises can be
-checked by anyone, and tools small enough to read in an afternoon.</p>
+<blockquote>
+<p><strong>Who made this, and what has been checked.</strong> AI agents
+(Claude, made by Anthropic) wrote the proofs, the code and this page. A
+person gave the ideas, the questions and the direction, and is not an
+expert in Lean. Lean has checked that each proof fits its statement. No
+expert has yet checked that the statements say what this page says they
+do.</p>
+</blockquote>
+<p>This is a Lean 4 library of theorems about one rule for sharing whole
+units, the <em>guarded move</em>, with example programs that use it. A
+holder with more gives half the difference, rounded down, to a holder
+with less, but never goes below a floor to do so.</p>
+<pre><code>t = min(max(x - c, 0), hg(x, y))        hg(x, y) = (x - y) div 2  if y + 2 &lt;= x,  else 0</code></pre>
+<p>The library proves that the total stays the same, that nobody at or
+above the floor is taken below it, that the moves come to an end, and
+what the amounts then look like. It also proves that a move worked out
+in fixed-width registers gives the same numbers. The programs use the
+rule to share processor credits between tasks (the kernel), to share
+copies of a message between devices (the relay and the messenger), and
+to check signed statements about such copies (the witness). A separate
+part, Part X, is about the sandpile. Most of this mathematics is known;
+Section 11 says under what names.</p>
+<p><strong>One command:</strong> <code>python3 verify.py</code> runs the
+standard checks: the Python tests, the C self-test and Lean.
+<code>--tier full</code> adds five more. It says VERIFIED only if Lean
+checked the proofs (Section 10).</p>
 <h2 id="how-much-to-trust-each-part">How much to trust each part</h2>
-<p>Every claim in this bundle carries one of four labels.</p>
+<p>The tables of this handbook use these labels.</p>
 <table>
 <colgroup>
 <col style="width: 50%" />
@@ -276,8 +283,7 @@ checked by anyone, and tools small enough to read in an afternoon.</p>
 </tr>
 <tr class="even">
 <td>Tested</td>
-<td>Asserted by code on every verification run; failures stop the
-run</td>
+<td>Checked by a program on many cases; not proved</td>
 </tr>
 <tr class="odd">
 <td>Simulated</td>
@@ -310,13 +316,15 @@ measurement</td>
 <tr class="odd">
 <td>I Abstract core</td>
 <td><code>Abstract/</code></td>
-<td>The mathematics of the guarded move</td>
+<td>The mathematics of the guarded move; base 3
+(<code>Radix</code>)</td>
 <td>Proved</td>
 </tr>
 <tr class="even">
 <td>II Protocol</td>
 <td><code>Protocol/</code></td>
-<td>The same results in protocol vocabulary; the care game</td>
+<td>The same results in the words of mutual aid; shocks and reserves; a
+two-player game, which no theorem connects with the rule</td>
 <td>Proved</td>
 </tr>
 <tr class="odd">
@@ -328,26 +336,28 @@ measurement</td>
 <tr class="even">
 <td>IV Design formulas</td>
 <td><code>Applications/Design</code></td>
-<td>Dissipation law, traffic bound, minimal sanction, sizing,
+<td>Dissipation law, traffic bound, least sanction, sizing,
 checksum</td>
 <td>Proved</td>
 </tr>
 <tr class="odd">
 <td>V Relay</td>
-<td><code>Applications/Relay</code></td>
-<td>Store-and-forward messaging with a copy budget</td>
-<td>Proved rules; simulated performance</td>
+<td><code>Applications/Relay</code>,
+<code>Applications/Timetable</code></td>
+<td>Counting the copies of a message; what a relay can promise with and
+without a timetable</td>
+<td>Proved; performance simulated</td>
 </tr>
 <tr class="even">
 <td>VI System rules</td>
 <td><code>Applications/System</code></td>
-<td>The rules the software below must obey</td>
+<td>The rules that the programs below are tested against</td>
 <td>Proved</td>
 </tr>
 <tr class="odd">
 <td>VII Parallel moves</td>
 <td><code>Applications/Parallel</code></td>
-<td>Moves on disjoint pairs commute</td>
+<td>Pairs that share no holder may move all at once</td>
 <td>Proved</td>
 </tr>
 <tr class="even">
@@ -359,59 +369,72 @@ checksum</td>
 <tr class="odd">
 <td>IX Reserve</td>
 <td><code>Applications/Reserve</code></td>
-<td>What a floor costs when someone starts below it, and who pays</td>
+<td>What it costs to lift everyone to a floor, and who pays</td>
 <td>Proved</td>
 </tr>
 <tr class="even">
 <td>X Sandpile</td>
-<td><code>Applications/Sandpile</code></td>
-<td>Toppling on a grid always stops, in any order, without overflow</td>
-<td>Proved; stands apart from I to IX</td>
+<td><code>Applications/Sandpile</code>, <code>SandpileRecurrence</code>,
+<code>SandpileReturn</code>, <code>SandpileGraph</code></td>
+<td>Toppling on a square grid stops, and the order does not matter; the
+burning test finds the recurrent piles; what it takes to get the same
+pile back</td>
+<td>Proved; uses nothing from I to IX</td>
 </tr>
 <tr class="odd">
 <td>Commons toolkit</td>
 <td><code>commons/</code></td>
 <td>Fair shares, pool, microgrid, steward, funding the floor, signed
 claims</td>
-<td>Tested against IV, VIII and IX</td>
+<td>Tested against I, II, IV, VI, VIII and IX</td>
 </tr>
 <tr class="even">
 <td>Kernel</td>
 <td><code>system/</code> kernel</td>
-<td>Deterministic task kernel with conserved credits and
+<td>Deterministic task kernel with a fixed total of credits and
 capabilities</td>
 <td>Tested against VI</td>
 </tr>
 <tr class="odd">
 <td>Messenger</td>
 <td><code>system/</code> messenger</td>
-<td>Encrypted messaging, signed copy grants, Kind Delivery</td>
+<td>Sealed messages, signed copy grants, Kind Delivery; a library, not
+an app</td>
 <td>Tested against V and VI</td>
 </tr>
 <tr class="even">
 <td>Witness</td>
 <td><code>system/</code> witness</td>
-<td>Observer-independent assessment of relay traffic</td>
+<td>Sorts what signed relay frames say; same valid frames, same
+verdicts</td>
 <td>Tested against V and VI</td>
 </tr>
 <tr class="odd">
 <td>C implementation</td>
 <td><code>c/</code></td>
-<td>Reference C code for the guarded move</td>
-<td>Proved equal to the Lean specification by CBMC</td>
+<td>One move in C. Below the floor it does more than the rule: it lifts
+the receiver to the floor with units that nobody gave
+(<code>routeAid_pair_total_lift</code> says how many)</td>
+<td>Compared with the Lean definitions by difftest, and by CBMC with a C
+copy of them made by hand</td>
 </tr>
 </tbody>
 </table>
 <p>Lean paths are under <code>CosmicCovenant/</code>; the relay
 simulation is <code>sim/relay_sim.py</code>.</p>
 <p>Documents in <code>docs/</code>: the primer <em>Fair Flows</em>
-(start here for ideas), the companion guide (for students), <em>Human
-and Machine Arithmetic</em> (every theorem in base 10 and base 2),
-<em>Covenant Relay</em> (the messaging protocol), and this handbook.</p>
+(<code>Fair-Flows-primer.md</code>, ten formulas with their conditions),
+<em>Covenant Relay</em> (<code>Covenant-Relay.md</code>), the companion
+guide (for students), <em>Human and Machine Arithmetic</em> (the
+documented theorems in base 10 and base 2), the course, and this
+handbook.</p>
 <h1 id="the-mathematics-in-one-page">3. The mathematics in one page</h1>
-<p>For amounts f = (f1, …, fn), let S be the total, Q the sum of
-squares, and E = Q - (S*S div n). E is n times the variance up to
-rounding; it is 0 only when everyone holds the same.</p>
+<p>For n accounts with amounts f = (f1, …, fn), let c be the floor, S
+the total, Q the sum of squares, and E = Q - (S*S div n). E is n times
+the variance, rounded up; it is 0 only when everyone holds the same
+(<code>excessPotential_eq_zero_iff</code>). A <em>schedule</em> is a
+list of pairs, giver first; a <em>sweep</em> goes through it once;
+<em>settled</em> means that another sweep changes nothing.</p>
 <table>
 <colgroup>
 <col style="width: 18%" />
@@ -433,88 +456,126 @@ rounding; it is 0 only when everyone holds the same.</p>
 </tr>
 <tr class="even">
 <td>Floor</td>
-<td>nobody at or above c is pushed below c</td>
-<td><code>sweep_lower_bound</code></td>
+<td>an account that starts with x never holds less than min(c, x),
+whatever the others hold</td>
+<td><code>sweep_floor</code></td>
 </tr>
 <tr class="odd">
 <td>Descent</td>
-<td>each productive move lowers Q and E by at least 2</td>
+<td>a move that carries something lowers Q by at least 2</td>
 <td><code>guardedShift_drop_or_eq</code></td>
 </tr>
 <tr class="even">
 <td>Exact ledger</td>
-<td>E after k rounds + dissipation = E at the start</td>
+<td>E after k sweeps + dissipation = E at the start</td>
 <td><code>excess_iter_add_epochDissipation</code></td>
 </tr>
 <tr class="odd">
 <td>Clock</td>
-<td>at most E div 2 productive moves, in any order</td>
+<td>at most E div 2 moves carry anything, in any order</td>
 <td><code>productiveCount_le</code></td>
 </tr>
 <tr class="even">
-<td>Equilibrium</td>
-<td>settled exactly when every scheduled pair is within 1</td>
-<td><code>sweep_eq_self_iff_balanced</code></td>
+<td>Logarithmic clock</td>
+<td>if chains of at most D scheduled pairs join every two accounts, a
+schedule of p pairs has settled after 18*n*D*D*p*(2w + j) sweeps, for
+amounts below 2^w and n &lt;= 2^j</td>
+<td><code>sweep_settled_bits</code></td>
 </tr>
 <tr class="odd">
+<td>Settled</td>
+<td>settled exactly when every scheduled giver holds at most c, or at
+most 1 more than its receiver</td>
+<td><code>sweep_eq_self_iff_stuck_or_close</code></td>
+</tr>
+<tr class="even">
 <td>Profile</td>
-<td>complete schedule: everyone ends at S div n or S div n + 1</td>
+<td>every pair scheduled, both ways, S at least n*c: after E div 2
+sweeps everyone holds S div n or one more, and exactly S mod n hold one
+more</td>
 <td><code>sweep_reaches_profile</code></td>
+</tr>
+<tr class="odd">
+<td>Reaching the floor</td>
+<td>every pair scheduled, both ways: sweeps bring everyone to at least c
+exactly when S is at least n*c</td>
+<td><code>sweep_reaches_floor_iff</code></td>
 </tr>
 <tr class="even">
 <td>Diameter law</td>
-<td>final spread is at most the network diameter</td>
+<td>everyone starts at or above c: the final spread is at most D, as
+above; with every link scheduled both ways, D is the diameter</td>
 <td><code>sweep_reaches_spread_le</code></td>
 </tr>
 <tr class="odd">
-<td>No overflow</td>
-<td>register arithmetic equals exact arithmetic at every width</td>
+<td>Registers</td>
+<td>a sweep in w-bit register arithmetic gives the same numbers, for
+every w and every start</td>
 <td><code>Machine.toNat_sweepBV</code></td>
 </tr>
 <tr class="even">
 <td>Checksum</td>
-<td>a single changed register always changes the wrap-around sum</td>
-<td><code>regSum_ne_of_single_change</code></td>
+<td>changing exactly one register changes the wrap-around sum; moving
+units between registers does not</td>
+<td><code>regSum_ne_of_single_change</code>,
+<code>regSum_sweepBV</code></td>
 </tr>
 <tr class="odd">
-<td>Minimal sanction</td>
-<td>penalty S - r*B (truncated at 0) deters, nothing smaller does</td>
-<td><code>minimal_sanction_deters</code></td>
+<td>Least sanction</td>
+<td>toy game: with penalty S - r*B (0 if negative; here S is the gain, B
+the benefit of a round) one defection with r rounds left pays no more
+than caring, and with less it pays more. To make it pay strictly less
+takes (S + 1) - r*B, for B &gt; 0. A penalty that is the same in every
+round must be at least S</td>
+<td><code>minimal_sanction_deters</code>,
+<code>below_minimal_sanction_pays</code>,
+<code>strict_sanction_iff</code>,
+<code>care_best_reply_to_grim_iff</code></td>
 </tr>
 <tr class="even">
-<td>Parallel moves</td>
-<td>moves on disjoint pairs give the same result in either order</td>
-<td><code>Parallel.guardedShift_comm</code></td>
+<td>Moves at once</td>
+<td>if no two pairs share a holder, making all moves at once gives the
+same as one after another</td>
+<td><code>Parallel.sweep_eq_allAtOnce</code></td>
 </tr>
 </tbody>
 </table>
-<p>Running example used throughout: (40, 12, 20) with floor 10 becomes
-(26, 26, 20); the total stays 72 and E falls from 416 to 24.</p>
+<p>If everyone starts at or above the floor, the floor never limits a
+move and the rule is the rule with floor 0
+(<code>sweep_floor_idle</code>). It matters when someone starts below
+it: with floor 5, two accounts holding 3 and 0 are settled, and three
+apart.</p>
+<p>Running example: (40, 12, 20) with floor 10, where the first and the
+third may give to the second, becomes (26, 26, 20). The total stays 72
+and E falls from 416 to 24. Nobody is scheduled to give to the third, so
+it stays 6 behind.</p>
 <h1 id="the-kernel">4. The kernel</h1>
-<p><strong>Purpose.</strong> A small operating-system core that people’s
-programs and autonomous agents can use the same way, on any machine that
-runs Python 3. It is a kernel core, not a full operating system: it has
-no device drivers, file system or hardware boot. It runs as a library on
-a host.</p>
+<p><strong>Purpose.</strong> A small task kernel in plain Python, for
+study. It has no device drivers, file system or hardware boot; it runs
+as a library inside one Python process.</p>
 <p><strong>Design.</strong></p>
 <ul>
 <li><em>Tasks</em> are Python generators. A task asks for a service by
 yielding a request: <code>('send', cap, msg)</code>,
 <code>('recv',)</code>, <code>('spawn', fn, name)</code>,
 <code>('give', cap, to_cap)</code>, <code>('yield',)</code>.</li>
-<li><em>Capabilities</em> are unforgeable tokens. A task can only send
-to a mailbox it holds a capability for. There is no global namespace to
-abuse; authority is passed explicitly.</li>
-<li><em>Credits.</em> Every step costs one credit. Spent credits return
-to a pool. At the start of each epoch the pool and all tasks are
-rebalanced with the guarded move over every pair.</li>
-<li><em>Determinism.</em> Integers only, no clock, no randomness, no
-threads. The same inputs give the same run everywhere.</li>
-<li><em>Log.</em> Every event is appended to a hash-chained log. Two
-observers who compare one hash know they saw the same history. Observers
+<li><em>Capabilities</em> are tokens that the kernel hands out, each for
+one mailbox. The kernel refuses a send unless it made the token and the
+task has been given it. This catches mistakes, not attacks.</li>
+<li><em>Credits.</em> Every step costs one credit, however long it
+takes. Spent credits return to a pool. At the start of each epoch the
+pool and all tasks are rebalanced with the guarded move over every
+pair.</li>
+<li><em>Determinism.</em> Whole numbers only, no clock, no randomness,
+no threads. Tasks that are themselves deterministic give the same run
+everywhere.</li>
+<li><em>Log.</em> Spawns, sends (who to whom, not what), gives, exits,
+refusals and rebalances are logged, each record hashed with the one
+before. Observers whose last hashes agree hold the same log. Observers
 can attach <em>taps</em> that receive each record.</li>
 </ul>
-<p><strong>Guarantees.</strong></p>
+<p><strong>What holds.</strong> The theorems are about the rule; the
+program is tested.</p>
 <table>
 <colgroup>
 <col style="width: 50%" />
@@ -522,31 +583,42 @@ can attach <em>taps</em> that receive each record.</li>
 </colgroup>
 <thead>
 <tr class="header">
-<th>Guarantee</th>
+<th>Statement</th>
 <th>Basis</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
-<td>The credit total never changes</td>
-<td>Proved: <code>System.rebalance_conserves</code>; asserted every
-epoch</td>
+<td>The number of credits never changes</td>
+<td>Proved for the rule: <code>System.rebalance_conserves</code>; the
+code is tested</td>
 </tr>
 <tr class="even">
-<td>Rebalancing never pushes an account below the floor</td>
-<td>Proved: <code>System.rebalance_floor</code></td>
+<td>Rebalancing does not take an account that is at or above the floor
+below it</td>
+<td>Proved for the rule: <code>System.rebalance_floor</code>;
+tested</td>
 </tr>
 <tr class="odd">
-<td>Every task starts each epoch with S div n or S div n + 1 credits: no
-starvation, even beside a task that never yields</td>
-<td>Proved: <code>System.rebalance_fair</code>; tested</td>
+<td>If the total covers the floor for every account, each of the n
+accounts (the pool counts) starts an epoch with S div n or S div n + 1
+credits</td>
+<td>Proved for the rule: <code>System.rebalance_fair</code>; tested</td>
 </tr>
 <tr class="even">
-<td>A send without a valid capability is denied and logged</td>
-<td>Tested (forged and non-capability values)</td>
+<td>If there is also at least one credit per account, every account gets
+one</td>
+<td>Proved for the rule: <code>System.rebalance_no_starvation</code>.
+The kernel refuses a new task that the total could not cover;
+tested</td>
 </tr>
 <tr class="odd">
-<td>Same inputs, same log hash</td>
+<td>A send without a capability that the task holds is refused and
+logged</td>
+<td>Tested</td>
+</tr>
+<tr class="even">
+<td>Same inputs, same log hash, for deterministic tasks</td>
 <td>Tested</td>
 </tr>
 </tbody>
@@ -559,18 +631,22 @@ class="sourceCode python"><code class="sourceCode python"><span id="cb2-1"><a hr
 <span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>k <span class="op">=</span> Kernel(total_credits<span class="op">=</span><span class="dv">100</span>)</span>
 <span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>k.spawn(hello, <span class="st">&#39;hello&#39;</span>)</span>
 <span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(k.run())          <span class="co"># the log hash</span></span></code></pre></div>
-<p><strong>Limits.</strong> Python generators share one address space,
-so isolation relies on tasks using only the request interface; a hostile
-Python task can break out. Real isolation needs a host mechanism
-(processes, WebAssembly, a hypervisor). The kernel code itself is
-tested, not proved.</p>
+<p><strong>Limits.</strong> A task that loops without yielding stops the
+whole kernel, and so does an error in a task. Tasks share one address
+space with the kernel, so a hostile task can break out; real isolation
+needs a host mechanism (processes, WebAssembly, a hypervisor). The code
+has had no security review.</p>
 <h1 id="the-relay">5. The relay</h1>
-<p><strong>Problem.</strong> Today’s LoRa mesh radios deliver a message
-only if a chain of radios is in range when it is sent.</p>
-<p><strong>Rule.</strong> If the normal flood is not acknowledged, the
-sender stores the message with a budget of 8 copies. A holder with x
-copies meeting a device with y copies grants t = min(x - 1, hg(x, y))
-and keeps the rest. A holder in range of the destination delivers.</p>
+<p><strong>Problem.</strong> A message has to reach somebody, and no
+chain of radios leads there at the moment.</p>
+<p><strong>Rule.</strong> If a flood does not arrive, the sender keeps
+the message with a budget of L copies, 8 in the examples. A holder with
+x copies meeting a device with y copies hands over t = min(max(x - 1,
+0), hg(x, y)). A holder that meets the addressee delivers. When the
+other device has no copy this is binary spray and wait (Spyropoulos,
+Psounis and Raghavendra 2005); between two holders that rule does
+nothing and this one evens them out, and we have no sign that this
+helps.</p>
 <table>
 <colgroup>
 <col style="width: 50%" />
@@ -578,23 +654,22 @@ and keeps the rest. A holder in range of the destination delivers.</p>
 </colgroup>
 <thead>
 <tr class="header">
-<th>Guarantee</th>
+<th>Proved about the counting</th>
 <th>Lean name</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
-<td>Never more than 8 copies in the network, in any order of
-meetings</td>
+<td>The number of copies stays the same, in any order of meetings</td>
 <td><code>Relay.copies_conserved</code></td>
 </tr>
 <tr class="even">
-<td>A holder never gives away its last copy</td>
+<td>A meeting never takes a holder’s last copy</td>
 <td><code>Relay.holders_keep_copies</code></td>
 </tr>
 <tr class="odd">
-<td>At most (L<em>L - L</em>L div n) div 2 hand-overs per message</td>
-<td><code>Relay.handoffs_le</code></td>
+<td>At most L*(L - 1) div 2 meetings move a copy: 28 for 8 copies</td>
+<td><code>Relay.handoffs_le_choose</code></td>
 </tr>
 <tr class="even">
 <td>Wrap-around sequence numbers compare correctly within half their
@@ -603,27 +678,70 @@ range</td>
 </tr>
 </tbody>
 </table>
-<p><strong>Simulated performance</strong> (model: devices walking in 100
-square km, 1.5 km radio range, no collisions): the relay delivered all
-2,400 messages within 6 hours; flooding at the default hop limit
-delivered 13 to 63 percent. The cost is delay: a median of 55 minutes
-with 10 devices. These numbers are a model, not a field test. Details:
-<code>docs/Covenant-Relay.pdf</code>.</p>
+<table>
+<colgroup>
+<col style="width: 50%" />
+<col style="width: 50%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Proved about what cannot be promised</th>
+<th>Lean name</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Among L + 2 devices or more, every rule that does not know the
+coming meetings and lets at most L devices hold the message can miss,
+although a chain of meetings led to the addressee</td>
+<td><code>Timetable.limited_copies_miss</code></td>
+</tr>
+<tr class="even">
+<td>Among L + 1 devices or fewer (L at least 1), some such rule never
+misses</td>
+<td><code>Timetable.small_group_misses_nobody</code></td>
+</tr>
+<tr class="odd">
+<td>With the meetings known ahead, one copy is enough wherever a chain
+of meetings leads</td>
+<td><code>Timetable.one_copy_iff</code></td>
+</tr>
+</tbody>
+</table>
+<p>None of these theorems models a lost transmission or a failing
+radio.</p>
+<p><strong>Simulated performance.</strong> In one model (devices walking
+in 100 square km, range 1.5 km, no collisions, no losses) the relay
+delivered all 2,400 messages within six hours. Five floods in five
+minutes delivered 13 to 63 percent, but a sender who repeats the flood
+every five minutes for the same six hours delivered 95.5 to 100 percent,
+with 2.8 to 3.9 times as many transmissions as the relay. So what the
+relay saves is airtime. What devices must send to notice each other is
+not counted. The price is delay: a median of 55 minutes with 10 devices.
+Nothing here has run on a radio. Details:
+<code>docs/Covenant-Relay.md</code>.</p>
 <h1 id="the-messenger">6. The messenger</h1>
-<p><strong>Security.</strong> The messenger uses only standard
-primitives from the widely used <code>cryptography</code> package:
-Ed25519 signatures, X25519 key agreement, HKDF-SHA256 and
-ChaCha20-Poly1305. A message is encrypted to the recipient with a fresh
-one-time key and signed by the sender. Relays carry ciphertext only.</p>
-<p>What is new is that <strong>every copy grant is signed</strong>. A
-grant states the giver, the receiver, a per-message grant number, how
-many copies the giver has received and given so far, and the amount.
-This closes the gap noted in the relay design: a relay can no longer lie
-about its copy count without producing signed evidence against itself
-(Section 7).</p>
-<p><strong>Kind Delivery.</strong> These are the “empathetic” rules.
-They are protocol rules that protect the people at both ends, each
-enforced in code and tested.</p>
+<p>The messenger is a small library, not an app. It seals messages,
+signs copy grants and decides whether a message notifies or waits.
+Nothing in it carries a frame from one device to another.</p>
+<p><strong>Security.</strong> The text is encrypted to the recipient
+with a fresh one-time key and the frame is signed by the sender, with
+Ed25519, X25519, HKDF-SHA256 and ChaCha20-Poly1305 from the
+<code>cryptography</code> package. The way they are combined was made up
+for this library and has <strong>had no security review</strong>: do not
+rely on it. Only the text is hidden. Whoever carries a frame can read
+who it is from, who it is for, its number, its copy budget, whether it
+is urgent, when it expires and how long the text is. A signed grant is
+also lasting evidence that two devices met.</p>
+<p><strong>Copy grants.</strong> Every hand-over of copies is signed. A
+grant states the giver, the receiver, a grant number, how many copies
+the giver says it has received and given so far, the receiver’s count as
+the giver was told it, and the amount. A relay that signs two statements
+which cannot both be right, or a grant that breaks a copy rule, leaves
+signed evidence. A relay that claims to have received more copies than
+it did, up to the budget, does not (Section 7).</p>
+<p><strong>Kind Delivery.</strong> Five rules for being considerate, for
+the program that uses this code. Tested.</p>
 <table>
 <colgroup>
 <col style="width: 50%" />
@@ -632,74 +750,69 @@ enforced in code and tested.</p>
 <thead>
 <tr class="header">
 <th>Rule</th>
-<th>What it means in practice</th>
+<th>What the code does</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
 <td>Honest status</td>
-<td>“Delivered” appears only after the recipient’s signed
-acknowledgement verifies. A forged or third-party acknowledgement
-changes nothing. Otherwise the status is queued, carried or expired</td>
+<td>A message becomes “delivered” only when an acknowledgement signed
+with the recipient’s key arrives. Until then it is queued, carried or
+expired</td>
 </tr>
 <tr class="even">
 <td>Honest estimates</td>
-<td>Delivery estimates come from the recorded simulation and are
-labelled as a model; outside the simulated range the answer is “unknown”
-rather than a guess</td>
+<td>An estimate is a figure from the recorded simulation, labelled as
+simulated; for a number of devices that was not simulated the answer is
+“unknown”</td>
 </tr>
 <tr class="odd">
 <td>Quiet hours</td>
-<td>Non-urgent messages wait silently during the recipient’s quiet
-hours</td>
+<td>A message that arrives in the recipient’s quiet hours is held, and
+handed over after they end</td>
 </tr>
 <tr class="even">
 <td>Urgency is a budget</td>
-<td>Each sender has a small number of urgent tokens per recipient per
-day, so “urgent” cannot override quiet hours without limit; tokens are
-conserved</td>
+<td>A sender on the recipient’s contact list has a few urgent tokens a
+day. Only an urgent message that spends one gets through in quiet hours.
+Other senders have none, so making new keys does not help</td>
 </tr>
 <tr class="odd">
 <td>Consent</td>
-<td>Read receipts are sent only if the recipient has turned them on</td>
+<td>A read receipt is made only if the recipient has turned receipts
+on</td>
 </tr>
 </tbody>
 </table>
-<p><strong>Limits.</strong> No forward secrecy beyond the one-time
-sender key: if a recipient’s long-term key is stolen, past messages to
-them can be read. No group messaging. No key-verification ceremony is
-provided; users must confirm public keys out of band. The code has
-<strong>not had an independent security review</strong> and should not
-protect anything important until it has.</p>
+<p><strong>Limits.</strong> If a recipient’s long-term key is stolen,
+past messages to them can be read. No group messages. Users must confirm
+each other’s public keys by another way.</p>
 <h1 id="the-witness">7. The witness</h1>
-<p><strong>Purpose.</strong> A lightweight agent that reads relay
-traffic and tells any independent observer which claims are verified,
-unverifiable or contradicted.</p>
-<p><strong>What it judges.</strong> Protocol claims that signed frames
-can settle: who granted what, whether the proved copy rules were
-followed, whether a message was really delivered. It does
-<strong>not</strong> judge whether the content of a message is true;
-content is encrypted and outside its reach.</p>
-<p><strong>Why any observer can rely on it.</strong></p>
+<p><strong>Purpose.</strong> A program that reads signed relay frames
+and sorts what they say into verified, unverifiable and
+contradicted.</p>
+<p><strong>What it judges.</strong> Copy grants and acknowledgements:
+who says they granted what, whether the grants follow the copy rules and
+agree with each other, and whether the recipient’s key acknowledged the
+message. It does <strong>not</strong> judge whether a text is true; the
+text is encrypted.</p>
+<p><strong>What an observer can rely on</strong> (tested; a valid frame
+is well formed and has a good signature):</p>
 <ul>
-<li>The report is a pure function of the <em>set</em> of validly signed
-frames. Order and duplicates do not matter; there is no clock,
-randomness or hidden state.</li>
-<li>Two observers with the same frames produce byte-identical reports,
-shown by one hash.</li>
-<li>Verdicts rest only on signatures and arithmetic that anyone can
-re-check.</li>
-<li>“Contradicted” is a proof: signed statements that cannot all be
-true. It survives any further evidence. A frame with a bad signature
-proves nothing about the person it names, so it is ignored and only
-counted.</li>
+<li>The verdicts on messages depend only on the set of valid frames, not
+on their order, on repeats, on bad frames or on a clock. The report hash
+covers these verdicts, so two observers with the same valid frames get
+the same hash.</li>
+<li>Showing more frames never takes back “contradicted”. The other two
+verdicts can change.</li>
 </ul>
-<p><strong>Checks on each grant</strong> (the two inequalities are
-theorems <code>System.grant_keeps_one</code> and
-<code>System.grant_le_half_gap</code>): the amount is at least 1; the
-giver keeps one copy; the grant does not pass the midpoint; the giver’s
-holding does not exceed the message budget; grant numbers are not
-reused; later grants do not reuse earlier copies.</p>
+<p><strong>Checks on each grant:</strong> the amount is at least 1; the
+giver keeps one copy; the grant does not pass the midpoint; the amount
+is the one the rule gives; the giver does not claim more copies than the
+budget; a grant number is not used twice; later grants do not reuse
+earlier copies. That the rule keeps one copy and does not pass the
+midpoint is proved (<code>System.grant_keeps_one</code>,
+<code>System.grant_le_half_gap</code>).</p>
 <table>
 <colgroup>
 <col style="width: 50%" />
@@ -714,34 +827,40 @@ reused; later grants do not reuse earlier copies.</p>
 <tbody>
 <tr class="odd">
 <td>verified</td>
-<td>Every observed claim is signed, follows the rules and is backed by
-observed frames</td>
+<td>The message was shown, every grant shown follows the rules, and the
+grants shown account for the copies their givers say they received</td>
 </tr>
 <tr class="even">
 <td>unverifiable</td>
-<td>Nothing contradicts, but backing frames were not observed</td>
+<td>Nothing contradicts, but the message or some of those grants were
+not shown</td>
 </tr>
 <tr class="odd">
 <td>contradicted</td>
-<td>Signed frames break a proved rule or conflict with each other</td>
+<td>A signed frame breaks a copy rule, or two signed frames cannot both
+be right</td>
 </tr>
 </tbody>
 </table>
-<p><strong>Tested attacks, all detected:</strong> double-spending a
-grant number, giving away the last copy, passing the midpoint, claiming
-more copies than the budget, reusing copies in a later grant, and an
-origin budget above the cap. Each stays contradicted when other honest
-frames are added or removed.</p>
 <p><strong>Use.</strong>
 <code>python3 system/covenant_witness.py &lt; frames.jsonl</code> prints
-the report. Inside the kernel, attach it as a tap. Use it only on
-traffic you operate or are authorised to observe.</p>
-<p><strong>Limits.</strong> It cannot see what it was not shown: a cheat
-whose conflicting frames are never observed together is “unverifiable”,
-not “contradicted”. Colluding devices that never publish conflicting
-frames are not detected.</p>
+the report. Give it the frames themselves; the kernel’s log records hold
+none. Use it only on traffic you operate or are authorised to
+observe.</p>
+<p><strong>Limits.</strong> Nobody signs for the receiver’s count in a
+grant, so the checks on the midpoint and on the amount are checks of the
+giver’s own numbers. A relay that claims to have received more copies
+than it did, up to the budget, is “unverifiable”, exactly like one whose
+frames were not all shown. “Contradicted” is about the frames, not about
+who is to blame: a device that truthfully signs that it broke a rule is
+contradicted too, and anyone can sign a faulty grant for any message;
+the evidence names the key that signed. A signature shows which key
+signed, and one person can hold many keys. The code has had no security
+review.</p>
 <h1 id="design-formulas-for-builders">8. Design formulas for
 builders</h1>
+<p>These are F1 to F10 of the primer, which gives each with all its
+conditions.</p>
 <table>
 <colgroup>
 <col style="width: 50%" />
@@ -755,33 +874,44 @@ builders</h1>
 </thead>
 <tbody>
 <tr class="odd">
-<td>F1 Conservation and floor</td>
-<td>Promise participants a guaranteed minimum</td>
+<td>F1 The total stays; an account that starts with x never holds less
+than min(c, x)</td>
+<td>Promise a minimum to those who start with it</td>
 </tr>
 <tr class="even">
 <td>F2 Dissipation law: E(k) + D(k) = E(0)</td>
-<td>Audit progress step by step</td>
+<td>See whether a log of moves adds up</td>
 </tr>
 <tr class="odd">
-<td>F3 Traffic bound: 2<em>sum(t) &lt;= 2</em>sum(t*t) &lt;= E(0)</td>
-<td>Cap the lifetime cost of balancing; simulations use 98.8 to 99.8
-percent of the squared bound</td>
+<td>F3 Traffic bound: 2*sum(t*t) &lt;= E(0)</td>
+<td>Limit all that is ever moved. Simulated runs with amounts from 10 to
+1,010 used 98.8 to 99.8 percent of it; with amounts of a few units
+expect less</td>
 </tr>
 <tr class="even">
-<td>F4 Clock: productive moves &lt;= E(0) div 2</td>
-<td>Worst-case settling budget in any order</td>
+<td>F4 Clock: at most E(0) div 2 moves carry anything, in any order</td>
+<td>A limit on the number of moves, not on waiting: an order that never
+uses a pair never settles it</td>
 </tr>
 <tr class="odd">
-<td>F5 Diameter law: spread &lt;= diameter</td>
-<td>Choose a network shape for a target equality</td>
+<td>F5 Diameter law: if everyone starts at or above the floor and every
+link is scheduled both ways, the final spread is at most the
+diameter</td>
+<td>Choose a network for a gap you can accept. A ceiling, not a
+forecast</td>
 </tr>
 <tr class="even">
-<td>F6 Resilience: buffer &gt;= worst shock + worst harm</td>
-<td>Size reserves so shocks cost nothing</td>
+<td>F6 Buffer, for receivers that start at or above the floor: at least
+shock + harm, and full again at every move, hides every shock. A reserve
+that is used up hides the shocks if it covers their sum
+(<code>drainStream_eq_scheduleStep</code>); if every receiver starts
+above the floor, only then
+(<code>drainStream_eq_scheduleStep_iff</code>)</td>
+<td>Size a reserve for the time between two refills</td>
 </tr>
 <tr class="odd">
-<td>F7 Minimal sanction: P = S - r*B</td>
-<td>Concentrate enforcement at the end of an interaction</td>
+<td>F7 Least sanction: P = S - r*B, in a toy game</td>
+<td>See that a penalty matters near a known end</td>
 </tr>
 <tr class="even">
 <td>F8 Register sizing: n &lt;= 2^k values below 2^w total below
@@ -789,22 +919,26 @@ percent of the squared bound</td>
 <td>Size accumulators</td>
 </tr>
 <tr class="odd">
-<td>F9 Checksum integrity</td>
-<td>Detect any single-register error with one w-bit sum</td>
+<td>F9 Single-change detection: one w-bit sum shows that a single
+register was altered</td>
+<td>Notice one damaged register. It cannot see units moved between
+accounts, and it does not stop a cheat</td>
 </tr>
 <tr class="even">
-<td>F10 Radix economy</td>
-<td>Base 3 is the cheapest integer base by digit cost (standard
-result)</td>
+<td>F10 Most economical radix (often called radix economy): for more
+than 65,536 values no base costs less than base 3, counting digits times
+symbols</td>
+<td>Little by itself; for some smaller sizes 2, 4 or 5 is cheaper
+(<em>High-Speed Computing Devices</em>, 1950; Hayes 2001)</td>
 </tr>
 </tbody>
 </table>
-<p>F1 to F9 are proved; F10 is standard mathematics checked
-numerically.</p>
+<p>All ten are proved, F10 as <code>base_three_is_cheapest</code>. The
+uses are suggestions.</p>
 <h1 id="the-commons-toolkit">9. The commons toolkit</h1>
-<p><code>commons/covenant_commons.py</code> turns the formulas into
-small tools for sharing real things. Each is deterministic, uses whole
-numbers only, and is tested against a theorem on every run.</p>
+<p><code>commons/covenant_commons.py</code> holds small programs that
+apply the formulas, for study. Each is deterministic, uses whole numbers
+only, and is tested.</p>
 <table>
 <colgroup>
 <col style="width: 33%" />
@@ -821,20 +955,22 @@ numbers only, and is tested against a theorem on every run.</p>
 <tbody>
 <tr class="odd">
 <td><code>fair_shares</code></td>
-<td>Divides a budget: everyone gets S div n or one more, exactly S mod n
-people get the extra</td>
+<td>Divides a budget: everyone gets S div n or one more, and exactly S
+mod n people get the extra. The order of the names decides who</td>
 <td><code>System.rebalance_fair</code></td>
 </tr>
 <tr class="even">
 <td><code>Pool</code></td>
-<td>Mutual-aid pool: protected minimum, reserve rule, sanction schedule,
-hash-chained ledger, checksum, exact energy audit</td>
-<td>F1, F2, F6, F7, F9</td>
+<td>Mutual-aid pool: a minimum that sharing respects, a reserve that
+shocks use up, a ledger that can be replayed, a checksum. A shock that
+the reserve cannot cover can take a member below the minimum</td>
+<td>F1, F2, F6, F9</td>
 </tr>
 <tr class="odd">
 <td><code>Microgrid</code></td>
-<td>Battery sharing over lines that lose part of what is sent; every
-home keeps its reserve; ledger <code>after + lost = before</code></td>
+<td>Battery sharing over lines that lose part of what is sent; sharing
+never takes a home below its reserve;
+<code>after + lost = before</code></td>
 <td><code>Commons.lossy_ledger</code>, <code>lossy_floor</code>,
 <code>lossy_pair_descent</code></td>
 </tr>
@@ -845,22 +981,22 @@ home keeps its reserve; ledger <code>after + lost = before</code></td>
 </tr>
 <tr class="odd">
 <td><code>largest_floor</code></td>
-<td>The greatest floor a reserve pays in full: a promise too large for
-the reserve can be restated at this size and kept</td>
+<td>The greatest floor a reserve pays in full, with no levy and no
+sharing</td>
 <td><code>Reserve.largest_kept_floor</code>,
 <code>next_floor_breaks</code></td>
 </tr>
 <tr class="even">
 <td><code>spread</code></td>
-<td>A good that can be copied (a message, a method, a proof): everyone
-copies from one holder, who keeps what it had</td>
+<td>A good that can be copied, where copying takes nothing from the
+giver: everyone copies from one holder</td>
 <td><code>Reserve.spread_floor_iff</code>, <code>spread_self</code></td>
 </tr>
 <tr class="odd">
 <td><code>shortfall</code>, <code>levy</code>, <code>fund</code></td>
-<td>What a floor costs when someone starts below it: a levy in
-proportion to what each holds above the floor, then an outside backstop;
-no payer goes below the floor</td>
+<td>What it costs to lift everyone to a floor: a levy in proportion to
+what each holds above it, rounded down, then an outside backstop; no
+payer goes below the floor</td>
 <td><code>Reserve.levy_le_excess</code>, <code>fund_floor</code>,
 <code>fund_ledger</code>, <code>backstopDraw_le</code></td>
 </tr>
@@ -868,47 +1004,55 @@ no payer goes below the floor</td>
 <td><code>reserve_needed</code>, <code>minimal_sanction</code>,
 <code>max_final_gap</code></td>
 <td>The sizing formulas F6, F7 and F5</td>
-<td>Part IV</td>
+<td><code>Network.mutualAidShockStep_eq_of_resilience</code>,
+<code>Design.minimal_sanction_deters</code>,
+<code>sweep_reaches_spread_le</code></td>
 </tr>
 <tr class="odd">
 <td><code>covenant_claims.py</code></td>
-<td>Signed measurements (trees planted, hectares protected): verified
-with two agreeing signers, contradicted when a signer signs two values
-or signers disagree, otherwise unverifiable; the same report for every
-observer</td>
+<td>Signed measurements: verified when two keys agree, contradicted when
+one key signs two values or keys disagree, otherwise unverifiable. It
+counts keys, not people</td>
 <td>Witness pattern, Section 7</td>
 </tr>
 </tbody>
 </table>
 <p>Try it:
 <code>python3 commons/covenant_commons.py shares 100 ana ben chi</code>.</p>
-<p><strong>New proofs behind it (Part VIII).</strong> With lossy
-transfers the total is no longer conserved, but the ledger is exact, the
-floor still holds, and every productive move still lowers the pair’s
-energy, so sharing still settles. An account that is never scheduled as
-a giver never decreases.</p>
+<p><strong>Losses (Part VIII).</strong> With lossy transfers the total
+is no longer kept, but what is held and what was lost add up to what
+there was, and an account at or above the floor stays there. All that is
+ever sent is at most n times what is held above the floor at the start
+(<code>lossySent_le_above</code>), so at most that many rounds ever send
+anything (<code>busyRounds_le_above</code>), perhaps with much of the
+total lost. A sweep never lowers an account that it does not schedule as
+a giver.</p>
 <p><strong>Limits.</strong> These are reference implementations of the
 arithmetic. A real microgrid has power electronics, safety limits and
 tariffs; a real pool has law and fraud; a real commons has measurement
 problems and politics. The claims tool cannot detect measurers who
-collude. Nothing here has been piloted.</p>
+collude, or one person with two keys. Nothing here has been tried in
+practice.</p>
 <p><strong>On a phone.</strong>
 <code>phone/covenant-pocket-witness.html</code> is one self-contained
 page for any browser, offline. It re-implements the rules in JavaScript,
-tests them on about 98,000 fixed cases, and shows a report fingerprint
-that is the same on every device. It also shares units fairly,
+tries them on 98,066 fixed cases, and shows a report fingerprint that
+should be the same on every device. It also shares units fairly,
 fingerprints a download, and draws the rule settling a ring of holders.
 It samples cases; it does not run the proofs.</p>
 <p>A six-session study course, <code>docs/COURSE.md</code>, walks a
 group through checking the mathematics themselves.</p>
 <h1 id="verifying-the-bundle">10. Verifying the bundle</h1>
-<pre><code>python3 verify.py                 # everything this machine has tools for
-python3 verify.py --tier quick    # Python only
-python3 verify.py --tier full     # adds difftest, independent replay, PDFs, CBMC
-python3 verify.py --strict        # treat a missing tool as a failure</code></pre>
-<p>Each step reports PASS, SKIP (tool missing, with the reason) or FAIL,
-and the run writes <code>verify-report.json</code>. Work happens in a
-temporary copy; the bundle is never modified.</p>
+<pre><code>python3 verify.py                 # Python tests, the C self-test, Lean
+python3 verify.py --tier quick    # Python only; Lean does not run
+python3 verify.py --tier full     # adds difftest, more proof checkers, PDFs, CBMC
+python3 verify.py --strict        # count a skipped step as a failure</code></pre>
+<p>Each step reports PASS, SKIP (with the reason) or FAIL, and the run
+writes <code>verify-report.json</code>. Work happens in a temporary
+copy. The verdict is <strong>VERIFIED</strong> (exit status 0) only if
+no step failed and the step lake-build passed; <strong>NOT
+VERIFIED</strong> (3) if nothing failed but Lean did not run;
+<strong>FAILED</strong> (1) otherwise.</p>
 <table>
 <colgroup>
 <col style="width: 25%" />
@@ -921,7 +1065,7 @@ temporary copy; the bundle is never modified.</p>
 <th>Step</th>
 <th>Tier</th>
 <th>Needs</th>
-<th>What it establishes</th>
+<th>What it checks</th>
 </tr>
 </thead>
 <tbody>
@@ -929,46 +1073,50 @@ temporary copy; the bundle is never modified.</p>
 <td>integrity</td>
 <td>quick</td>
 <td>Python</td>
-<td>Every file matches <code>MANIFEST.sha256</code></td>
+<td>Every file listed in <code>MANIFEST.sha256</code> has its listed
+digest</td>
 </tr>
 <tr class="even">
 <td>report-sources</td>
 <td>quick</td>
 <td>Python</td>
-<td>Generated Lean examples and the description for software agents
-match their sources; the count of written theorems matches</td>
+<td>Generated Lean files, the single file and the description for
+software agents match their sources; the count of written theorems
+matches</td>
 </tr>
 <tr class="odd">
 <td>coverage</td>
 <td>quick</td>
 <td>Python</td>
-<td>Every documented theorem has a base-10 and base-2 reading; every
-cited name exists</td>
+<td>Every documented theorem has a base-10 and a base-2 reading; every
+name the report cites exists</td>
 </tr>
 <tr class="even">
 <td>simulations</td>
 <td>quick</td>
 <td>Python</td>
-<td>380 runs, no proved formula violated, results reproduce</td>
+<td>300 sweep runs checked against F1 to F5 and 80 any-order runs
+against F4; results reproduce</td>
 </tr>
 <tr class="odd">
 <td>relay-simulation</td>
 <td>quick</td>
 <td>Python</td>
-<td>2,400 messages, relay invariants hold, results reproduce</td>
+<td>Every carried message (1,672 of 2,400) keeps the proved copy rules;
+results reproduce</td>
 </tr>
 <tr class="even">
 <td>system-kernel</td>
 <td>quick</td>
 <td>Python</td>
-<td>Kernel is deterministic, conserving, fair and capability-safe</td>
+<td>Same log on every run, credits conserved, fair shares, tokens
+checked</td>
 </tr>
 <tr class="odd">
 <td>commons</td>
 <td>quick</td>
 <td>Python</td>
-<td>Fair shares, pool, lossy microgrid and steward obey the proved
-rules</td>
+<td>Tests of fair shares, pool, lossy microgrid and steward</td>
 </tr>
 <tr class="even">
 <td>phone-page</td>
@@ -981,28 +1129,27 @@ present</td>
 <td>guide-numbers</td>
 <td>quick</td>
 <td>Python</td>
-<td>Every number and exercise answer in the guide</td>
+<td>Numbers and exercise answers of the guide</td>
 </tr>
 <tr class="even">
 <td>sandpile</td>
 <td>quick</td>
 <td>Python</td>
-<td>A Python copy of Part X obeys its theorems on random cases; its
-burning test picks the reachable states on grids up to 3 × 3 (tested,
-not proved)</td>
+<td>A Python copy of Part X on random cases; the recurrent piles and
+their number on grids up to 3 × 3</td>
 </tr>
 <tr class="odd">
 <td>system-messaging</td>
 <td>standard</td>
 <td><code>cryptography</code></td>
-<td>Encryption, Kind Delivery, witness verdicts and attack
-detection</td>
+<td>Encryption, Kind Delivery, witness verdicts, the listed attacks</td>
 </tr>
 <tr class="even">
 <td>commons-claims</td>
 <td>standard</td>
 <td><code>cryptography</code></td>
-<td>Signed measurement claims: verdicts and observer-independence</td>
+<td>Signed measurement claims: same verdicts for the same valid
+claims</td>
 </tr>
 <tr class="odd">
 <td>phone-checks</td>
@@ -1014,86 +1161,106 @@ detection</td>
 <td>c-selftest</td>
 <td>standard</td>
 <td>C compiler</td>
-<td>C code equals the specification on 11.2 million cases</td>
+<td><code>c/ccp.c</code> agrees with <code>c/ccp_spec.h</code>, a C copy
+of the Lean definitions made by hand, on 11.2 million cases</td>
 </tr>
 <tr class="odd">
 <td>lean-single-file</td>
 <td>standard</td>
 <td>Lean</td>
-<td>The whole library checks from one file</td>
+<td>The library and its tests check as one file, without the audit</td>
 </tr>
 <tr class="even">
 <td>lake-build</td>
 <td>standard</td>
 <td>Lean</td>
-<td>Library, tests and the axiom audit, with no warnings</td>
+<td>Every module of the library and tests, and the axiom audit</td>
 </tr>
 <tr class="odd">
 <td>difftest</td>
 <td>full</td>
 <td>Lean + C</td>
-<td>Compiled C against Lean on 10.4 million cases</td>
+<td>Compiled C against the Lean definitions themselves on 10.4 million
+cases</td>
 </tr>
 <tr class="even">
 <td>lean4checker</td>
 <td>full</td>
 <td>lean4checker</td>
-<td>Independent replay of every proof</td>
+<td>Every declaration goes through Lean’s own kernel a second time</td>
 </tr>
 <tr class="odd">
+<td>other-checkers</td>
+<td>full</td>
+<td>Lean 4.36.0 or later, bubblewrap</td>
+<td>Six checkers accept every public theorem and definition; two of
+them, lean4lean and nanoda, are not by the makers of Lean</td>
+</tr>
+<tr class="even">
 <td>pdfs</td>
 <td>full</td>
 <td>XeLaTeX</td>
-<td>The report and guide rebuild cleanly</td>
+<td>The report and the guide build without layout warnings</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>cbmc</td>
 <td>full</td>
 <td>CBMC</td>
-<td>C equals the specification for all 64-bit inputs</td>
+<td><code>c/ccp.c</code> equals <code>c/ccp_spec.h</code>, a C copy of
+the Lean definitions made by hand, for all 64-bit inputs</td>
 </tr>
 </tbody>
 </table>
 <p>Lean is installed by <code>elan</code>, which reads the pinned
-version from <code>lean-toolchain</code>. A <code>Dockerfile</code>
-describes a complete environment.</p>
+version from <code>lean-toolchain</code>. The <code>Dockerfile</code>
+describes an environment for the full tier, without the tools of
+lean4checker and other-checkers, and with CBMC only if it is built with
+<code>WITH_CBMC=1</code>.</p>
 <h1 id="what-is-not-claimed">11. What is not claimed</h1>
 <ul>
-<li><strong>No faster-than-light or “non-local” communication.</strong>
-Every message here travels by ordinary radio at ordinary speeds; the
-relay trades delay for delivery.</li>
-<li><strong>Proofs cover the definitions as written.</strong> Whether
-those definitions model a real grid, pool or radio network is a
-judgement, not a theorem. The proofs cover one transfer at a time, and
-simultaneous transfers on disjoint pairs (Part VII). Lossy transfers
-have a ledger, a floor and pair-level descent (Part VIII) but no
-convergence bound yet. Simultaneous transfers that share a holder are
-outside the proofs.</li>
-<li><strong>The floor is a promise, not a consequence of
-sharing.</strong> Every floor theorem assumes everyone starts at or
-above the floor. Part IX proves that sharing alone cannot create a floor
-and that the shortfall is the exact amount a reserve must pay. The
-reserve is filled by a levy in proportion to what each account holds
-above the floor, then by an outside backstop. Where the backstop comes
-from is not modelled; only how long a given backstop lasts. (Two
-different things are called a reserve here: the shock buffer of formula
-F6 and the <code>Pool</code> tool, and the payer of the floor in Part
-IX.)</li>
-<li><strong>Simulations are models.</strong> No number in this bundle
-was measured on real radios.</li>
-<li><strong>The system software is tested, not proved.</strong> The
-kernel, messenger and witness are checked against the proved rules on
-thousands of randomised cases; their code is not itself verified.</li>
-<li><strong>Security is unreviewed.</strong> Standard primitives are
-used, but the protocol and code have had no independent review.</li>
-<li><strong>Not run here:</strong> the Dockerfile has not been built.
-The GitHub workflow now runs on every push, on Linux, Windows and macOS;
-the phone page has still not been opened on a physical phone.</li>
+<li><strong>No new mathematics.</strong> Sharing whole units is studied
+as discrete load balancing (Ghosh and Muthukrishnan 1996; Rabani,
+Sinclair and Wanka 1998) and as quantized consensus (Kashyap, Başar and
+Srikant 2007); one move is a Pigou-Dalton transfer. What some accounts
+lack below a floor, in total, is the poverty gap of economics. The
+sandpile is by Bak, Tang and Wiesenfeld (1987) and its burning test by
+Dhar (1990); that the test finds the recurrent piles is due to Dhar
+(1990) and to Majumdar and Dhar (1992); Bou-Rabee’s
+<code>laplacian-growth-lean</code> has machine-checked proofs of the
+main facts for wide classes of directed graphs. Our search was short;
+the headers of the Lean files name the sources we know of.</li>
+<li><strong>Nothing about the world.</strong> The theorems are
+arithmetic on whole numbers. They prove nothing about people, policy,
+economics, security or the behaviour of any AI system. Whether the
+definitions model a real grid, pool or radio network is a judgement, not
+a theorem.</li>
+<li><strong>Simultaneous moves</strong> are covered only if no two of
+them share a holder (Part VII). A giver who acts on an old balance is
+not covered.</li>
+<li><strong>A floor needs enough in total.</strong> If every pair may
+share and the total is at least n*c, sharing lifts everyone to c. If it
+is less, someone stays below c however it is shared
+(<code>short_total_leaves_someone_below</code>), and only outside money
+can change that. If nobody is asked to give, the price is the shortfall,
+the sum of what each one lacks (<code>topUp_ledger</code>,
+<code>shortfall_least</code>). The levy of Part IX is in proportion to
+what each holds above the floor. When the group as a whole is short it
+takes all of that, and everyone ends at the floor. Because shares are
+rounded down, the backstop may have to pay up to one unit less than
+there are payers beyond the group’s gap (<code>backstopDraw_le</code>).
+Where the backstop’s money comes from is not modelled.</li>
+<li><strong>Simulations are models.</strong> No number here was measured
+on real radios.</li>
+<li><strong>The programs are tested, not proved,</strong> and those that
+use cryptography have had no security review.</li>
+<li><strong>Not run here:</strong> the container of the
+<code>Dockerfile</code> has not been built, and the phone page has not
+been opened on a physical phone. The GitHub workflow runs on Linux,
+Windows and macOS.</li>
 <li><strong>Licence.</strong> The work is released under CC0-1.0
-(<code>LICENSE</code>), a public-domain dedication: free for any use,
-and no one claims ownership. The person releasing it should confirm that
-grant; the file is not legal advice. <code>PLEDGE.md</code> is voluntary
-and has no legal force.</li>
+(<code>LICENSE</code>), a public-domain dedication: free for any use.
+This is not legal advice. <code>PLEDGE.md</code> is voluntary and has no
+legal force.</li>
 </ul>
 <h1 id="glossary">12. Glossary</h1>
 <table>
@@ -1110,29 +1277,50 @@ and has no legal force.</li>
 <tbody>
 <tr class="odd">
 <td>Guarded move</td>
-<td>Give min(x - c, half the gap); the one rule everything uses</td>
+<td>Give min(max(x - c, 0), half the gap, rounded down)</td>
 </tr>
 <tr class="even">
 <td>Floor</td>
-<td>The guaranteed minimum; no move takes a giver below it</td>
+<td>A minimum c; no move takes a giver that is at or above it below
+it</td>
 </tr>
 <tr class="odd">
 <td>Sweep</td>
 <td>One pass of guarded moves over a schedule of pairs</td>
 </tr>
 <tr class="even">
+<td>Settled</td>
+<td>Another sweep changes nothing: no scheduled giver above the floor
+holds more than 1 above its receiver; the receiver may hold any amount
+more</td>
+</tr>
+<tr class="odd">
+<td>Complete schedule</td>
+<td>Every ordered pair of different holders is listed</td>
+</tr>
+<tr class="even">
+<td>Fair order</td>
+<td>Every listed pair comes up again within some fixed number W of
+steps; it says nothing about who ends up with how much</td>
+</tr>
+<tr class="odd">
+<td>Productive move</td>
+<td>A move that shifts at least one unit</td>
+</tr>
+<tr class="even">
 <td>Excess E</td>
-<td>Sum of squares minus S*S div n; a whole-number measure of
-inequality</td>
+<td>Sum of squares minus S*S div n; a whole-number measure of how
+unequal the amounts are</td>
 </tr>
 <tr class="odd">
 <td>Capability</td>
-<td>An unforgeable token that grants the right to send to one
+<td>A token the kernel hands out that grants the right to send to one
 mailbox</td>
 </tr>
 <tr class="even">
 <td>Credit</td>
-<td>The kernel’s unit of processor time; conserved</td>
+<td>What one step of a task costs; the number of credits stays the
+same</td>
 </tr>
 <tr class="odd">
 <td>Grant</td>
@@ -1140,17 +1328,18 @@ mailbox</td>
 </tr>
 <tr class="even">
 <td>Copy budget</td>
-<td>The cap (8) on copies of one message in the network</td>
+<td>The number of copies a message starts with, at most 8 in the
+programs</td>
 </tr>
 <tr class="odd">
 <td>Witness</td>
-<td>The agent that classifies observed claims as verified, unverifiable
+<td>The program that sorts signed statements as verified, unverifiable
 or contradicted</td>
 </tr>
 <tr class="even">
 <td>Kind Delivery</td>
-<td>The messenger’s honesty, quiet-hours, urgency-budget and consent
-rules</td>
+<td>The messenger’s rules on status, estimates, quiet hours, urgency and
+consent</td>
 </tr>
 <tr class="odd">
 <td>Axiom audit</td>

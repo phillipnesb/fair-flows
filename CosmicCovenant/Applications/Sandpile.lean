@@ -1,1367 +1,827 @@
 /-!
-# Sandpile (Part X): toppling on a grid always stops
+# The sandpile on a square grid (Part X)
 
-The Bak-Tang-Wiesenfeld sandpile on the `N × N` grid `{1..N} × {1..N}`. A cell holding four or
-more grains may topple: it loses four, each neighbour inside the grid gains one, and grains
-sent over the edge are lost. This file is self-contained and uses nothing from Parts I to IX.
+Grains of sand lie on the cells of an `N × N` grid. A cell that holds four grains or more may
+topple: it loses four, and each of its neighbours on the grid gains one. Grains sent over the edge
+are gone. A run is a list of cells that topple in that order. It is legal if each of them is on
+the grid and holds at least four grains when its turn comes, and it settles the pile if it ends
+with fewer than four grains on every cell.
 
-* **A potential that pays for every topple.** `h N r c = r (N + 1 - r) + c (N + 1 - c)` inside
-  the grid. Its discrete Laplacian is exactly `4` plus a boundary term
-  (`invariant2_laplacian_exact`), so the weighted sum `psiH` drops by at least 4 with each
-  legal topple, and a run of `S` topples satisfies `S ≤ psiH / 4` (`cert01_lyapunov_descent`).
-* **Order does not matter.** Legal topples at two sites commute (`topple_comm`). For whole runs:
-  no legal run topples a cell more often than a legal run that settles the pile
-  (`least_action`); two legal runs that settle a pile topple every cell equally often and end
-  in the same configuration (`stabilization_unique`); and that configuration is `stabilize N z`
-  (`settles_to_stabilize`).
-* **A stabiliser that is proved to stop.** `stabilize` runs with fuel `psiH / 4` and ends in a
-  stable configuration reached by legal topples (`stabilize_sound`).
-* **The burning test.** A configuration that passes the test here returns to itself after the
-  boundary seed is added and every cell topples once (`cert03_dhar_burning_soundness`), and a
-  configuration above one that passes also burns completely
-  (`cert03_burning_monotone_closure`). `IsRecurrent` is defined in this file by that return;
-  it is not proved equal to the usual definition of a recurrent state of the sandpile Markov
-  chain.
-* **No overflow.** From at most `4 N² + 1` grains on a grid with `N ≤ 2^29`, no cell reaches
-  `2^62 - 1` during any run (`cert02_dynamic_overflow_immunity`).
+For every `N` and every pile:
 
-`stat01_numeric_bound` is one inequality between two explicit numbers, checked by evaluation.
-It carries a constant from an estimate that this file does not prove.
+* **Every run ends.** From `G` grains, no legal run has more than `G (N + 1)² / 8` topples
+  (`legal_run_length_le`). The reason is an equation, `potential_ledger`: each grain counts with a
+  weight that depends on its cell, and every topple takes at least four from the total.
+* **Grains are never made.** What a legal run leaves on the grid and what it sends over the edge
+  add up to what was there (`grain_ledger`), so no cell ever holds more than the whole pile held at
+  the start (`cell_le_start`).
+* **Least action.** Choose a number of topples for each cell. If these topples, legal or not, would
+  leave every cell with fewer than four grains, then no legal run topples any cell more often than
+  the number chosen for it (`least_action`, and `least_action_forced` for a list of topples).
+* **The pile settles one way.** Two legal runs that settle the same pile topple every cell equally
+  often and end in the same pile (`stabilization_unique`).
+* **A program settles it.** `stabilize N z` is stable and a legal run leads to it
+  (`stabilize_sound`), so every legal run that settles `z` ends there (`settles_to_stabilize`).
+  Grains may be added before or after settling (`stabilize_add`), and in any order (`drops_comm`).
 
-Source: an uncompiled file of 2026, repaired on 2026-12-01 (six statements were false as first
-written and are corrected here) and freed of `Classical.choice` on 2026-12-03.
+`SandpileRecurrence.lean` goes on to the burning test. `Tests/SandpileTests.lean` has small
+examples, and cases that show why some of the hypotheses are needed.
+
+**Credits.** The mathematics is known. The model is by Bak, Tang and Wiesenfeld (Phys. Rev. Lett.
+59, 381, 1987). That the order of topples does not matter goes back to Dhar (Phys. Rev. Lett. 64,
+1613, 1990) and to Björner, Lovász and Shor (European J. Combin. 12, 283, 1991). Least action
+against topples that need not be legal is Lemma 2.3 of Fey, Levine and Peres (2010,
+arXiv:0901.3805) on the infinite grid, and Lemma 1.1 of Gabrielov ("Asymmetric Abelian avalanches
+and sandpiles", preprint, 1994) for any finite set of sites. The bound on the length of a run uses
+the argument of Proposition 4.8 of Holroyd, Levine, Mészáros, Peres, Propp and Wilson (2008,
+arXiv:0801.3306), who credit the result to van den Heuvel (Combin. Probab. Comput. 10, 505, 2001):
+every topple lowers a weighted count of the grains. Their weight is the expected time in which a
+random walk reaches the sink; the weight here is a polynomial that is never smaller, so the
+constant 1/8 is not sharp. Tardos (SIAM J. Discrete Math. 1, 397, 1988) had an earlier polynomial
+bound, for a game without a sink.
+
+Others have machine-checked proofs of the main facts, in greater generality. Bou-Rabee's
+`laplacian-growth-lean` (github.com/nitromannitol/laplacian-growth-lean, Lean 4 with Mathlib, after
+a textbook draft by Bou-Rabee, Levine and Peres) proves least action, against topples that need not
+be legal, and that the order does not matter, for directed graphs with finite out-degrees; and,
+where there is a global sink, the bound by hitting times. Mavani and Pflueger (2026,
+arXiv:2606.16679, Lean 4 with Mathlib) formalized chip-firing on graphs up to the Riemann–Roch
+theorem. The proofs here are for the square grid; they use no library beyond core Lean, and not the
+axiom of choice.
+
+Only square grids are treated here. The argument that a pile settles one way does not need a grid:
+`SandpileGraph.lean` gives it for any graph. These files use nothing from Parts I to IX.
 -/
 
 namespace CosmicCovenant.Sandpile
 
-/- `if_pos` under a name that is stable across Lean versions. -/
+/-! ## The grid, a pile, a topple -/
+
+/-- The cell in row `r` and column `c` is on the grid. Rows and columns run from 1 to `N`. -/
+def OnGrid (N r c : Nat) : Prop := (1 ≤ r ∧ r ≤ N) ∧ (1 ≤ c ∧ c ≤ N)
+
+/-- The cells `(r, c)` and `(i, j)` share an edge. -/
+def Next (r c i j : Nat) : Prop :=
+  (i = r ∧ (j + 1 = c ∨ c + 1 = j)) ∨ (j = c ∧ (i + 1 = r ∨ r + 1 = i))
+
+instance (N r c : Nat) : Decidable (OnGrid N r c) := inferInstanceAs (Decidable (_ ∧ _))
+instance (r c i j : Nat) : Decidable (Next r c i j) := inferInstanceAs (Decidable (_ ∨ _))
+
+/-- A pile: how many grains lie on each cell. -/
+abbrev Pile := Nat → Nat → Nat
+
+/-- One pile on top of another. -/
+instance : Add Pile := ⟨fun x y r c => x r c + y r c⟩
+
+/-- All the grains lie on the grid. -/
+def AllOnGrid (N : Nat) (z : Pile) : Prop := ∀ r c, ¬ OnGrid N r c → z r c = 0
+
+/-- Every cell of the grid holds fewer than four grains: the pile has settled. -/
+def IsStable (N : Nat) (z : Pile) : Prop := ∀ r c, OnGrid N r c → z r c < 4
+
+/-- Cell `(r, c)` topples: it loses four grains, and each neighbour on the grid gains one. Nothing
+is kept off the grid. -/
+def topple (N r c : Nat) (z : Pile) : Pile := fun i j =>
+  if ¬ OnGrid N i j then 0
+  else if i = r ∧ j = c then z i j - 4
+  else if Next r c i j then z i j + 1
+  else z i j
+
+/-! ## Runs -/
+
+/-- Topple the listed cells in order. -/
+def runTopples (N : Nat) : List (Nat × Nat) → Pile → Pile
+  | [], z => z
+  | (r, c) :: t, z => runTopples N t (topple N r c z)
+
+/-- Each listed cell is on the grid and holds at least four grains when its turn comes. -/
+def Legal (N : Nat) : List (Nat × Nat) → Pile → Prop
+  | [], _ => True
+  | (r, c) :: t, z => OnGrid N r c ∧ 4 ≤ z r c ∧ Legal N t (topple N r c z)
+
+/-- How often the cell `(i, j)` is listed. -/
+def countSite : List (Nat × Nat) → Nat → Nat → Nat
+  | [], _, _ => 0
+  | (r, c) :: t, i, j => (if i = r ∧ j = c then 1 else 0) + countSite t i j
+
+/-- The sum of `g` over the listed cells. -/
+def sumAlong (g : Nat → Nat → Nat) : List (Nat × Nat) → Nat
+  | [] => 0
+  | (r, c) :: t => g r c + sumAlong g t
+
+/-! ## The ledger of one cell
+
+Everything below rests on one equation: a cell loses four grains each time it topples and gains one
+each time a neighbour does. It is `topple_ledger` for one topple and `run_ledger` for a run. -/
+
+/-- The pile with one grain, on the cell `(r, c)`. -/
+def grain (r c : Nat) : Pile := fun i j => if i = r ∧ j = c then 1 else 0
+
+/-- The sum of `u` over the four neighbours of `(i, j)`. -/
+def nbrSum (u : Nat → Nat → Nat) (i j : Nat) : Nat :=
+  u (i - 1) j + u (i + 1) j + u i (j - 1) + u i (j + 1)
+
+/- `if_pos` and `if_neg` under names that are the same in every Lean version. -/
 theorem ifP {p : Prop} [inst : Decidable p] {α : Sort _} {a b : α} (hp : p) :
     (if p then a else b) = a := by
   cases inst with
   | isTrue _ => rfl
   | isFalse hn => exact absurd hp hn
 
-/- `if_neg` under a name that is stable across Lean versions. -/
 theorem ifN {p : Prop} [inst : Decidable p] {α : Sort _} {a b : α} (hn : ¬ p) :
     (if p then a else b) = b := by
   cases inst with
   | isTrue hp => exact absurd hp hn
   | isFalse _ => rfl
 
-/- From `¬ (a ∧ b)` to `¬ a ∨ ¬ b` when `a` is decidable. `omega` uses classical logic on a
-negated conjunction; given the disjunction it does not. -/
-theorem nac {a b : Prop} [inst : Decidable a] (h : ¬ (a ∧ b)) : ¬ a ∨ ¬ b := by
-  cases inst with
-  | isTrue ha => exact Or.inr (fun hb => h ⟨ha, hb⟩)
-  | isFalse hna => exact Or.inl hna
+theorem nbrSum_add (u v : Pile) (i j : Nat) : nbrSum (u + v) i j = nbrSum u i j + nbrSum v i j := by
+  show u (i - 1) j + v (i - 1) j + (u (i + 1) j + v (i + 1) j) + (u i (j - 1) + v i (j - 1)) +
+    (u i (j + 1) + v i (j + 1)) = _
+  simp only [nbrSum]; omega
 
-/- Two `if`s with equivalent conditions and the same branches are equal. -/
-theorem ite_iff {p q : Prop} [ip : Decidable p] [Decidable q] (h1 : p → q) (h2 : q → p)
-    (a b : Nat) : (if p then a else b) = (if q then a else b) := by
-  rcases Decidable.em p with hp | hp
-  · rw [ifP hp, ifP (h1 hp)]
-  · rw [ifN hp, ifN (fun hq => hp (h2 hq))]
+theorem nbrSum_mul (k : Nat) (u : Pile) (i j : Nat) :
+    nbrSum (fun a b => k * u a b) i j = k * nbrSum u i j := by
+  simp only [nbrSum, Nat.mul_add]
 
-/-! ## 1. Unified Domain & Discrete Harmonic Potential -/
+theorem nbrSum_le {u v : Pile} (h : ∀ i j, u i j ≤ v i j) (i j : Nat) :
+    nbrSum u i j ≤ nbrSum v i j :=
+  Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (h _ _) (h _ _)) (h _ _)) (h _ _)
 
-/-- Interior grid domain Omega = {1, ..., N}^2 with automatic decidability. -/
-def InOmega (N r c : Nat) : Prop :=
-  1 <= r ∧ r <= N ∧ 1 <= c ∧ c <= N
+theorem nbrSum_grain (r c : Nat) {i j : Nat} (hi : 1 ≤ i) (hj : 1 ≤ j) :
+    nbrSum (grain r c) i j = if Next r c i j then 1 else 0 := by
+  unfold nbrSum grain
+  by_cases h : Next r c i j
+  · rw [ifP h]
+    rcases h with ⟨h1, h2 | h2⟩ | ⟨h1, h2 | h2⟩
+    · rw [ifN (fun e => by have := e.1; omega), ifN (fun e => by have := e.1; omega),
+        ifN (fun e => by have := e.2; omega), ifP ⟨h1, h2⟩]
+    · rw [ifN (fun e => by have := e.1; omega), ifN (fun e => by have := e.1; omega),
+        ifP ⟨h1, by omega⟩, ifN (fun e => by have := e.2; omega)]
+    · rw [ifN (fun e => by have := e.1; omega), ifP ⟨h2, h1⟩,
+        ifN (fun e => by have := e.1; omega), ifN (fun e => by have := e.1; omega)]
+    · rw [ifP ⟨by omega, h1⟩, ifN (fun e => by have := e.1; omega),
+        ifN (fun e => by have := e.1; omega), ifN (fun e => by have := e.1; omega)]
+  · rw [ifN h, ifN (fun e => h (Or.inr ⟨e.2, Or.inr (by have := e.1; omega)⟩)),
+      ifN (fun e => h (Or.inr ⟨e.2, Or.inl e.1⟩)),
+      ifN (fun e => h (Or.inl ⟨e.1, Or.inr (by have := e.2; omega)⟩)),
+      ifN (fun e => h (Or.inl ⟨e.1, Or.inl e.2⟩))]
 
-instance (N r c : Nat) : Decidable (InOmega N r c) :=
-  inferInstanceAs (Decidable (1 <= r ∧ r <= N ∧ 1 <= c ∧ c <= N))
+theorem not_next_self {r c i j : Nat} (h : i = r ∧ j = c) : ¬ Next r c i j := by
+  rintro (⟨_, e | e⟩ | ⟨_, e | e⟩) <;> (have := h.1; have := h.2; omega)
 
-/-- 1D parabolic profile f(x) = x * (N + 1 - x) on {1, ..., N}, 0 outside. -/
-def f1D (N x : Nat) : Nat :=
-  if 1 <= x ∧ x <= N then x * (N + 1 - x) else 0
+theorem topple_ledger {N r c i j : Nat} {z : Pile} (h4 : 4 ≤ z r c) (hij : OnGrid N i j) :
+    topple N r c z i j + 4 * grain r c i j = z i j + nbrSum (grain r c) i j := by
+  rw [nbrSum_grain r c hij.1.1 hij.2.1]
+  unfold topple grain
+  rw [ifN (fun h : ¬ OnGrid N i j => h hij)]
+  by_cases h : i = r ∧ j = c
+  · have : 4 ≤ z i j := by rw [h.1, h.2]; exact h4
+    rw [ifP h, ifP h, ifN (not_next_self h)]; omega
+  · rw [ifN h, ifN h]
+    by_cases hn : Next r c i j
+    · rw [ifP hn, ifP hn]
+    · rw [ifN hn, ifN hn]
 
-/-- 2D discrete harmonic potential h(r, c) = f1D(r) + f1D(c) on Omega, 0 outside. -/
-def h (N r c : Nat) : Nat :=
-  if InOmega N r c then f1D N r + f1D N c else 0
+/-- **The ledger of one cell.** What a cell holds after a legal run, plus four for each time it
+toppled, is what it held before, plus one for each time a neighbour toppled. -/
+theorem run_ledger {N i j : Nat} (hij : OnGrid N i j) :
+    ∀ {t : List (Nat × Nat)} {z : Pile}, Legal N t z →
+      runTopples N t z i j + 4 * countSite t i j = z i j + nbrSum (countSite t) i j
+  | [], _, _ => rfl
+  | (r, c) :: t, z, h => by
+    have ih := run_ledger hij h.2.2
+    have h1 := topple_ledger h.2.1 hij
+    show runTopples N t (topple N r c z) i j + 4 * (grain r c i j + countSite t i j) =
+      z i j + nbrSum (grain r c + countSite t) i j
+    rw [nbrSum_add]; omega
 
-theorem f1D_outside (N x : Nat) (hx : ¬ (1 <= x ∧ x <= N)) : f1D N x = 0 := by
-  simp [f1D, hx]
+theorem count_off_grid {N i j : Nat} (hij : ¬ OnGrid N i j) :
+    ∀ {t : List (Nat × Nat)} {z : Pile}, Legal N t z → countSite t i j = 0
+  | [], _, _ => rfl
+  | (r, c) :: t, z, h => by
+    show (if i = r ∧ j = c then 1 else 0) + countSite t i j = 0
+    rw [count_off_grid hij h.2.2, ifN (fun e => hij (by rw [e.1, e.2]; exact h.1))]
 
-theorem h_outside (N r c : Nat) (h_out : ¬ InOmega N r c) : h N r c = 0 := by
-  simp [h, h_out]
+/-! ## Sums over the grid -/
 
-/- `4ab ≤ (a + b)²`. -/
-theorem four_mul_le_sq_add (a b : Nat) : 4 * (a * b) <= (a + b) * (a + b) := by
-  have key : ∀ a d : Nat, 4 * (a * (a + d)) <= (a + (a + d)) * (a + (a + d)) := by
-    intro a d
-    have h : (a + (a + d)) * (a + (a + d)) = 4 * (a * a) + 4 * (a * d) + d * d := by
-      simp only [Nat.add_mul, Nat.mul_add, Nat.mul_comm d a]; omega
-    rw [h, Nat.mul_add]; omega
-  rcases Nat.le_total a b with h | h
-  · obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le h; exact key a d
-  · obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le h
-    rw [Nat.mul_comm (b + d) b, Nat.add_comm (b + d) b]; exact key b d
-
-/-- The closed form holds on `{0, ..., N + 1}`: both end points give zero. -/
-theorem f1D_eq (N x : Nat) (hx : x <= N + 1) : f1D N x = x * (N + 1 - x) := by
-  unfold f1D
-  split
-  · rfl
-  · next hn =>
-    have hn' := nac hn
-    rcases Nat.eq_zero_or_pos x with h0 | hpos
-    · subst h0; simp
-    · have : x = N + 1 := by omega
-      subst this; simp
-
-/-- Helper lemma: 4 * f1D(N, x) <= (N + 1)^2 for all N, x : Nat. -/
-theorem f1D_bound (N x : Nat) : 4 * f1D N x <= (N + 1) ^ 2 := by
-  unfold f1D
-  split
-  case isTrue h_in =>
-    obtain ⟨_, hxN⟩ := h_in
-    have h := four_mul_le_sq_add x (N + 1 - x)
-    have e : x + (N + 1 - x) = N + 1 := by omega
-    rw [e] at h
-    rw [Nat.pow_two]; exact h
-  case isFalse =>
-    omega
-
-/-- Invariant 1: Universal Discrete Harmonic Potential Bound h(r, c) <= ((N + 1)^2) / 2. -/
-theorem invariant1_potential_bound (N r c : Nat) :
-    h N r c <= ((N + 1) ^ 2) / 2 := by
-  unfold h
-  split
-  case isTrue =>
-    have hfr := f1D_bound N r
-    have hfc := f1D_bound N c
-    omega
-  case isFalse =>
-    exact Nat.zero_le _
-
-/-! ## 2. Separable Discrete Negative Laplacian & Strict Superharmonicity -/
-
-def laplacianH (N r c : Nat) : Int :=
-  4 * (h N r c : Int)
-    - (h N (r - 1) c : Int)
-    - (h N (r + 1) c : Int)
-    - (h N r (c - 1) : Int)
-    - (h N r (c + 1) : Int)
-
-def boundaryExcess (N r c : Nat) : Nat :=
-  (if r = 1 then f1D N c else 0) +
-  (if r = N then f1D N c else 0) +
-  (if c = 1 then f1D N r else 0) +
-  (if c = N then f1D N r else 0)
-
-/-- 1D discrete second difference identity on {1, ..., N}. -/
-theorem discrete_second_diff_1d (N x : Nat) (hx1 : 1 <= x) (hxN : x <= N) :
-    2 * f1D N x = f1D N (x - 1) + f1D N (x + 1) + 2 := by
-  rw [f1D_eq N x (by omega), f1D_eq N (x - 1) (by omega), f1D_eq N (x + 1) (by omega)]
-  obtain ⟨a, rfl⟩ : ∃ a, x = a + 1 := ⟨x - 1, by omega⟩
-  obtain ⟨b, rfl⟩ : ∃ b, N = a + 1 + b := ⟨N - (a + 1), by omega⟩
-  have e0 : a + 1 + b + 1 - (a + 1) = b + 1 := by omega
-  have e1 : a + 1 + b + 1 - (a + 1 - 1) = b + 2 := by omega
-  have e2 : a + 1 + b + 1 - (a + 1 + 1) = b := by omega
-  have e3 : a + 1 - 1 = a := by omega
-  rw [e0, e1, e2, e3]
-  simp only [Nat.add_mul, Nat.mul_add]
-  omega
-
-/-- Helper decomposing neighbor potential values cleanly along rows and columns. -/
-theorem h_neighbor_r (N r' c : Nat) (hc : 1 <= c ∧ c <= N) :
-    (h N r' c : Int) = (f1D N r' : Int) + (if 1 <= r' ∧ r' <= N then (f1D N c : Int) else 0) := by
-  unfold h InOmega f1D
-  by_cases hr : 1 <= r' ∧ r' <= N <;> simp [hr, hc]
-
-theorem h_neighbor_c (N r c' : Nat) (hr : 1 <= r ∧ r <= N) :
-    (h N r c' : Int) = (f1D N c' : Int) + (if 1 <= c' ∧ c' <= N then (f1D N r : Int) else 0) := by
-  by_cases hc : 1 <= c' ∧ c' <= N
-  · have hin : InOmega N r c' := ⟨hr.1, hr.2, hc.1, hc.2⟩
-    have e : h N r c' = f1D N r + f1D N c' := by unfold h; rw [ifP hin]
-    rw [e, ifP hc]; omega
-  · have hout : ¬ InOmega N r c' := fun hin => hc ⟨hin.2.2.1, hin.2.2.2⟩
-    rw [h_outside N r c' hout, f1D_outside N c' hc, ifN hc]; rfl
-
-/-- Invariant 2: Exact Boundary-Aware Discrete Negative Laplacian Identity. -/
-theorem invariant2_laplacian_exact (N r c : Nat) (h_in : InOmega N r c) :
-    laplacianH N r c = 4 + (boundaryExcess N r c : Int) := by
-  obtain ⟨hr1, hrN, hc1, hcN⟩ := h_in
-  have d_r := discrete_second_diff_1d N r hr1 hrN
-  have d_c := discrete_second_diff_1d N c hc1 hcN
-  have h_center : h N r c = f1D N r + f1D N c := by
-    unfold h; rw [ifP ⟨hr1, hrN, hc1, hcN⟩]
-  have n1 : h N (r - 1) c + (if r = 1 then f1D N c else 0) = f1D N (r - 1) + f1D N c := by
-    by_cases h1 : r = 1
-    · have hout : ¬ InOmega N (r - 1) c := by unfold InOmega; omega
-      have hz : f1D N (r - 1) = 0 := f1D_outside N (r - 1) (by omega)
-      rw [h_outside N (r - 1) c hout, ifP h1, hz]
-    · have hin : InOmega N (r - 1) c := ⟨by omega, by omega, hc1, hcN⟩
-      have e : h N (r - 1) c = f1D N (r - 1) + f1D N c := by unfold h; rw [ifP hin]
-      rw [e, ifN h1]; omega
-  have n2 : h N (r + 1) c + (if r = N then f1D N c else 0) = f1D N (r + 1) + f1D N c := by
-    by_cases h1 : r = N
-    · have hout : ¬ InOmega N (r + 1) c := by unfold InOmega; omega
-      have hz : f1D N (r + 1) = 0 := f1D_outside N (r + 1) (by omega)
-      rw [h_outside N (r + 1) c hout, ifP h1, hz]
-    · have hin : InOmega N (r + 1) c := ⟨by omega, by omega, hc1, hcN⟩
-      have e : h N (r + 1) c = f1D N (r + 1) + f1D N c := by unfold h; rw [ifP hin]
-      rw [e, ifN h1]; omega
-  have n3 : h N r (c - 1) + (if c = 1 then f1D N r else 0) = f1D N r + f1D N (c - 1) := by
-    by_cases h1 : c = 1
-    · have hout : ¬ InOmega N r (c - 1) := by unfold InOmega; omega
-      have hz : f1D N (c - 1) = 0 := f1D_outside N (c - 1) (by omega)
-      rw [h_outside N r (c - 1) hout, ifP h1, hz]; omega
-    · have hin : InOmega N r (c - 1) := ⟨hr1, hrN, by omega, by omega⟩
-      have e : h N r (c - 1) = f1D N r + f1D N (c - 1) := by unfold h; rw [ifP hin]
-      rw [e, ifN h1]; omega
-  have n4 : h N r (c + 1) + (if c = N then f1D N r else 0) = f1D N r + f1D N (c + 1) := by
-    by_cases h1 : c = N
-    · have hout : ¬ InOmega N r (c + 1) := by unfold InOmega; omega
-      have hz : f1D N (c + 1) = 0 := f1D_outside N (c + 1) (by omega)
-      rw [h_outside N r (c + 1) hout, ifP h1, hz]; omega
-    · have hin : InOmega N r (c + 1) := ⟨hr1, hrN, by omega, by omega⟩
-      have e : h N r (c + 1) = f1D N r + f1D N (c + 1) := by unfold h; rw [ifP hin]
-      rw [e, ifN h1]; omega
-  unfold laplacianH boundaryExcess
-  omega
-
-theorem invariant2_superharmonic (N r c : Nat) (h_in : InOmega N r c) :
-    4 <= laplacianH N r c := by
-  rw [invariant2_laplacian_exact N r c h_in]
-  omega
-
-/-! ## 3. Sandpile State Space, Pointwise Algebra & Abelian Commutativity -/
-
-abbrev Config := Nat → Nat → Nat
-
-/-- Pointwise addition of two configurations (superposition of grain piles). -/
-def Config.add (z1 z2 : Config) : Config :=
-  fun r c => z1 r c + z2 r c
-
-/-- Pointwise ordering of configurations. -/
-def Config.le (z1 z2 : Config) : Prop :=
-  ∀ r c, z1 r c <= z2 r c
-
-/-- A configuration is valid when all cells outside Omega carry zero grains. -/
-def ValidConfig (N : Nat) (z : Config) : Prop :=
-  ∀ r c, ¬ InOmega N r c → z r c = 0
-
-/-- A configuration is stable (quiescent) when every cell inside Omega holds < 4 grains. -/
-def IsStable (N : Nat) (z : Config) : Prop :=
-  ∀ r c, InOmega N r c → z r c < 4
-
-/-- Count how many cardinal neighbors of (i, j) lie inside Omega. -/
-def interiorDegree (N i j : Nat) : Nat :=
-  (if InOmega N (i - 1) j then 1 else 0) +
-  (if InOmega N (i + 1) j then 1 else 0) +
-  (if InOmega N i (j - 1) then 1 else 0) +
-  (if InOmega N i (j + 1) then 1 else 0)
-
-/-- Count how many cardinal neighbors of (i, j) lie outside Omega (connected to the sink). -/
-def boundaryDegree (N i j : Nat) : Nat :=
-  4 - interiorDegree N i j
-
-theorem interiorDegree_le_four (N i j : Nat) : interiorDegree N i j <= 4 := by
-  unfold interiorDegree
-  split <;> split <;> split <;> split <;> omega
-
-/-- Neighbor indicator between two grid sites. -/
-def adjWeight (r c i j : Nat) : Nat :=
-  (if i + 1 = r ∧ j = c then 1 else 0) +
-  (if i = r + 1 ∧ j = c then 1 else 0) +
-  (if i = r ∧ j + 1 = c then 1 else 0) +
-  (if i = r ∧ j = c + 1 then 1 else 0)
-
-theorem adjWeight_symm (r c i j : Nat) :
-    adjWeight r c i j = adjWeight i j r c := by
-  unfold adjWeight
-  have e1 : (if i + 1 = r ∧ j = c then 1 else 0) = (if r = i + 1 ∧ c = j then 1 else 0) :=
-    ite_iff (fun hh => ⟨hh.1.symm, hh.2.symm⟩) (fun hh => ⟨hh.1.symm, hh.2.symm⟩) 1 0
-  have e2 : (if i = r + 1 ∧ j = c then 1 else 0) = (if r + 1 = i ∧ c = j then 1 else 0) :=
-    ite_iff (fun hh => ⟨hh.1.symm, hh.2.symm⟩) (fun hh => ⟨hh.1.symm, hh.2.symm⟩) 1 0
-  have e3 : (if i = r ∧ j + 1 = c then 1 else 0) = (if r = i ∧ c = j + 1 then 1 else 0) :=
-    ite_iff (fun hh => ⟨hh.1.symm, hh.2.symm⟩) (fun hh => ⟨hh.1.symm, hh.2.symm⟩) 1 0
-  have e4 : (if i = r ∧ j = c + 1 then 1 else 0) = (if r = i ∧ c + 1 = j then 1 else 0) :=
-    ite_iff (fun hh => ⟨hh.1.symm, hh.2.symm⟩) (fun hh => ⟨hh.1.symm, hh.2.symm⟩) 1 0
-  rw [e1, e2, e3, e4]
-  omega
-
-theorem adjWeight_le_one (r c i j : Nat) : adjWeight r c i j <= 1 := by
-  unfold adjWeight
-  split <;> split <;> split <;> split <;> omega
-
-theorem adjWeight_self (r c : Nat) : adjWeight r c r c = 0 := by
-  unfold adjWeight
-  have h1 : ¬ (r + 1 = r ∧ c = c) := by omega
-  have h2 : ¬ (r = r + 1 ∧ c = c) := by omega
-  have h3 : ¬ (r = r ∧ c + 1 = c) := by omega
-  have h4 : ¬ (r = r ∧ c = c + 1) := by omega
-  rw [ifN h1, ifN h2, ifN h3, ifN h4]
-
-/-- Single-site toppling operator at (r, c). -/
-def topple (N r c : Nat) (z : Config) : Config :=
-  fun i j =>
-    if ¬ InOmega N i j then 0
-    else if i = r ∧ j = c then z i j - 4
-    else z i j + adjWeight r c i j
-
-theorem topple_preserves_valid (N r c : Nat) (z : Config) :
-    ValidConfig N (topple N r c z) := by
-  intro i j h_out
-  simp [topple, h_out]
-
-/-- Monotonicity of toppling: adding grains never prevents or reduces post-topple counts. -/
-theorem topple_mono (N r c : Nat) {z1 z2 : Config} (hle : Config.le z1 z2) :
-    Config.le (topple N r c z1) (topple N r c z2) := by
-  intro i j
-  have hij := hle i j
-  simp only [topple]
-  repeat' split
-  all_goals omega
-
-/-- Linear additivity of toppling when the firing site (r, c) has at least 4 grains in z1. -/
-theorem topple_add_left (N r c : Nat) (z1 z2 : Config) (hz1 : 4 <= z1 r c)
-    (hv2 : ValidConfig N z2) :
-    topple N r c (Config.add z1 z2) = Config.add (topple N r c z1) z2 := by
-  funext i j
-  have hz : ¬ (i = r ∧ j = c) ∨ 4 <= z1 i j := by
-    by_cases hh : i = r ∧ j = c
-    · right; obtain ⟨rfl, rfl⟩ := hh; exact hz1
-    · left; exact hh
-  simp only [topple, Config.add]
-  by_cases hin : InOmega N i j
-  · have e1 : ∀ a b : Nat, (if ¬ InOmega N i j then a else b) = b :=
-      fun a b => ifN (fun hn => hn hin)
-    by_cases hs : (i = r ∧ j = c)
-    · have h4 : 4 <= z1 i j := by
-        rcases hz with hz | hz
-        · exact absurd hs hz
-        · exact hz
-      clear hz
-      simp only [e1, ifP hs] <;> omega
-    · clear hz
-      simp only [e1, ifN hs] <;> omega
-  · have hz0 : z2 i j = 0 := hv2 i j hin
-    clear hz
-    simp only [ifP hin] <;> omega
-
-/-- Invariant 3: Unconditional Abelian Commutativity of distinct site topplings. -/
-theorem invariant3_abelian_commutativity (N r1 c1 r2 c2 : Nat)
-    (hne : ¬ (r1 = r2 ∧ c1 = c2)) (z : Config)
-    (hz1 : 4 <= z r1 c1) (hz2 : 4 <= z r2 c2) :
-    topple N r1 c1 (topple N r2 c2 z) = topple N r2 c2 (topple N r1 c1 z) := by
-  funext i j
-  have h1 : ¬ (i = r1 ∧ j = c1) ∨ 4 <= z i j := by
-    by_cases hh : i = r1 ∧ j = c1
-    · right; obtain ⟨rfl, rfl⟩ := hh; exact hz1
-    · left; exact hh
-  have h2 : ¬ (i = r2 ∧ j = c2) ∨ 4 <= z i j := by
-    by_cases hh : i = r2 ∧ j = c2
-    · right; obtain ⟨rfl, rfl⟩ := hh; exact hz2
-    · left; exact hh
-  simp only [topple]
-  by_cases hin : InOmega N i j
-  · have e1 : ∀ a b : Nat, (if ¬ InOmega N i j then a else b) = b :=
-      fun a b => ifN (fun hn => hn hin)
-    by_cases hs1 : (i = r1 ∧ j = c1) <;> by_cases hs2 : (i = r2 ∧ j = c2)
-    · exact absurd ⟨hs1.1.symm.trans hs2.1, hs1.2.symm.trans hs2.2⟩ hne
-    · have h4 : 4 <= z i j := by
-        rcases h1 with h1 | h1
-        · exact absurd hs1 h1
-        · exact h1
-      clear h1 h2
-      simp only [e1, ifP hs1, ifN hs2] <;> omega
-    · have h4 : 4 <= z i j := by
-        rcases h2 with h2 | h2
-        · exact absurd hs2 h2
-        · exact h2
-      clear h1 h2
-      simp only [e1, ifN hs1, ifP hs2] <;> omega
-    · clear h1 h2
-      simp only [e1, ifN hs1, ifN hs2] <;> omega
-  · simp only [ifP hin]
-
-/-- Unconditional commutativity for arbitrary pairs of sites (including equal sites). -/
-theorem topple_comm (N r1 c1 r2 c2 : Nat) (z : Config)
-    (hz1 : 4 <= z r1 c1) (hz2 : 4 <= z r2 c2) :
-    topple N r1 c1 (topple N r2 c2 z) = topple N r2 c2 (topple N r1 c1 z) := by
-  by_cases h_eq : r1 = r2 ∧ c1 = c2
-  · obtain ⟨rfl, rfl⟩ := h_eq; rfl
-  · exact invariant3_abelian_commutativity N r1 c1 r2 c2 h_eq z hz1 hz2
-
-def toppleBatch (N r c k : Nat) (z : Config) : Config :=
-  fun i j =>
-    if ¬ InOmega N i j then 0
-    else if i = r ∧ j = c then z i j - 4 * k
-    else z i j + k * adjWeight r c i j
-
-theorem batch_eq_iterated_topple (N r c k : Nat) (z : Config) (h_valid : ValidConfig N z) :
-    toppleBatch N r c k z = Nat.repeat (topple N r c) k z := by
-  induction k with
-  | zero =>
-    funext i j
-    show toppleBatch N r c 0 z i j = z i j
-    have hv := h_valid i j
-    by_cases h_in : InOmega N i j
-    · simp only [toppleBatch]
-      rw [ifN (fun hn : ¬ InOmega N i j => hn h_in)]
-      split <;> omega
-    · simp only [toppleBatch]
-      rw [ifP h_in]; exact (hv h_in).symm
-  | succ k ih =>
-    show toppleBatch N r c (k + 1) z = topple N r c (Nat.repeat (topple N r c) k z)
-    rw [← ih]
-    funext i j
-    have hmul : (k + 1) * adjWeight r c i j = k * adjWeight r c i j + adjWeight r c i j := by
-      rw [Nat.add_mul, Nat.one_mul]
-    simp only [toppleBatch, topple]
-    by_cases hin : InOmega N i j
-    · have e1 : ∀ a b : Nat, (if ¬ InOmega N i j then a else b) = b :=
-        fun a b => ifN (fun hn => hn hin)
-      by_cases hs : (i = r ∧ j = c)
-      · simp only [e1, ifP hs] <;> omega
-      · simp only [e1, ifN hs] <;> omega
-    · simp only [ifP hin]
-
-/-! ## 4. Fast Recursive Summation on Omega -/
-
+/-- `f 1 + f 2 + … + f n`. -/
 def sumRange : Nat → (Nat → Nat) → Nat
   | 0, _ => 0
   | n + 1, f => sumRange n f + f (n + 1)
 
-def sumOmega (N : Nat) (g : Nat → Nat → Nat) : Nat :=
-  sumRange N (fun r => sumRange N (fun c => g r c))
+/-- The sum of `g` over the cells of the grid. -/
+def gridSum (N : Nat) (g : Nat → Nat → Nat) : Nat :=
+  sumRange N fun r => sumRange N fun c => g r c
+
+/-- All the grains on the grid. -/
+def totalGrains (N : Nat) (z : Pile) : Nat := gridSum N z
 
 theorem sumRange_add (n : Nat) (f g : Nat → Nat) :
     sumRange n (fun x => f x + g x) = sumRange n f + sumRange n g := by
   induction n with
   | zero => rfl
-  | succ n ih => simp [sumRange, ih]; omega
+  | succ n ih => simp only [sumRange]; omega
 
-theorem sumOmega_add (N : Nat) (f g : Nat → Nat → Nat) :
-    sumOmega N (fun r c => f r c + g r c) = sumOmega N f + sumOmega N g := by
-  unfold sumOmega
-  have e : (fun r => sumRange N (fun c => f r c + g r c)) =
-      (fun r => sumRange N (fun c => f r c) + sumRange N (fun c => g r c)) := by
-    funext r; exact sumRange_add N _ _
-  rw [e]
-  exact sumRange_add N _ _
-
-theorem sumRange_congr (n : Nat) (f g : Nat → Nat) (hfg : ∀ x, 1 <= x ∧ x <= n → f x = g x) :
-    sumRange n f = sumRange n g := by
-  induction n with
-  | zero => rfl
-  | succ n ih =>
+theorem sumRange_congr {f g : Nat → Nat} : ∀ n : Nat, (∀ x, 1 ≤ x ∧ x ≤ n → f x = g x) →
+    sumRange n f = sumRange n g
+  | 0, _ => rfl
+  | n + 1, h => by
     simp only [sumRange]
-    rw [ih (fun x hx => hfg x ⟨hx.1, by omega⟩), hfg (n + 1) ⟨by omega, by omega⟩]
+    rw [sumRange_congr n (fun x hx => h x ⟨hx.1, Nat.le_succ_of_le hx.2⟩),
+      h (n + 1) ⟨Nat.succ_le_succ (Nat.zero_le n), Nat.le_refl _⟩]
 
-theorem sumOmega_congr (N : Nat) (f g : Nat → Nat → Nat)
-    (hfg : ∀ r c, InOmega N r c → f r c = g r c) :
-    sumOmega N f = sumOmega N g := by
-  unfold sumOmega
-  apply sumRange_congr
-  intro r hr
-  apply sumRange_congr
-  intro c hc
-  exact hfg r c ⟨hr.1, hr.2, hc.1, hc.2⟩
+theorem sumRange_le_mul (K : Nat) {f g : Nat → Nat} : ∀ n : Nat,
+    (∀ x, 1 ≤ x ∧ x ≤ n → f x ≤ K * g x) → sumRange n f ≤ K * sumRange n g
+  | 0, _ => Nat.zero_le _
+  | n + 1, h => by
+    simp only [sumRange]
+    rw [Nat.mul_add]
+    exact Nat.add_le_add (sumRange_le_mul K n (fun x hx => h x ⟨hx.1, Nat.le_succ_of_le hx.2⟩))
+      (h (n + 1) ⟨Nat.succ_le_succ (Nat.zero_le n), Nat.le_refl _⟩)
 
 theorem sumRange_zero (n : Nat) : sumRange n (fun _ => 0) = 0 := by
   induction n with
   | zero => rfl
-  | succ n ih => simp only [sumRange, ih]
+  | succ n ih => simp only [sumRange]; exact ih
 
-theorem sumRange_delta (n k val : Nat) :
-    sumRange n (fun x => if x = k then val else 0) = if 1 <= k ∧ k <= n then val else 0 := by
-  induction n with
-  | zero =>
-    have hn : ¬ (1 <= k ∧ k <= 0) := by omega
-    rw [ifN hn]; rfl
-  | succ n ih =>
+theorem sumRange_single (k v : Nat) : ∀ n : Nat,
+    sumRange n (fun x => if x = k then v else 0) = if 1 ≤ k ∧ k ≤ n then v else 0
+  | 0 => (ifN (fun h => by have := h.1; have := h.2; omega)).symm
+  | n + 1 => by
     simp only [sumRange]
-    rw [ih]
-    by_cases hk : n + 1 = k
-    · have hn : ¬ (1 <= k ∧ k <= n) := by omega
-      have hp : 1 <= k ∧ k <= n + 1 := ⟨by omega, by omega⟩
-      rw [ifP hk, ifN hn, ifP hp, Nat.zero_add]
-    · rw [ifN hk, Nat.add_zero]
-      exact ite_iff (fun hh => ⟨hh.1, by omega⟩) (fun hh => ⟨hh.1, by omega⟩) val 0
+    rw [sumRange_single k v n]
+    by_cases h : n + 1 = k
+    · rw [ifP h, ifN (fun e => by have := e.2; omega), ifP ⟨by omega, by omega⟩, Nat.zero_add]
+    · rw [ifN h, Nat.add_zero]
+      by_cases h1 : 1 ≤ k ∧ k ≤ n
+      · rw [ifP h1, ifP ⟨h1.1, Nat.le_succ_of_le h1.2⟩]
+      · rw [ifN h1, ifN (fun e => h1 ⟨e.1, Nat.le_of_lt_succ
+          (Nat.lt_of_le_of_ne e.2 (fun e => h e.symm))⟩)]
 
-theorem sumOmega_delta (N r c val : Nat) :
-    sumOmega N (fun i j => if i = r ∧ j = c then val else 0) =
-      if InOmega N r c then val else 0 := by
-  unfold sumOmega
-  have inner : (fun i => sumRange N (fun j => if i = r ∧ j = c then val else 0)) =
-      (fun i => if i = r then (if 1 <= c ∧ c <= N then val else 0) else 0) := by
-    funext i
+theorem le_sumRange (f : Nat → Nat) {k : Nat} (h1 : 1 ≤ k) : ∀ {n : Nat}, k ≤ n → f k ≤ sumRange n f
+  | 0, h => by omega
+  | n + 1, h => by
+    simp only [sumRange]
+    rcases Nat.lt_or_ge n k with hk | hk
+    · have : k = n + 1 := by omega
+      rw [this]; exact Nat.le_add_left _ _
+    · exact Nat.le_trans (le_sumRange f h1 hk) (Nat.le_add_right _ _)
+
+theorem gridSum_add (N : Nat) (f g : Nat → Nat → Nat) :
+    gridSum N (fun r c => f r c + g r c) = gridSum N f + gridSum N g := by
+  unfold gridSum
+  rw [← sumRange_add]
+  exact sumRange_congr N (fun r _ => sumRange_add N _ _)
+
+theorem gridSum_congr {N : Nat} {f g : Nat → Nat → Nat} (h : ∀ r c, OnGrid N r c → f r c = g r c) :
+    gridSum N f = gridSum N g :=
+  sumRange_congr N (fun r hr => sumRange_congr N (fun c hc => h r c ⟨hr, hc⟩))
+
+theorem le_gridSum {N r c : Nat} (g : Nat → Nat → Nat) (h : OnGrid N r c) : g r c ≤ gridSum N g :=
+  Nat.le_trans (le_sumRange (fun c => g r c) h.2.1 h.2.2)
+    (le_sumRange (fun r => sumRange N fun c => g r c) h.1.1 h.1.2)
+
+theorem gridSum_single (N r c v : Nat) :
+    gridSum N (fun i j => if i = r ∧ j = c then v else 0) = if OnGrid N r c then v else 0 := by
+  have e : ∀ i, sumRange N (fun j => if i = r ∧ j = c then v else 0) =
+      if i = r then (if 1 ≤ c ∧ c ≤ N then v else 0) else 0 := by
+    intro i
     by_cases hi : i = r
-    · have e : (fun j => if i = r ∧ j = c then val else 0) = (fun j => if j = c then val else 0) := by
-        funext j
-        by_cases hj : j = c
-        · rw [ifP ⟨hi, hj⟩, ifP hj]
-        · rw [ifN (fun hh => hj hh.2), ifN hj]
-      rw [e, sumRange_delta, ifP hi]
-    · have e : (fun j => if i = r ∧ j = c then val else 0) = (fun _ => 0) := by
-        funext j; rw [ifN (fun hh => hi hh.1)]
-      rw [e, sumRange_zero, ifN hi]
-  rw [inner, sumRange_delta]
-  by_cases hall : InOmega N r c
-  · rw [ifP hall, ifP ⟨hall.1, hall.2.1⟩, ifP hall.2.2]
-  · rw [ifN hall]
-    by_cases hr : (1 <= r ∧ r <= N)
-    · rw [ifP hr, ifN (fun hc => hall ⟨hr.1, hr.2, hc.1, hc.2⟩)]
-    · rw [ifN hr]
+    · rw [ifP hi, ← sumRange_single c v N]
+      refine sumRange_congr N (fun j _ => ?_)
+      by_cases hj : j = c
+      · rw [ifP hj, ifP ⟨hi, hj⟩]
+      · rw [ifN hj, ifN (fun e => hj e.2)]
+    · rw [ifN hi]
+      exact (sumRange_congr N (fun j _ => ifN (fun e => hi e.1))).trans (sumRange_zero N)
+  unfold gridSum
+  rw [sumRange_congr N (fun i _ => e i), sumRange_single]
+  by_cases hr : 1 ≤ r ∧ r ≤ N
+  · rw [ifP hr]
+    by_cases hc : 1 ≤ c ∧ c ≤ N
+    · rw [ifP hc, ifP ⟨hr, hc⟩]
+    · rw [ifN hc, ifN (fun e => hc e.2)]
+  · rw [ifN hr, ifN (fun e => hr e.1)]
 
-theorem ite_one_mul (p : Prop) [Decidable p] (x : Nat) :
-    (if p then 1 else 0) * x = if p then x else 0 := by
-  split
-  · exact Nat.one_mul x
-  · exact Nat.zero_mul x
+/-! ## Weights
 
-theorem sumOmega_delta_val (N r c : Nat) (f : Nat → Nat → Nat)
-    (hf_out : ∀ i j, ¬ InOmega N i j → f i j = 0) :
-    sumOmega N (fun i j => if i = r ∧ j = c then f r c else 0) = f r c := by
-  rw [sumOmega_delta]
-  by_cases hin : InOmega N r c
-  · rw [ifP hin]
-  · rw [ifN hin]; exact (hf_out r c hin).symm
+Let each grain count with a weight `w` that depends on its cell. If four times the weight of every
+cell is `d` more than the weights of its neighbours together, then a topple there takes `d` from
+the total (`run_weighed`). The potential and the number of grains are the two cases used below. -/
 
-theorem sumOmega_neighbor_sum (N r c : Nat) (f : Nat → Nat → Nat) (hf_out : ∀ i j, ¬ InOmega N i j → f i j = 0) :
-    sumOmega N (fun i j => adjWeight r c i j * f i j) =
-      f (r - 1) c + f (r + 1) c + f r (c - 1) + f r (c + 1) := by
-  have h_decomp :
-      sumOmega N (fun i j => adjWeight r c i j * f i j) =
-      sumOmega N (fun i j =>
-        (if i = r - 1 ∧ j = c then f (r - 1) c else 0) +
-        (if i = r + 1 ∧ j = c then f (r + 1) c else 0) +
-        (if i = r ∧ j = c - 1 then f r (c - 1) else 0) +
-        (if i = r ∧ j = c + 1 then f r (c + 1) else 0)) := by
-    apply sumOmega_congr
-    intro i j hin
-    obtain ⟨hi1, _, hj1, _⟩ := hin
-    unfold adjWeight
-    rw [Nat.add_mul, Nat.add_mul, Nat.add_mul, ite_one_mul, ite_one_mul, ite_one_mul, ite_one_mul]
-    have c1 : (if i + 1 = r ∧ j = c then f i j else 0) = (if i = r - 1 ∧ j = c then f (r - 1) c else 0) := by
-      by_cases hh : i + 1 = r ∧ j = c
-      · have hi : i = r - 1 := by omega
-        rw [ifP hh, ifP ⟨hi, hh.2⟩, hi, hh.2]
-      · have hh' := nac hh
-        have hn : ¬ (i = r - 1 ∧ j = c) := by omega
-        rw [ifN hh, ifN hn]
-    have c2 : (if i = r + 1 ∧ j = c then f i j else 0) = (if i = r + 1 ∧ j = c then f (r + 1) c else 0) := by
-      by_cases hh : i = r + 1 ∧ j = c
-      · rw [ifP hh, ifP hh, hh.1, hh.2]
-      · rw [ifN hh, ifN hh]
-    have c3 : (if i = r ∧ j + 1 = c then f i j else 0) = (if i = r ∧ j = c - 1 then f r (c - 1) else 0) := by
-      by_cases hh : i = r ∧ j + 1 = c
-      · have hj : j = c - 1 := by omega
-        rw [ifP hh, ifP ⟨hh.1, hj⟩, hh.1, hj]
-      · have hh' := nac hh
-        have hn : ¬ (i = r ∧ j = c - 1) := by omega
-        rw [ifN hh, ifN hn]
-    have c4 : (if i = r ∧ j = c + 1 then f i j else 0) = (if i = r ∧ j = c + 1 then f r (c + 1) else 0) := by
-      by_cases hh : i = r ∧ j = c + 1
-      · rw [ifP hh, ifP hh, hh.1, hh.2]
-      · rw [ifN hh, ifN hh]
-    rw [c1, c2, c3, c4]
-  rw [h_decomp, sumOmega_add, sumOmega_add, sumOmega_add,
-    sumOmega_delta_val N (r - 1) c f hf_out, sumOmega_delta_val N (r + 1) c f hf_out,
-    sumOmega_delta_val N r (c - 1) f hf_out, sumOmega_delta_val N r (c + 1) f hf_out]
+theorem grain_comm (r c i j : Nat) : grain r c i j = grain i j r c := by
+  unfold grain
+  by_cases h : i = r ∧ j = c
+  · rw [ifP h, ifP ⟨h.1.symm, h.2.symm⟩]
+  · rw [ifN h, ifN (fun e => h ⟨e.1.symm, e.2.symm⟩)]
 
-/-! ## 5. Single-Step & Multi-Step Lyapunov Descent (CERT-01) -/
+theorem nbrSum_grain_comm {r c i j : Nat} (hr : 1 ≤ r) (hc : 1 ≤ c) (hi : 1 ≤ i) (hj : 1 ≤ j) :
+    nbrSum (grain r c) i j = nbrSum (grain i j) r c := by
+  have key : ∀ a b x y : Nat, Next a b x y → Next x y a b := by
+    rintro a b x y (⟨h, h1 | h1⟩ | ⟨h, h1 | h1⟩)
+    · exact Or.inl ⟨h.symm, Or.inr h1⟩
+    · exact Or.inl ⟨h.symm, Or.inl h1⟩
+    · exact Or.inr ⟨h.symm, Or.inr h1⟩
+    · exact Or.inr ⟨h.symm, Or.inl h1⟩
+  rw [nbrSum_grain r c hi hj, nbrSum_grain i j hr hc]
+  by_cases h : Next r c i j
+  · rw [ifP h, ifP (key _ _ _ _ h)]
+  · rw [ifN h, ifN (fun e => h (key _ _ _ _ e))]
 
-def psiH (N : Nat) (z : Config) : Nat :=
-  sumOmega N (fun r c => h N r c * z r c)
+theorem gridSum_pick {N : Nat} {w : Nat → Nat → Nat} (hw : AllOnGrid N w) (a b : Nat) :
+    gridSum N (fun i j => w i j * grain i j a b) = w a b := by
+  have e : gridSum N (fun i j => w i j * grain i j a b) =
+      gridSum N (fun i j => if i = a ∧ j = b then w a b else 0) := gridSum_congr (fun i j _ => by
+    unfold grain
+    by_cases h : i = a ∧ j = b
+    · rw [ifP h, ifP ⟨h.1.symm, h.2.symm⟩, h.1, h.2, Nat.mul_one]
+    · rw [ifN h, ifN (fun e => h ⟨e.1.symm, e.2.symm⟩), Nat.mul_zero])
+  rw [e, gridSum_single]
+  by_cases h : OnGrid N a b
+  · rw [ifP h]
+  · rw [ifN h, hw a b h]
 
-theorem single_topple_potential_drop (N r c : Nat) (h_in_rc : InOmega N r c)
-    (z : Config) (hz : 4 <= z r c) :
-    psiH N (topple N r c z) + 4 + boundaryExcess N r c = psiH N z := by
-  have h_eq :
-      psiH N (topple N r c z) + 4 * h N r c =
-      psiH N z + h N (r - 1) c + h N (r + 1) c + h N r (c - 1) + h N r (c + 1) := by
-    unfold psiH
-    have h_lhs :
-        sumOmega N (fun i j => h N i j * topple N r c z i j) +
-        sumOmega N (fun i j => if i = r ∧ j = c then 4 * h N r c else 0) =
-        sumOmega N (fun i j => h N i j * z i j + adjWeight r c i j * h N i j) := by
-      rw [← sumOmega_add]
-      apply sumOmega_congr
-      intro i j h_in
-      unfold topple
-      simp only [h_in, not_true_eq_false, reduceIte]
-      by_cases h_self : i = r ∧ j = c
-      · obtain ⟨rfl, rfl⟩ := h_self
-        simp only [true_and, reduceIte, adjWeight_self, Nat.zero_mul, Nat.add_zero]
-        rw [Nat.mul_sub_left_distrib]
-        have : 4 * h N i j <= h N i j * z i j := by
-          calc 4 * h N i j = h N i j * 4 := Nat.mul_comm 4 _
-          _ <= h N i j * z i j := Nat.mul_le_mul_left _ hz
-        omega
-      · simp only [h_self, reduceIte]
-        rw [Nat.left_distrib, Nat.mul_comm (h N i j) (adjWeight r c i j)]
-        omega
-    rw [sumOmega_delta, ifP h_in_rc, sumOmega_add, sumOmega_neighbor_sum N r c (h N) (h_outside N)] at h_lhs
+theorem topple_weighed {N r c : Nat} {z : Pile} {w : Nat → Nat → Nat} (hw : AllOnGrid N w)
+    (hrc : OnGrid N r c) (h4 : 4 ≤ z r c) :
+    gridSum N (fun i j => w i j * topple N r c z i j) + 4 * w r c =
+      gridSum N (fun i j => w i j * z i j) + nbrSum w r c := by
+  have e : gridSum N (fun i j => w i j * topple N r c z i j + 4 * w i j * grain i j r c) =
+      gridSum N (fun i j => w i j * z i j + (w i j * grain i j (r - 1) c +
+        w i j * grain i j (r + 1) c + w i j * grain i j r (c - 1) + w i j * grain i j r (c + 1))) :=
+    gridSum_congr (fun i j hij => by
+      have h := congrArg (w i j * ·) (topple_ledger h4 hij)
+      simp only [nbrSum_grain_comm hrc.1.1 hrc.2.1 hij.1.1 hij.2.1, grain_comm r c i j] at h
+      rw [Nat.mul_comm 4 (w i j), Nat.mul_assoc, ← Nat.mul_add, h]
+      simp only [nbrSum, Nat.mul_add])
+  rw [gridSum_add, gridSum_add, gridSum_add, gridSum_add, gridSum_add] at e
+  rw [gridSum_pick hw, gridSum_pick hw, gridSum_pick hw, gridSum_pick hw,
+    gridSum_pick (w := fun i j => 4 * w i j) (fun i j h => congrArg (4 * ·) (hw i j h))] at e
+  exact e
+
+theorem run_weighed {N : Nat} {w d : Nat → Nat → Nat} (hw : AllOnGrid N w)
+    (hd : ∀ r c, OnGrid N r c → 4 * w r c = nbrSum w r c + d r c) :
+    ∀ {t : List (Nat × Nat)} {z : Pile}, Legal N t z →
+      gridSum N (fun i j => w i j * runTopples N t z i j) + sumAlong d t =
+        gridSum N (fun i j => w i j * z i j)
+  | [], _, _ => rfl
+  | (r, c) :: t, z, h => by
+    have ih := run_weighed hw hd h.2.2
+    have h1 := topple_weighed hw h.1 h.2.1
+    have h2 := hd r c h.1
+    simp only [runTopples, sumAlong]
     omega
-  have h_lap := invariant2_laplacian_exact N r c h_in_rc
-  unfold laplacianH at h_lap
+
+/- The neighbours of a cell are on the grid or just outside it. -/
+theorem nbrSum_onGrid {N r c : Nat} (g : Nat → Nat → Nat) (h : OnGrid N r c) :
+    nbrSum (fun i j => if OnGrid N i j then g i j else 0) r c +
+      ((if r = 1 then g 0 c else 0) + (if r = N then g (N + 1) c else 0) +
+        (if c = 1 then g r 0 else 0) + (if c = N then g r (N + 1) else 0)) = nbrSum g r c := by
+  obtain ⟨⟨h1, h2⟩, h3, h4⟩ := h
+  have e1 : (if OnGrid N (r - 1) c then g (r - 1) c else 0) + (if r = 1 then g 0 c else 0) =
+      g (r - 1) c := by
+    by_cases e : r = 1
+    · rw [ifP e, ifN (fun k => by have := k.1.1; omega), Nat.zero_add, e]
+    · rw [ifN e, ifP ⟨⟨by omega, by omega⟩, h3, h4⟩, Nat.add_zero]
+  have e2 : (if OnGrid N (r + 1) c then g (r + 1) c else 0) + (if r = N then g (N + 1) c else 0) =
+      g (r + 1) c := by
+    by_cases e : r = N
+    · rw [ifP e, ifN (fun k => by have := k.1.2; omega), Nat.zero_add, e]
+    · rw [ifN e, ifP ⟨⟨by omega, by omega⟩, h3, h4⟩, Nat.add_zero]
+  have e3 : (if OnGrid N r (c - 1) then g r (c - 1) else 0) + (if c = 1 then g r 0 else 0) =
+      g r (c - 1) := by
+    by_cases e : c = 1
+    · rw [ifP e, ifN (fun k => by have := k.2.1; omega), Nat.zero_add, e]
+    · rw [ifN e, ifP ⟨⟨h1, h2⟩, by omega, by omega⟩, Nat.add_zero]
+  have e4 : (if OnGrid N r (c + 1) then g r (c + 1) else 0) + (if c = N then g r (N + 1) else 0) =
+      g r (c + 1) := by
+    by_cases e : c = N
+    · rw [ifP e, ifN (fun k => by have := k.2.2; omega), Nat.zero_add, e]
+    · rw [ifN e, ifP ⟨⟨h1, h2⟩, by omega, by omega⟩, Nat.add_zero]
+  simp only [nbrSum]
   omega
 
-/-- Inductive Multi-Step Avalanche Transition Relation using unified InOmega. -/
-inductive StepStar (N : Nat) : Config → Config → Nat → Nat → Prop where
-  | refl (z : Config) : StepStar N z z 0 0
-  | step {z1 z2 z3 : Config} {S loss r c : Nat}
-      (h_in : InOmega N r c)
-      (hz : 4 <= z1 r c)
-      (h_eq : z2 = topple N r c z1)
-      (h_rest : StepStar N z2 z3 S loss) :
-      StepStar N z1 z3 (S + 1) (loss + boundaryExcess N r c)
+/-! ## How long a run can be
 
-/-- Multi-step preservation of boundary zero-clamping (ValidConfig). -/
-theorem stepStar_preserves_valid {N : Nat} {z_init z_final : Config} {S loss : Nat}
-    (h_valid : ValidConfig N z_init)
-    (h_run : StepStar N z_init z_final S loss) :
-    ValidConfig N z_final := by
-  induction h_run with
-  | refl _ => exact h_valid
-  | step _ _ h_eq _ ih =>
-    subst h_eq
-    exact ih (topple_preserves_valid N _ _ _)
+The weight is chosen so that four times the weight of a cell is at least four more than the weights
+of its neighbours together (`weight_eq`). So every topple lowers the potential by four or more. -/
 
-/-- Theorem 1 / CERT-01: End-to-End Inductive Lyapunov Descent & Universal Termination Bound. -/
-theorem cert01_lyapunov_descent {N : Nat} {z_init z_final : Config} {S boundary_loss : Nat}
-    (h_run : StepStar N z_init z_final S boundary_loss) :
-    psiH N z_final + 4 * S + boundary_loss <= psiH N z_init ∧ S <= psiH N z_init / 4 := by
-  have h_exact : psiH N z_final + 4 * S + boundary_loss = psiH N z_init := by
-    induction h_run with
-    | refl _ => omega
-    | step h_in hz h_eq _ ih =>
-      subst h_eq
-      have h_drop := single_topple_potential_drop N _ _ h_in _ hz
-      omega
-  exact ⟨by omega, by omega⟩
+/-- The weight of a cell: `r (N + 1 - r) + c (N + 1 - c)` on the grid, 0 off it. -/
+def weight (N r c : Nat) : Nat := if OnGrid N r c then r * (N + 1 - r) + c * (N + 1 - c) else 0
 
-/-! ## 6. Dhar's Burning Algorithm & Recurrent Configuration Certification (CERT-03) -/
+/-- The potential of a pile: each grain counts with the weight of its cell. -/
+def potential (N : Nat) (z : Pile) : Nat := gridSum N fun r c => weight N r c * z r c
 
-/--
-  Dhar's Burning Configuration `burnSeed N`:
-  A wave of fire enters from the exterior sink. Every cell on the boundary receives
-  one grain per edge shared with the sink (`boundaryDegree N r c = 4 - interiorDegree N r c`),
-  while strictly interior cells receive 0 grains.
+/-- What a topple of `(r, c)` takes from the potential besides four; 0 away from the edge. This is
+weight, not grains: `edgeGrains N r c` grains leave the grid. -/
+def edgeDrop (N r c : Nat) : Nat :=
+  (if r = 1 then c * (N + 1 - c) else 0) + (if r = N then c * (N + 1 - c) else 0) +
+    (if c = 1 then r * (N + 1 - r) else 0) + (if c = N then r * (N + 1 - r) else 0)
 
-  Physically, `burnSeed N` represents one full toppling of the sink node itself!
--/
-def burnSeed (N : Nat) : Config :=
-  fun r c => if InOmega N r c then boundaryDegree N r c else 0
-
-theorem burnSeed_valid (N : Nat) : ValidConfig N (burnSeed N) := by
-  intro r c h_out
-  simp [burnSeed, h_out]
-
-/--
-  Exact Identity of the Full-Grid Toppling:
-  If every cell in Omega topples once (`toppleAll N z`), each interior cell (r, c)
-  loses 4 grains and receives 1 grain from each of its `interiorDegree N r c`
-  neighbors inside Omega. Thus:
-      toppleAll N z r c = z r c - boundaryDegree N r c
--/
-def toppleAll (N : Nat) (z : Config) : Config :=
-  fun r c => if InOmega N r c then z r c + interiorDegree N r c - 4 else 0
-
-/--
-  Fundamental Burning Fixed-Point Lemma:
-  Adding the sink's burning wave `burnSeed N` to any configuration `z` and toppling
-  every site in Omega once (`toppleAll`) restores `z` identically!
-  In algebraic terms, `burnSeed N` is the exact inverse of a full-grid topple.
--/
-theorem toppleAll_add_burnSeed (N : Nat) (z : Config) (h_valid : ValidConfig N z) :
-    toppleAll N (Config.add z (burnSeed N)) = z := by
-  funext r c
-  unfold toppleAll Config.add burnSeed boundaryDegree
-  by_cases h_in : InOmega N r c
-  · simp only [h_in, reduceIte]
-    have h_deg := interiorDegree_le_four N r c
-    omega
-  · simp only [h_in, reduceIte]
-    exact (h_valid r c h_in).symm
-
-/--
-  Sequential Burning Wave over a List of Grid Sites:
-  Given an ordering `script : List (Nat × Nat)` of distinct sites in Omega,
-  `burnWave N script z` applies `topple N r c` sequentially along `script`.
--/
-def burnWave (N : Nat) : List (Nat × Nat) → Config → Config
-  | [], z => z
-  | (r, c) :: rest, z => burnWave N rest (topple N r c z)
-
-/--
-  Soundness of Sequential Burning Execution (`ValidBurnScript`):
-  A burning script `script` is valid for `z` if every site `(r, c)` in `script` lies in
-  Omega and has at least 4 grains at the exact moment it is toppled during the wave.
--/
-inductive ValidBurnScript (N : Nat) : List (Nat × Nat) → Config → Prop where
-  | nil (z : Config) : ValidBurnScript N [] z
-  | cons {r c : Nat} {rest : List (Nat × Nat)} {z : Config}
-      (h_in : InOmega N r c)
-      (hz : 4 <= z r c)
-      (h_rest : ValidBurnScript N rest (topple N r c z)) :
-      ValidBurnScript N ((r, c) :: rest) z
-
-/-- Every valid burning script induces a certified `StepStar` avalanche execution. -/
-theorem validBurnScript_to_stepStar {N : Nat} {script : List (Nat × Nat)} {z : Config}
-    (h_script : ValidBurnScript N script z) :
-    ∃ loss, StepStar N z (burnWave N script z) script.length loss := by
-  induction h_script with
-  | nil z =>
-    exact ⟨0, StepStar.refl z⟩
-  | @cons r c rest z h_in hz h_rest ih =>
-    obtain ⟨loss, h_star⟩ := ih
-    refine ⟨loss + boundaryExcess N r c, ?_⟩
-    simpa [burnWave] using StepStar.step h_in hz rfl h_star
-
-/--
-  Dhar's Burning Test Criterion (`PassesDharBurningTest`):
-  A stable, valid configuration `z` passes Dhar's burning test if there exists a valid
-  burning script `script` of length `N * N` starting from `z + burnSeed N` that topples
-  every cell in Omega exactly once, returning the pile identically to `z`.
--/
-def PassesDharBurningTest (N : Nat) (z : Config) : Prop :=
-  ValidConfig N z ∧
-  IsStable N z ∧
-  ∃ script : List (Nat × Nat),
-    script.length = N * N ∧
-    ValidBurnScript N script (Config.add z (burnSeed N)) ∧
-    burnWave N script (Config.add z (burnSeed N)) = z
-
-/--
-  Recurrent State Characterization (`IsRecurrent`):
-  A stable configuration `z` is recurrent if it can be reached from an unstable state
-  strictly above `z` (specifically, `z + burnSeed N` via a valid avalanche) and remains
-  invariant under the sink's burning operator.
--/
-def IsRecurrent (N : Nat) (z : Config) : Prop :=
-  ValidConfig N z ∧
-  IsStable N z ∧
-  ∃ (S loss : Nat), 0 < S ∧ StepStar N (Config.add z (burnSeed N)) z S loss
-
-/--
-  Theorem 3 / CERT-03a (Soundness of Dhar's Burning Algorithm):
-  For any non-empty grid (`1 <= N`), if a stable configuration `z` passes Dhar's burning
-  test (every cell burns once and returns `z` to itself), then `z` is certified recurrent
-  and the burning avalanche takes exactly `S = N * N` steps.
--/
-theorem cert03_dhar_burning_soundness {N : Nat} (hN : 1 <= N) {z : Config}
-    (h_burn : PassesDharBurningTest N z) :
-    IsRecurrent N z ∧ ∃ loss, StepStar N (Config.add z (burnSeed N)) z (N * N) loss := by
-  obtain ⟨h_valid, h_stable, script, h_len, h_script, h_fix⟩ := h_burn
-  obtain ⟨loss, h_star⟩ := validBurnScript_to_stepStar h_script
-  rw [h_len, h_fix] at h_star
-  have h_pos : 0 < N * N := Nat.mul_pos hN hN
-  exact ⟨⟨h_valid, h_stable, N * N, loss, h_pos, h_star⟩, ⟨loss, h_star⟩⟩
-
-/--
-  Theorem 4 / CERT-03b (Superposition Closure & Transitivity of Burning):
-  If `z1` passes Dhar's burning test with script `script`, and `z2` is any valid
-  configuration with `z1 <= z2` pointwise, then the exact same burning script `script`
-  is valid on `z2 + burnSeed N` and produces a configuration bounding `z2` from below.
-  In particular, recurrent configurations are closed upward under grain addition!
--/
-theorem validBurnScript_mono {N : Nat} {script : List (Nat × Nat)} {w1 w2 : Config}
-    (h_script : ValidBurnScript N script w1)
-    (hle : Config.le w1 w2) :
-    ValidBurnScript N script w2 ∧ Config.le (burnWave N script w1) (burnWave N script w2) := by
-  induction h_script generalizing w2 with
-  | nil w1 =>
-    exact ⟨ValidBurnScript.nil w2, hle⟩
-  | @cons r c rest w1 h_in hz h_rest ih =>
-    have hw2 : 4 <= w2 r c := Nat.le_trans hz (hle r c)
-    have hle_next : Config.le (topple N r c w1) (topple N r c w2) := topple_mono N r c hle
-    obtain ⟨h_script_next, hle_wave⟩ := ih hle_next
-    exact ⟨ValidBurnScript.cons h_in hw2 h_script_next, hle_wave⟩
-
-theorem burnWave_add {N : Nat} {script : List (Nat × Nat)} {w : Config}
-    (h_script : ValidBurnScript N script w) (d : Config) (hd : ValidConfig N d) :
-    burnWave N script (Config.add w d) = Config.add (burnWave N script w) d := by
-  induction h_script with
-  | nil w => rfl
-  | @cons r c rest w h_in hz h_rest ih =>
-    show burnWave N rest (topple N r c (Config.add w d)) =
-      Config.add (burnWave N rest (topple N r c w)) d
-    rw [topple_add_left N r c w d hz hd]
-    exact ih
-
-theorem cert03_burning_monotone_closure {N : Nat} {z1 z2 : Config}
-    (h_burn1 : PassesDharBurningTest N z1)
-    (hle : Config.le z1 z2) (h_valid2 : ValidConfig N z2) :
-    ∃ script : List (Nat × Nat),
-      script.length = N * N ∧
-      ValidBurnScript N script (Config.add z2 (burnSeed N)) ∧
-      Config.le z2 (burnWave N script (Config.add z2 (burnSeed N))) := by
-  obtain ⟨h_valid1, _, script, h_len, h_script1, h_fix1⟩ := h_burn1
-  have hle_seed : Config.le (Config.add z1 (burnSeed N)) (Config.add z2 (burnSeed N)) := by
-    intro r c
-    unfold Config.add
-    have := hle r c
-    omega
-  obtain ⟨h_script2, _⟩ := validBurnScript_mono h_script1 hle_seed
-  refine ⟨script, h_len, h_script2, ?_⟩
-  have hd : ValidConfig N (fun r c => z2 r c - z1 r c) := by
-    intro r c h_out
-    have := h_valid2 r c h_out
-    show z2 r c - z1 r c = 0
-    omega
-  have h_split : Config.add z2 (burnSeed N) =
-      Config.add (Config.add z1 (burnSeed N)) (fun r c => z2 r c - z1 r c) := by
-    funext r c
-    have := hle r c
-    show z2 r c + burnSeed N r c = z1 r c + burnSeed N r c + (z2 r c - z1 r c)
-    omega
-  intro r c
-  rw [h_split, burnWave_add h_script1 _ hd, h_fix1]
-  have := hle r c
-  show z2 r c <= z1 r c + (z2 r c - z1 r c)
+theorem second_difference {N x : Nat} (h1 : 1 ≤ x) (h2 : x ≤ N) :
+    (x - 1) * (N + 1 - (x - 1)) + (x + 1) * (N + 1 - (x + 1)) + 2 = 2 * (x * (N + 1 - x)) := by
+  obtain ⟨a, rfl⟩ : ∃ a, x = a + 1 := ⟨x - 1, by omega⟩
+  obtain ⟨b, rfl⟩ : ∃ b, N = a + 1 + b := ⟨N - (a + 1), by omega⟩
+  have e0 : a + 1 + b + 1 - (a + 1) = b + 1 := by omega
+  have e1 : a + 1 + b + 1 - (a + 1 - 1) = b + 2 := by omega
+  have e2 : a + 1 + b + 1 - (a + 1 + 1) = b := by omega
+  rw [e0, e1, e2, Nat.add_sub_cancel]
+  simp only [Nat.add_mul, Nat.mul_add]
   omega
 
-/-! ## 7. Bitwise Equivalence & Dynamic 62-Bit Integer Overflow Immunity (CERT-02) -/
-
-theorem invariant4_bitwise_equivalence (v : Nat) :
-    (v >>> 2 = v / 4) ∧ (v - ((v >>> 2) <<< 2) = v % 4) := by
-  have h_shr : v >>> 2 = v / 4 := Nat.shiftRight_eq_div_pow v 2
-  have h_shl : (v / 4) <<< 2 = (v / 4) * 4 := Nat.shiftLeft_eq (v / 4) 2
-  rw [h_shr, h_shl]
-  exact ⟨rfl, by omega⟩
-
-def totalGrains (N : Nat) (z : Config) : Nat :=
-  sumOmega N z
-
-theorem cell_le_sumRange (n k : Nat) (f : Nat → Nat) (hk1 : 1 <= k) (hkn : k <= n) :
-    f k <= sumRange n f := by
-  induction n with
-  | zero => omega
-  | succ n ih =>
-    simp only [sumRange]
-    by_cases heq : k = n + 1
-    · subst heq; omega
-    · have : k <= n := by omega
-      have := ih this
-      omega
-
-theorem cell_le_totalGrains (N r c : Nat) (z : Config) (h_in : InOmega N r c) :
-    z r c <= totalGrains N z := by
-  obtain ⟨hr1, hrN, hc1, hcN⟩ := h_in
-  unfold totalGrains sumOmega
-  have h1 : z r c <= sumRange N (fun j => z r j) := cell_le_sumRange N c (fun j => z r j) hc1 hcN
-  have h2 : sumRange N (fun j => z r j) <= sumRange N (fun i => sumRange N (fun j => z i j)) :=
-    cell_le_sumRange N r (fun i => sumRange N (fun j => z i j)) hr1 hrN
-  exact Nat.le_trans h1 h2
-
-theorem topple_totalGrains_le (N r c : Nat) (h_in_rc : InOmega N r c) (z : Config)
-    (hz : 4 <= z r c) :
-    totalGrains N (topple N r c z) <= totalGrains N z := by
-  have h_eq :
-      totalGrains N (topple N r c z) + 4 =
-      totalGrains N z + interiorDegree N r c := by
-    unfold totalGrains
-    have h_lhs :
-        sumOmega N (topple N r c z) +
-        sumOmega N (fun i j => if i = r ∧ j = c then 4 else 0) =
-        sumOmega N (fun i j => z i j + adjWeight r c i j * (if InOmega N i j then 1 else 0)) := by
-      rw [← sumOmega_add]
-      apply sumOmega_congr
-      intro i j h_in
-      have hzz : ¬ (i = r ∧ j = c) ∨ (4 <= z i j ∧ adjWeight r c i j = 0) := by
-        by_cases hh : i = r ∧ j = c
-        · right; obtain ⟨rfl, rfl⟩ := hh; exact ⟨hz, adjWeight_self i j⟩
-        · left; exact hh
-      simp only [topple]
-      rw [ifP h_in, ifN (fun hn : ¬ InOmega N i j => hn h_in)]
-      by_cases hs : i = r ∧ j = c
-      · have h4 : 4 <= z i j ∧ adjWeight r c i j = 0 := by
-          rcases hzz with hzz | hzz
-          · exact absurd hs hzz
-          · exact hzz
-        clear hzz
-        rw [ifP hs, ifP hs, h4.2]
-        have h5 := h4.1
-        omega
-      · clear hzz
-        rw [ifN hs, ifN hs]
-        omega
-    rw [sumOmega_delta, ifP h_in_rc, sumOmega_add,
-        sumOmega_neighbor_sum N r c (fun i j => if InOmega N i j then 1 else 0)
-          (fun i j hn => ifN hn)] at h_lhs
-    unfold interiorDegree
-    omega
-  have h_deg := interiorDegree_le_four N r c
+theorem weight_eq {N r c : Nat} (h : OnGrid N r c) :
+    4 * weight N r c = nbrSum (weight N) r c + (4 + edgeDrop N r c) := by
+  have e : weight N r c = r * (N + 1 - r) + c * (N + 1 - c) := ifP h
+  have h1 := nbrSum_onGrid (fun r c => r * (N + 1 - r) + c * (N + 1 - c)) h
+  have h2 := second_difference h.1.1 h.1.2
+  have h3 := second_difference h.2.1 h.2.2
+  simp only [Nat.zero_mul, Nat.sub_self, Nat.mul_zero, Nat.zero_add, Nat.add_zero] at h1
+  have h4 : nbrSum (weight N) r c + edgeDrop N r c =
+      nbrSum (fun r c => r * (N + 1 - r) + c * (N + 1 - c)) r c := h1
+  simp only [nbrSum] at h4 ⊢
   omega
 
-theorem stepStar_totalGrains_le {N : Nat} {z_init z_final : Config} {S loss : Nat}
-    (h_run : StepStar N z_init z_final S loss) :
-    totalGrains N z_final <= totalGrains N z_init := by
-  induction h_run with
-  | refl _ => exact Nat.le_refl _
-  | step h_in hz h_eq _ ih =>
-    subst h_eq
-    exact Nat.le_trans ih (topple_totalGrains_le N _ _ h_in _ hz)
-
-/-- Theorem 5 / CERT-02: Dynamic + Static Overflow Immunity across all cells (interior and boundary). -/
-theorem cert02_dynamic_overflow_immunity {N : Nat} (hN : N <= 2 ^ 29)
-    {z_init z_final : Config} {S loss : Nat}
-    (h_valid : ValidConfig N z_init)
-    (h_init_mass : totalGrains N z_init <= 4 * N ^ 2 + 1)
-    (h_run : StepStar N z_init z_final S loss) :
-    ∀ r c, z_final r c < 2 ^ 62 - 1 := by
-  have h_static : 4 * N ^ 2 + 1 < 2 ^ 62 - 1 := by
-    have h1 : N ^ 2 <= (2 ^ 29) ^ 2 := Nat.pow_le_pow_left hN 2
-    have h2 : (2 ^ 29) ^ 2 = 2 ^ 58 := by decide
-    have h3 : 4 * (2 ^ 58) + 1 < 2 ^ 62 - 1 := by decide
-    omega
-  have h_monotone : totalGrains N z_final <= totalGrains N z_init :=
-    stepStar_totalGrains_le h_run
-  intro r c
-  by_cases h_in : InOmega N r c
-  · have h_cell := cell_le_totalGrains N r c z_final h_in
-    omega
-  · have h_zero := stepStar_preserves_valid h_valid h_run r c h_in
+theorem sumAlong_four_add (g : Nat → Nat → Nat) : ∀ t : List (Nat × Nat),
+    sumAlong (fun r c => 4 + g r c) t = 4 * t.length + sumAlong g t
+  | [] => rfl
+  | (r, c) :: t => by
+    have := sumAlong_four_add g t
+    simp only [sumAlong, List.length_cons]
     omega
 
-/-! ## 8. STAT-01: one numeric inequality, checked by evaluation -/
+/-- **The ledger of the potential.** What a legal run leaves of the potential, four for each topple
+and the `edgeDrop` of each topple add up to the potential at the start. -/
+theorem potential_ledger {N : Nat} {t : List (Nat × Nat)} {z : Pile} (h : Legal N t z) :
+    potential N (runTopples N t z) + 4 * t.length + sumAlong (edgeDrop N) t = potential N z := by
+  have h1 := run_weighed (w := weight N) (fun _ _ h => ifN h) (fun _ _ h => weight_eq h) h
+  rw [sumAlong_four_add] at h1
+  rw [Nat.add_assoc]
+  exact h1
 
-theorem stat01_numeric_bound :
-    (9 * 11 * 13 * 15 * 17 * 19 * 21) * (10 ^ 15) < (2 ^ 7) * 40320 * 30 * (24 ^ 11) * 4 := by
-  decide
-
-/-! ## 9. Computable Executable Kernel & Decidable Dhar Burning Verifier -/
-
-/-- Decidable check for whether a site (r, c) is currently unstable in Omega. -/
-def isUnstableAt (N r c : Nat) (z : Config) : Bool :=
-  decide (InOmega N r c ∧ 4 <= z r c)
-
-/-- Execute a burning wave while verifying at every step that the toppled cell is in Omega and has >= 4 grains. -/
-def runVerifiedBurnScript (N : Nat) : List (Nat × Nat) → Config → Option Config
-  | [], z => some z
-  | (r, c) :: rest, z =>
-    if isUnstableAt N r c z then
-      runVerifiedBurnScript N rest (topple N r c z)
-    else
-      none
-
-/-- Soundness theorem bridging the executable `runVerifiedBurnScript` checker to `ValidBurnScript` and `burnWave`. -/
-theorem runVerifiedBurnScript_sound {N : Nat} {script : List (Nat × Nat)} {z z' : Config}
-    (h_exec : runVerifiedBurnScript N script z = some z') :
-    ValidBurnScript N script z ∧ burnWave N script z = z' := by
-  induction script generalizing z with
-  | nil =>
-    simp [runVerifiedBurnScript] at h_exec
-    subst h_exec
-    exact ⟨ValidBurnScript.nil z, rfl⟩
-  | cons hd rest ih =>
-    obtain ⟨r, c⟩ := hd
-    simp only [runVerifiedBurnScript, isUnstableAt, decide_eq_true_eq] at h_exec
-    split at h_exec
-    case isTrue h_cond =>
-      obtain ⟨h_in, hz⟩ := h_cond
-      obtain ⟨h_rest_valid, h_rest_wave⟩ := ih h_exec
-      exact ⟨ValidBurnScript.cons h_in hz h_rest_valid, h_rest_wave⟩
-    case isFalse =>
-      contradiction
-
-/-- Exact grid equality check on Omega. -/
-def eqOnOmega (N : Nat) (z1 z2 : Config) : Bool :=
-  (List.range N).all fun r0 =>
-    (List.range N).all fun c0 =>
-      decide (z1 (r0 + 1) (c0 + 1) = z2 (r0 + 1) (c0 + 1))
-
-theorem eqOnOmega_sound {N : Nat} {z1 z2 : Config}
-    (hv1 : ValidConfig N z1) (hv2 : ValidConfig N z2)
-    (heq : eqOnOmega N z1 z2 = true) :
-    z1 = z2 := by
-  funext r c
-  by_cases h_in : InOmega N r c
-  · obtain ⟨hr1, hrN, hc1, hcN⟩ := h_in
-    simp only [eqOnOmega, List.all_eq_true, List.mem_range, decide_eq_true_eq] at heq
-    have h_res := heq (r - 1) (by omega) (c - 1) (by omega)
-    have hr_rw : r - 1 + 1 = r := by omega
-    have hc_rw : c - 1 + 1 = c := by omega
-    rw [hr_rw, hc_rw] at h_res
-    exact h_res
-  · rw [hv1 r c h_in, hv2 r c h_in]
-
-/-- Computable certificate checker for Dhar's burning test on valid, stable configurations. -/
-def checkDharBurning (N : Nat) (z : Config) (script : List (Nat × Nat)) : Bool :=
-  decide (script.length = N * N) &&
-  match runVerifiedBurnScript N script (Config.add z (burnSeed N)) with
-  | some z_out => eqOnOmega N z_out z
-  | none => false
-
-theorem checkDharBurning_sound {N : Nat} {z : Config} {script : List (Nat × Nat)}
-    (h_valid : ValidConfig N z)
-    (h_stable : IsStable N z)
-    (h_check : checkDharBurning N z script = true) :
-    PassesDharBurningTest N z := by
-  simp only [checkDharBurning, Bool.and_eq_true, decide_eq_true_eq] at h_check
-  obtain ⟨h_len, h_match⟩ := h_check
-  cases h_run : runVerifiedBurnScript N script (Config.add z (burnSeed N)) with
-  | none => simp [h_run] at h_match
-  | some z_out =>
-    simp [h_run] at h_match
-    obtain ⟨h_script_valid, h_wave⟩ := runVerifiedBurnScript_sound h_run
-    have hv_out : ValidConfig N z_out := by
-      rw [← h_wave]
-      obtain ⟨_, h_star⟩ := validBurnScript_to_stepStar h_script_valid
-      have hv_init : ValidConfig N (Config.add z (burnSeed N)) := by
-        intro r c h_out
-        simp [Config.add, h_valid r c h_out, burnSeed_valid N r c h_out]
-      exact stepStar_preserves_valid hv_init h_star
-    have h_eq : z_out = z := eqOnOmega_sound hv_out h_valid h_match
-    exact ⟨h_valid, h_stable, script, h_len, h_script_valid, h_wave.trans h_eq⟩
-
-/-! ## 10. Constructive Stabilization, Maximal Recurrence & Self-Certifying Burning Search -/
-
-/-- Enumerate all grid coordinates in Omega = {1, ..., N}^2 in row-major order. -/
-def allSites (N : Nat) : List (Nat × Nat) :=
-  (List.range N).flatMap fun r0 =>
-    (List.range N).map fun c0 => (r0 + 1, c0 + 1)
-
-theorem mem_allSites_iff (N r c : Nat) :
-    (r, c) ∈ allSites N ↔ InOmega N r c := by
-  unfold allSites InOmega
-  simp only [List.mem_flatMap, List.mem_range, List.mem_map, Prod.mk.injEq]
-  constructor
-  · rintro ⟨r0, hr0, c0, hc0, rfl, rfl⟩
-    exact ⟨by omega, by omega, by omega, by omega⟩
-  · rintro ⟨hr1, hrN, hc1, hcN⟩
-    exact ⟨r - 1, by omega, c - 1, by omega, by omega, by omega⟩
-
-theorem length_flatMap_const {α β : Type} (l : List α) (f : α → List β) (k : Nat)
-    (hk : ∀ a, (f a).length = k) : (l.flatMap f).length = l.length * k := by
-  induction l with
-  | nil => show (0 : Nat) = 0 * k; rw [Nat.zero_mul]
-  | cons a t ih =>
-    show (f a ++ t.flatMap f).length = (t.length + 1) * k
-    rw [List.length_append, ih, hk a, Nat.add_mul, Nat.one_mul, Nat.add_comm]
-
-theorem length_allSites (N : Nat) : (allSites N).length = N * N := by
-  unfold allSites
-  rw [length_flatMap_const (List.range N) _ N (fun _ => by rw [List.length_map, List.length_range]),
-    List.length_range]
-
-/-- Find the first unstable site in Omega, if any exists. -/
-def findUnstableSite (N : Nat) (z : Config) : Option (Nat × Nat) :=
-  (allSites N).find? fun (r, c) => isUnstableAt N r c z
-
-theorem findUnstableSite_some {N : Nat} {z : Config} {r c : Nat}
-    (h_find : findUnstableSite N z = some (r, c)) :
-    InOmega N r c ∧ 4 <= z r c := by
-  unfold findUnstableSite at h_find
-  have h_pred := List.find?_some h_find
-  simp only [isUnstableAt, decide_eq_true_eq] at h_pred
-  exact h_pred
-
-theorem findUnstableSite_none {N : Nat} {z : Config}
-    (h_none : findUnstableSite N z = none) :
-    IsStable N z := by
-  intro r c h_in
-  unfold findUnstableSite at h_none
-  have h_mem : (r, c) ∈ allSites N := (mem_allSites_iff N r c).mpr h_in
-  have h_false : ¬ (isUnstableAt N r c z = true) := List.find?_eq_none.mp h_none (r, c) h_mem
-  have h4 : ¬ (4 <= z r c) := fun h4 => h_false (by
-    unfold isUnstableAt; exact decide_eq_true ⟨h_in, h4⟩)
+/-- A legal run has at most a quarter as many topples as the potential of the pile. -/
+theorem length_le_potential {N : Nat} {t : List (Nat × Nat)} {z : Pile} (h : Legal N t z) :
+    4 * t.length ≤ potential N z := by
+  have := potential_ledger h
   omega
 
-/--
-  Fuel-bounded constructive avalanche solver (`stabilizeAux`):
-  Repeatedly locates an unstable site in Omega and relaxes it via `topple`,
-  carrying a certified `StepStar` trace from `z` to the resulting configuration.
--/
-def stabilizeAux (N : Nat) : Nat → Config → Config
-  | 0, z => z
-  | fuel + 1, z =>
-    match findUnstableSite N z with
-    | none => z
-    | some (r, c) => stabilizeAux N fuel (topple N r c z)
+theorem four_mul_le_sq (a b : Nat) : 4 * (a * b) ≤ (a + b) ^ 2 := by
+  have key : ∀ a d : Nat, 4 * (a * (a + d)) ≤ (a + (a + d)) ^ 2 := by
+    intro a d
+    have e : (a + (a + d)) ^ 2 = 4 * (a * a) + 4 * (a * d) + d * d := by
+      simp only [Nat.pow_two, Nat.add_mul, Nat.mul_add, Nat.mul_comm d a]; omega
+    rw [e, Nat.mul_add]; omega
+  rcases Nat.le_total a b with h | h
+  · obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le h; exact key a d
+  · obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le h
+    rw [Nat.mul_comm (b + d) b, Nat.add_comm (b + d) b]; exact key b d
 
-/--
-  Constructive Stabilization Operator (`stabilize`):
-  Initialized with the exact Lyapunov energy bound `fuel = psiH N z / 4`
-  guaranteed by `cert01_lyapunov_descent`.
--/
-def stabilize (N : Nat) (z : Config) : Config :=
-  stabilizeAux N (psiH N z / 4) z
+theorem weight_le (N r c : Nat) : weight N r c ≤ (N + 1) ^ 2 / 2 := by
+  by_cases h : OnGrid N r c
+  · have e : weight N r c = r * (N + 1 - r) + c * (N + 1 - c) := ifP h
+    have h1 := four_mul_le_sq r (N + 1 - r)
+    have h2 := four_mul_le_sq c (N + 1 - c)
+    have e1 : r + (N + 1 - r) = N + 1 := by have := h.1.2; omega
+    have e2 : c + (N + 1 - c) = N + 1 := by have := h.2.2; omega
+    rw [e1] at h1
+    rw [e2] at h2
+    omega
+  · have e : weight N r c = 0 := ifN h
+    rw [e]; exact Nat.zero_le _
 
-theorem stabilizeAux_stepStar (N fuel : Nat) (z : Config) :
-    ∃ S loss, S <= fuel ∧ StepStar N z (stabilizeAux N fuel z) S loss := by
-  induction fuel generalizing z with
-  | zero =>
-    exact ⟨0, 0, Nat.le_refl 0, StepStar.refl z⟩
-  | succ fuel ih =>
-    unfold stabilizeAux
-    cases h_find : findUnstableSite N z with
-    | none =>
-      exact ⟨0, 0, Nat.zero_le _, StepStar.refl z⟩
-    | some rc =>
-      obtain ⟨r, c⟩ := rc
-      obtain ⟨h_in, hz⟩ := findUnstableSite_some h_find
-      obtain ⟨S', loss', hS', h_rest⟩ := ih (topple N r c z)
-      exact ⟨S' + 1, loss' + boundaryExcess N r c, Nat.succ_le_succ hS',
-        StepStar.step h_in hz rfl h_rest⟩
+/-- **Every run ends.** From `G` grains, no legal run has more than `G (N + 1)² / 8` topples. -/
+theorem legal_run_length_le {N : Nat} {t : List (Nat × Nat)} {z : Pile} (h : Legal N t z) :
+    8 * t.length ≤ totalGrains N z * (N + 1) ^ 2 := by
+  have h1 := length_le_potential h
+  have h2 : potential N z ≤ (N + 1) ^ 2 / 2 * totalGrains N z :=
+    sumRange_le_mul _ N fun r _ => sumRange_le_mul _ N fun c _ =>
+      Nat.mul_le_mul_right (z r c) (weight_le N r c)
+  have h3 : 2 * ((N + 1) ^ 2 / 2 * totalGrains N z) ≤ totalGrains N z * (N + 1) ^ 2 := by
+    rw [← Nat.mul_assoc, Nat.mul_comm (totalGrains N z)]
+    exact Nat.mul_le_mul_right _ (Nat.mul_div_le _ _)
+  omega
 
-theorem stabilizeAux_quiescent (N fuel : Nat) (z : Config) (h_fuel : psiH N z / 4 <= fuel) :
-    IsStable N (stabilizeAux N fuel z) := by
-  induction fuel generalizing z with
-  | zero =>
-    unfold stabilizeAux
-    cases h_find : findUnstableSite N z with
-    | none => exact findUnstableSite_none h_find
-    | some rc =>
-      obtain ⟨r, c⟩ := rc
-      obtain ⟨h_in, hz⟩ := findUnstableSite_some h_find
-      have h_drop := single_topple_potential_drop N r c h_in z hz
-      exfalso
-      omega
-  | succ fuel ih =>
-    unfold stabilizeAux
-    cases h_find : findUnstableSite N z with
-    | none => exact findUnstableSite_none h_find
-    | some rc =>
-      obtain ⟨r, c⟩ := rc
-      obtain ⟨h_in, hz⟩ := findUnstableSite_some h_find
-      have h_drop := single_topple_potential_drop N r c h_in z hz
-      apply ih (topple N r c z)
-      omega
+/-! ## Grains are never made -/
 
-/--
-  Theorem 6 / CERT-04 (Constructive Stabilization Soundness):
-  Every configuration `z` settles constructively via `stabilize N z` into a quiet,
-  quiescent state (`IsStable N (stabilize N z)`) connected by a certified `StepStar` trace.
--/
-theorem stabilize_sound (N : Nat) (z : Config) :
-    IsStable N (stabilize N z) ∧
-    ∃ S loss, S <= psiH N z / 4 ∧ StepStar N z (stabilize N z) S loss := by
-  unfold stabilize
-  exact ⟨stabilizeAux_quiescent N (psiH N z / 4) z (Nat.le_refl _),
-         stabilizeAux_stepStar N (psiH N z / 4) z⟩
+/-- The pile with `k` grains on every cell of the grid. -/
+def flat (N k : Nat) : Pile := fun r c => if OnGrid N r c then k else 0
 
-/--
-  Maximal Stable Configuration (`maxStableConfig`):
-  Every site in Omega holds 3 grains (the threshold right below toppling),
-  and every site outside Omega holds 0 grains.
--/
-def maxStableConfig (N : Nat) : Config :=
-  fun r c => if InOmega N r c then 3 else 0
+/-- One grain for each side of a cell that lies on the edge of the grid. -/
+def edgeGrains (N : Nat) : Pile := fun r c =>
+  if OnGrid N r c then
+    (if r = 1 then 1 else 0) + (if r = N then 1 else 0) +
+      (if c = 1 then 1 else 0) + (if c = N then 1 else 0)
+  else 0
 
-theorem maxStableConfig_valid (N : Nat) : ValidConfig N (maxStableConfig N) := by
-  intro r c h_out
-  simp [maxStableConfig, h_out]
+theorem four_sides {N r c : Nat} (h : OnGrid N r c) :
+    nbrSum (flat N 1) r c + edgeGrains N r c = 4 := by
+  have e : edgeGrains N r c = _ := ifP h
+  rw [e]
+  exact nbrSum_onGrid (fun _ _ => 1) h
 
-theorem maxStableConfig_stable (N : Nat) : IsStable N (maxStableConfig N) := by
-  intro r c h_in
-  simp [maxStableConfig, h_in]
+/-- **The ledger of grains.** What a legal run leaves on the grid and what it sends over the edge,
+`edgeGrains N r c` for each topple of `(r, c)`, add up to the grains at the start. -/
+theorem grain_ledger {N : Nat} {t : List (Nat × Nat)} {z : Pile} (h : Legal N t z) :
+    totalGrains N (runTopples N t z) + sumAlong (edgeGrains N) t = totalGrains N z := by
+  have h1 := run_weighed (w := flat N 1) (d := edgeGrains N) (fun _ _ h => ifN h)
+    (fun r c h => by
+      have e : flat N 1 r c = 1 := ifP h
+      rw [four_sides h, e]) h
+  have e : ∀ y : Pile, gridSum N (fun i j => flat N 1 i j * y i j) = totalGrains N y := fun y =>
+    gridSum_congr (fun i j h => by
+      have e : flat N 1 i j = 1 := ifP h
+      rw [e, Nat.one_mul])
+  rw [e, e] at h1
+  exact h1
 
-/--
-  Executable Certificate Search for Dhar's Burning Criterion (`findDharBurningScript`):
-  Iteratively collects currently unstable sites across at most `N * N` waves,
-  constructing a candidate burning script starting from `z + burnSeed N`.
--/
-def collectBurnWave (N : Nat) : Nat → Config → List (Nat × Nat)
-  | 0, _ => []
-  | fuel + 1, z =>
-    let wave := (allSites N).filter fun (r, c) => isUnstableAt N r c z
-    if wave.isEmpty then
-      []
-    else
-      let z' := burnWave N wave z
-      wave ++ collectBurnWave N fuel z'
+/-- During a legal run no cell ever holds more than the whole pile held at the start. -/
+theorem cell_le_start {N r c : Nat} {t : List (Nat × Nat)} {z : Pile} (h : Legal N t z)
+    (hrc : OnGrid N r c) : runTopples N t z r c ≤ totalGrains N z := by
+  have h1 : runTopples N t z r c ≤ totalGrains N (runTopples N t z) := le_gridSum _ hrc
+  have h2 := grain_ledger h
+  omega
 
-def findDharBurningScript (N : Nat) (z : Config) : Option (List (Nat × Nat)) :=
-  let script := collectBurnWave N (N * N) (Config.add z (burnSeed N))
-  if checkDharBurning N z script then some script else none
+/-! ## The order of topples does not matter -/
 
-/--
-  Theorem 7 / CERT-05 (Self-Certifying Burning Witness Soundness):
-  Whenever `findDharBurningScript N z` returns `some script`, the configuration `z`
-  is formally certified to pass Dhar's burning test (`PassesDharBurningTest N z`)
-  and is therefore recurrent on any non-empty grid.
--/
-theorem findDharBurningScript_sound {N : Nat} {z : Config} {script : List (Nat × Nat)}
-    (h_valid : ValidConfig N z)
-    (h_stable : IsStable N z)
-    (h_some : findDharBurningScript N z = some script) :
-    PassesDharBurningTest N z := by
-  unfold findDharBurningScript at h_some
-  by_cases h_check :
-      checkDharBurning N z (collectBurnWave N (N * N) (Config.add z (burnSeed N))) = true
-  · exact checkDharBurning_sound h_valid h_stable h_check
-  · simp only [h_check] at h_some
-    contradiction
+theorem topple_off_grid {N i j : Nat} (hij : ¬ OnGrid N i j) (r c : Nat) (z : Pile) :
+    topple N r c z i j = 0 := ifP hij
 
-/-! ## The pile settles one way
+theorem run_off_grid {N i j : Nat} (hij : ¬ OnGrid N i j) :
+    ∀ (t : List (Nat × Nat)) {z : Pile}, z i j = 0 → runTopples N t z i j = 0
+  | [], _, h => h
+  | (r, c) :: t, z, _ => run_off_grid hij t (topple_off_grid hij r c z)
 
-A run is a list of sites. It is legal when each site is inside the grid and holds at least four
-grains at the moment it topples. Two legal topples commute (`topple_comm`); this section proves
-what follows from that for whole runs. -/
+theorem count_head (r c : Nat) (t : List (Nat × Nat)) :
+    countSite ((r, c) :: t) r c = countSite t r c + 1 := by
+  show (if r = r ∧ c = c then 1 else 0) + countSite t r c = countSite t r c + 1
+  rw [ifP ⟨rfl, rfl⟩, Nat.add_comm]
 
-/-- Topple the listed sites in order. -/
-def runTopples (N : Nat) : List (Nat × Nat) → Config → Config
-  | [], z => z
-  | (r, c) :: t, z => runTopples N t (topple N r c z)
+/-- **Where a legal run ends depends only on how often each cell topples.** Two legal runs from the
+same pile that topple every cell equally often end in the same pile. -/
+theorem run_eq_of_count {N : Nat} {z : Pile} {s t : List (Nat × Nat)} (hs : Legal N s z)
+    (ht : Legal N t z) (h : ∀ i j, countSite s i j = countSite t i j) :
+    runTopples N s z = runTopples N t z := by
+  funext i j
+  by_cases hij : OnGrid N i j
+  · have h1 := run_ledger hij hs
+    have h2 := run_ledger hij ht
+    have e : countSite s = countSite t := funext fun a => funext fun b => h a b
+    rw [e] at h1
+    omega
+  · cases s with
+    | nil =>
+      cases t with
+      | nil => rfl
+      | cons p t =>
+        exact absurd ((h p.1 p.2).trans (count_head p.1 p.2 t)).symm (Nat.succ_ne_zero _)
+    | cons p s =>
+      cases t with
+      | nil => exact absurd ((count_head p.1 p.2 s).symm.trans (h p.1 p.2)) (Nat.succ_ne_zero _)
+      | cons q t =>
+        exact (run_off_grid hij s (topple_off_grid hij p.1 p.2 z)).trans
+          (run_off_grid hij t (topple_off_grid hij q.1 q.2 z)).symm
 
-/-- Every listed site is in the grid and holds at least four grains when its turn comes. -/
-def Legal (N : Nat) : List (Nat × Nat) → Config → Prop
-  | [], _ => True
-  | (r, c) :: t, z => InOmega N r c ∧ 4 <= z r c ∧ Legal N t (topple N r c z)
-
-/-- How many times the site `(r, c)` appears in a run. -/
-def countSite (r c : Nat) : List (Nat × Nat) → Nat
-  | [] => 0
-  | (i, j) :: t => (if i = r ∧ j = c then 1 else 0) + countSite r c t
-
-/-- The run with its first topple of `(r, c)` taken out. -/
-def dropFirst (r c : Nat) : List (Nat × Nat) → List (Nat × Nat)
-  | [] => []
-  | (i, j) :: t => if i = r ∧ j = c then t else (i, j) :: dropFirst r c t
-
-/-- Toppling one site never takes grains from another site of the grid. -/
-theorem topple_other_ge (N r c i j : Nat) (z : Config) (hin : InOmega N i j)
-    (hne : ¬ (i = r ∧ j = c)) : z i j <= topple N r c z i j := by
-  simp only [topple]
-  rw [ifN (fun hn => hn hin), ifN hne]
-  exact Nat.le_add_right _ _
-
-/-- A site that a run never topples holds at least as much afterwards. -/
-theorem run_untouched_ge (N r c : Nat) (hin : InOmega N r c) :
-    ∀ (t : List (Nat × Nat)) (z : Config), countSite r c t = 0 → z r c <= runTopples N t z r c
-  | [], _, _ => Nat.le_refl _
-  | (i, j) :: t, z, h => by
-    simp only [countSite] at h
-    by_cases he : i = r ∧ j = c
-    · rw [ifP he, Nat.add_comm] at h
-      exact absurd h (Nat.succ_ne_zero _)
-    · rw [ifN he, Nat.zero_add] at h
-      have hne : ¬ (r = i ∧ c = j) := fun hh => he ⟨hh.1.symm, hh.2.symm⟩
-      exact Nat.le_trans (topple_other_ge N i j r c z hin hne)
-        (run_untouched_ge N r c hin t _ h)
-
-/-- A site that can topple now, and that a legal run topples later, can be toppled first:
-the rest of the run stays legal and ends in the same place. -/
-theorem pull_first (N r c : Nat) (hin : InOmega N r c) :
-    ∀ (t : List (Nat × Nat)) (z : Config), Legal N t z → 4 <= z r c → 1 <= countSite r c t →
-      Legal N (dropFirst r c t) (topple N r c z) ∧
-      runTopples N (dropFirst r c t) (topple N r c z) = runTopples N t z
-  | [], _, _, _, h => absurd h (Nat.not_succ_le_zero 0)
-  | (i, j) :: t, z, hl, h4, hc => by
-    obtain ⟨hinu, hu4, hrest⟩ := hl
-    by_cases he : i = r ∧ j = c
-    · simp only [dropFirst, ifP he, runTopples]
-      obtain ⟨rfl, rfl⟩ := he
-      exact ⟨hrest, rfl⟩
-    · have hc' : 1 <= countSite r c t := by
-        simp only [countSite] at hc
-        rw [ifN he, Nat.zero_add] at hc
-        exact hc
-      have hne : ¬ (r = i ∧ c = j) := fun hh => he ⟨hh.1.symm, hh.2.symm⟩
-      have hv : 4 <= topple N i j z r c :=
-        Nat.le_trans h4 (topple_other_ge N i j r c z hin hne)
-      have ih := pull_first N r c hin t (topple N i j z) hrest hv hc'
-      have hcomm : topple N i j (topple N r c z) = topple N r c (topple N i j z) :=
-        topple_comm N i j r c z hu4 h4
-      have hu : 4 <= topple N r c z i j :=
-        Nat.le_trans hu4 (topple_other_ge N r c i j z hinu he)
-      simp only [dropFirst, ifN he, Legal, runTopples, hcomm]
-      exact ⟨⟨hinu, hu, ih.1⟩, ih.2⟩
-
-/-- Taking out the first topple of `(r, c)` lowers the count of `(r, c)` by one and no other. -/
-theorem count_dropFirst (r c i j : Nat) :
-    ∀ (t : List (Nat × Nat)), 1 <= countSite r c t →
-      countSite i j t = countSite i j (dropFirst r c t) + (if r = i ∧ c = j then 1 else 0)
-  | [], h => absurd h (Nat.not_succ_le_zero 0)
-  | (a, b) :: t, h => by
-    by_cases he : a = r ∧ b = c
-    · simp only [dropFirst, ifP he, countSite]
-      obtain ⟨rfl, rfl⟩ := he
-      exact Nat.add_comm _ _
-    · have h' : 1 <= countSite r c t := by
-        simp only [countSite] at h
-        rw [ifN he, Nat.zero_add] at h
-        exact h
-      simp only [dropFirst, ifN he, countSite]
-      rw [count_dropFirst r c i j t h', Nat.add_assoc]
-
-/-- A stable pile has no legal topple. -/
-theorem legal_of_stable (N : Nat) (z : Config) (hs : IsStable N z) :
-    ∀ (t : List (Nat × Nat)), Legal N t z → t = []
-  | [], _ => rfl
-  | (i, j) :: _, hl => absurd hl.2.1 (Nat.not_le.mpr (hs i j hl.1))
-
-/-- A run that settles the pile topples every site it could have toppled at the start. -/
-theorem settles_topples (N r c : Nat) (hin : InOmega N r c) (t : List (Nat × Nat)) (z : Config)
-    (h4 : 4 <= z r c) (hs : IsStable N (runTopples N t z)) : 1 <= countSite r c t := by
-  rcases Nat.eq_zero_or_pos (countSite r c t) with h0 | hpos
-  · exact absurd (Nat.le_trans h4 (run_untouched_ge N r c hin t z h0)) (Nat.not_le.mpr (hs r c hin))
-  · exact hpos
-
-/-- **Least action.** No legal run topples a site more often than a legal run that settles
-the pile. -/
-theorem least_action (N : Nat) :
-    ∀ (s : List (Nat × Nat)) (z : Config) (t : List (Nat × Nat)),
-      Legal N s z → Legal N t z → IsStable N (runTopples N t z) →
-      ∀ i j, countSite i j s <= countSite i j t
-  | [], _, _, _, _, _ => fun _ _ => Nat.zero_le _
-  | (r, c) :: s, z, t, hs, ht, hst => by
-    obtain ⟨hin, h4, hrest⟩ := hs
-    have hc := settles_topples N r c hin t z h4 hst
-    have hp := pull_first N r c hin t z ht h4 hc
-    have hst' : IsStable N (runTopples N (dropFirst r c t) (topple N r c z)) := by
-      rw [hp.2]; exact hst
-    intro i j
-    have ih := least_action N s (topple N r c z) (dropFirst r c t) hrest hp.1 hst' i j
-    rw [count_dropFirst r c i j t hc]
-    simp only [countSite]
-    rw [Nat.add_comm]
-    exact Nat.add_le_add_right ih _
-
-/-- **The sandpile settles one way.** Two legal runs that both settle the pile end in the
-same configuration, and topple every site the same number of times. -/
-theorem stabilization_unique (N : Nat) (z : Config) (s t : List (Nat × Nat))
-    (hs : Legal N s z) (hss : IsStable N (runTopples N s z))
-    (ht : Legal N t z) (hts : IsStable N (runTopples N t z)) :
-    (∀ i j, countSite i j s = countSite i j t) ∧ runTopples N s z = runTopples N t z := by
-  have hcount : ∀ i j, countSite i j s = countSite i j t := fun i j =>
-    Nat.le_antisymm (least_action N s z t hs ht hts i j) (least_action N t z s ht hs hss i j)
-  refine ⟨hcount, ?_⟩
-  -- the end state: by induction, pulling each topple of `s` to the front of `t`
-  have key : ∀ (s : List (Nat × Nat)) (z : Config) (t : List (Nat × Nat)),
-      Legal N s z → IsStable N (runTopples N s z) → Legal N t z →
-      IsStable N (runTopples N t z) → runTopples N s z = runTopples N t z := by
+/-- **Least action** (Gabrielov; Fey, Levine and Peres). Take any numbers `u`. If toppling each cell
+`u i j` times would leave every cell with fewer than four grains, whether or not such topples are
+legal, then no legal run topples any cell more than `u i j` times. -/
+theorem least_action {N : Nat} {s : List (Nat × Nat)} {z : Pile} (hs : Legal N s z)
+    {u : Nat → Nat → Nat} (hu : ∀ i j, OnGrid N i j → z i j + nbrSum u i j < 4 * u i j + 4)
+    (i j : Nat) : countSite s i j ≤ u i j := by
+  -- `p` counts the topples so far; a cell with `p = u` has fewer than four grains
+  have key : ∀ (s : List (Nat × Nat)) (y p : Pile), Legal N s y →
+      (∀ i j, OnGrid N i j → y i j + 4 * p i j = z i j + nbrSum p i j) → (∀ i j, p i j ≤ u i j) →
+      p i j + countSite s i j ≤ u i j := by
     intro s
     induction s with
-    | nil =>
-      intro z t _ hss ht _
-      rw [legal_of_stable N z hss t ht]
-    | cons p s ih =>
-      obtain ⟨r, c⟩ := p
-      intro z t hs hss ht hts
-      obtain ⟨hin, h4, hrest⟩ := hs
-      have hc := settles_topples N r c hin t z h4 hts
-      have hp := pull_first N r c hin t z ht h4 hc
-      have hts' : IsStable N (runTopples N (dropFirst r c t) (topple N r c z)) := by
-        rw [hp.2]; exact hts
-      have := ih (topple N r c z) (dropFirst r c t) hrest hss hp.1 hts'
-      rw [← hp.2]; exact this
-  exact key s z t hs hss ht hts
+    | nil => exact fun _ _ _ _ hp => hp i j
+    | cons v s ih =>
+      obtain ⟨r, c⟩ := v
+      intro y p hs hy hp
+      have h1 : p r c < u r c := by
+        have := hs.2.1
+        have := hy r c hs.1
+        have := hu r c hs.1
+        have := nbrSum_le hp r c
+        omega
+      have h2 : grain r c i j + p i j + countSite s i j ≤ u i j :=
+        ih (topple N r c y) (grain r c + p) hs.2.2
+          (fun a b hab => by
+            have := topple_ledger hs.2.1 hab
+            have := hy a b hab
+            show topple N r c y a b + 4 * (grain r c a b + p a b) = _
+            rw [nbrSum_add]
+            omega)
+          (fun a b => by
+            show (if a = r ∧ b = c then 1 else 0) + p a b ≤ u a b
+            by_cases e : a = r ∧ b = c
+            · rw [ifP e, e.1, e.2]; omega
+            · rw [ifN e, Nat.zero_add]; exact hp a b)
+      show p i j + (grain r c i j + countSite s i j) ≤ u i j
+      omega
+  have := key s z (fun _ _ => 0) hs (fun _ _ _ => rfl) (fun _ _ => Nat.zero_le _)
+  omega
 
-/-- A certified avalanche is a legal run. -/
-theorem stepStar_to_run {N : Nat} {z z' : Config} {S loss : Nat} (h : StepStar N z z' S loss) :
-    ∃ t : List (Nat × Nat), Legal N t z ∧ runTopples N t z = z' := by
-  induction h with
-  | refl z => exact ⟨[], True.intro, rfl⟩
-  | step h_in hz h_eq _ ih =>
-    obtain ⟨t, hl, hr⟩ := ih
-    subst h_eq
-    exact ⟨(_, _) :: t, ⟨h_in, hz, hl⟩, hr⟩
+/-- **The pile settles one way.** Two legal runs that settle the same pile topple every cell
+equally often and end in the same pile. -/
+theorem stabilization_unique (N : Nat) (z : Pile) (s t : List (Nat × Nat))
+    (hs : Legal N s z) (hss : IsStable N (runTopples N s z))
+    (ht : Legal N t z) (hts : IsStable N (runTopples N t z)) :
+    (∀ i j, countSite s i j = countSite t i j) ∧ runTopples N s z = runTopples N t z := by
+  have bound : ∀ {t : List (Nat × Nat)}, Legal N t z → IsStable N (runTopples N t z) →
+      ∀ i j, OnGrid N i j → z i j + nbrSum (countSite t) i j < 4 * countSite t i j + 4 :=
+    fun ht hts i j hij => by
+      have := run_ledger hij ht
+      have := hts i j hij
+      omega
+  have h : ∀ i j, countSite s i j = countSite t i j := fun i j =>
+    Nat.le_antisymm (least_action hs (bound ht hts) i j) (least_action ht (bound hs hss) i j)
+  exact ⟨h, run_eq_of_count hs ht h⟩
 
-/-- **Every legal run that settles the pile ends at `stabilize N z`.** The order of topples
-that `stabilize` happens to choose does not matter. -/
-theorem settles_to_stabilize (N : Nat) (z : Config) (s : List (Nat × Nat))
+/-! ## Topples that are not legal
+
+Least action again, with a list of topples in place of the numbers `u`. A cell may topple before
+it has four grains; it then owes some. -/
+
+/-- A pile in which a cell may owe grains. -/
+abbrev Debt := Nat → Nat → Int
+
+/-- Cell `(r, c)` topples, whether or not it holds four grains. -/
+def forceTopple (N r c : Nat) (z : Debt) : Debt := fun i j =>
+  if ¬ OnGrid N i j then 0
+  else if i = r ∧ j = c then z i j - 4
+  else if Next r c i j then z i j + 1
+  else z i j
+
+/-- Force the listed topples in order. -/
+def forceRun (N : Nat) : List (Nat × Nat) → Debt → Debt
+  | [], z => z
+  | (r, c) :: t, z => forceRun N t (forceTopple N r c z)
+
+theorem force_ledger {N i j : Nat} (hij : OnGrid N i j) : ∀ (t : List (Nat × Nat)) (z : Debt),
+    forceRun N t z i j + 4 * (countSite t i j : Int) = z i j + (nbrSum (countSite t) i j : Int)
+  | [], _ => rfl
+  | (r, c) :: t, z => by
+    have ih := force_ledger hij t (forceTopple N r c z)
+    have h1 : forceTopple N r c z i j + 4 * (grain r c i j : Int) =
+        z i j + (nbrSum (grain r c) i j : Int) := by
+      rw [nbrSum_grain r c hij.1.1 hij.2.1]
+      unfold forceTopple grain
+      rw [ifN (fun h : ¬ OnGrid N i j => h hij)]
+      by_cases h : i = r ∧ j = c
+      · rw [ifP h, ifP h, ifN (not_next_self h)]; omega
+      · rw [ifN h, ifN h]
+        by_cases hn : Next r c i j
+        · rw [ifP hn, ifP hn]; omega
+        · rw [ifN hn, ifN hn]; omega
+    show forceRun N t (forceTopple N r c z) i j +
+        4 * ((grain r c i j + countSite t i j : Nat) : Int) =
+      z i j + (nbrSum (grain r c + countSite t) i j : Int)
+    rw [nbrSum_add]
+    omega
+
+/-- **Least action, for lists of topples.** If forcing the topples listed in `t` would leave every
+cell with fewer than four grains, then no legal run topples any cell more often than `t` does. -/
+theorem least_action_forced {N : Nat} {z : Pile} {s t : List (Nat × Nat)} (hs : Legal N s z)
+    (ht : ∀ i j, OnGrid N i j → forceRun N t (fun a b => (z a b : Int)) i j < 4) (i j : Nat) :
+    countSite s i j ≤ countSite t i j :=
+  least_action hs (fun a b hab => by
+    have h1 : _ = (z a b : Int) + _ := force_ledger hab t (fun a b => (z a b : Int))
+    have h2 := ht a b hab
+    omega) i j
+
+/-! ## A program that settles the pile -/
+
+/-- The cells of the grid, row by row. -/
+def allSites (N : Nat) : List (Nat × Nat) :=
+  (List.range N).flatMap fun r => (List.range N).map fun c => (r + 1, c + 1)
+
+/-- The first cell that holds four grains or more, if there is one. -/
+def firstUnstable (N : Nat) (z : Pile) : Option (Nat × Nat) :=
+  (allSites N).find? fun v => decide (OnGrid N v.1 v.2 ∧ 4 ≤ z v.1 v.2)
+
+/-- Topple the first such cell again and again, at most `k` times: the list of these topples. -/
+def settle (N : Nat) : Nat → Pile → List (Nat × Nat)
+  | 0, _ => []
+  | k + 1, z =>
+    match firstUnstable N z with
+    | none => []
+    | some (r, c) => (r, c) :: settle N k (topple N r c z)
+
+/-- The run of the program. A quarter of the potential is enough topples (`stabilize_sound`). -/
+def settlingRun (N : Nat) (z : Pile) : List (Nat × Nat) := settle N (potential N z / 4) z
+
+/-- The settled pile. -/
+def stabilize (N : Nat) (z : Pile) : Pile := runTopples N (settlingRun N z) z
+
+theorem mem_allSites {N r c : Nat} (h : OnGrid N r c) : (r, c) ∈ allSites N :=
+  List.mem_flatMap.mpr ⟨r - 1, List.mem_range.mpr (by have := h.1; omega),
+    List.mem_map.mpr ⟨c - 1, List.mem_range.mpr (by have := h.2; omega), by
+      rw [Nat.sub_add_cancel h.1.1, Nat.sub_add_cancel h.2.1]⟩⟩
+
+theorem firstUnstable_some {N r c : Nat} {z : Pile} (h : firstUnstable N z = some (r, c)) :
+    OnGrid N r c ∧ 4 ≤ z r c := by
+  have h1 := List.find?_some h
+  exact of_decide_eq_true h1
+
+theorem firstUnstable_none {N : Nat} {z : Pile} (h : firstUnstable N z = none) : IsStable N z := by
+  intro r c hrc
+  rcases Nat.lt_or_ge (z r c) 4 with h1 | h1
+  · exact h1
+  · exact absurd (decide_eq_true ⟨hrc, h1⟩) (List.find?_eq_none.mp h (r, c) (mem_allSites hrc))
+
+theorem settle_legal (N : Nat) : ∀ (k : Nat) (z : Pile), Legal N (settle N k z) z
+  | 0, _ => True.intro
+  | k + 1, z => by
+    unfold settle
+    cases h : firstUnstable N z with
+    | none => exact True.intro
+    | some v =>
+      obtain ⟨h1, h2⟩ := firstUnstable_some h
+      exact ⟨h1, h2, settle_legal N k _⟩
+
+theorem settle_stable (N : Nat) : ∀ (k : Nat) (z : Pile), potential N z ≤ 4 * k + 3 →
+    IsStable N (runTopples N (settle N k z) z)
+  | 0, z, hk => by
+    cases h : firstUnstable N z with
+    | none => exact firstUnstable_none h
+    | some v =>
+      obtain ⟨h1, h2⟩ := firstUnstable_some h
+      have h3 : 4 * 1 ≤ potential N z :=
+        length_le_potential (t := [(v.1, v.2)]) ⟨h1, h2, True.intro⟩
+      exfalso; omega
+  | k + 1, z, hk => by
+    unfold settle
+    cases h : firstUnstable N z with
+    | none => exact firstUnstable_none h
+    | some v =>
+      obtain ⟨h1, h2⟩ := firstUnstable_some h
+      have h3 : potential N (topple N v.1 v.2 z) + 4 * 1 + _ = potential N z :=
+        potential_ledger (t := [(v.1, v.2)]) ⟨h1, h2, True.intro⟩
+      exact settle_stable N k _ (by omega)
+
+/-- **A program settles every pile.** Its run is legal and ends in a stable pile. -/
+theorem stabilize_sound (N : Nat) (z : Pile) :
+    Legal N (settlingRun N z) z ∧ IsStable N (stabilize N z) :=
+  ⟨settle_legal N _ z, settle_stable N _ z (by omega)⟩
+
+/-- Every legal run that settles the pile ends at `stabilize N z`. -/
+theorem settles_to_stabilize (N : Nat) (z : Pile) (s : List (Nat × Nat))
     (hs : Legal N s z) (hss : IsStable N (runTopples N s z)) :
-    runTopples N s z = stabilize N z := by
-  obtain ⟨hstab, _, _, _, hstar⟩ := stabilize_sound N z
-  obtain ⟨t, hl, hr⟩ := stepStar_to_run hstar
-  have hts : IsStable N (runTopples N t z) := by rw [hr]; exact hstab
-  rw [(stabilization_unique N z s t hs hss hl hts).2, hr]
+    runTopples N s z = stabilize N z :=
+  (stabilization_unique N z s _ hs hss (stabilize_sound N z).1 (stabilize_sound N z).2).2
+
+/-! ## Adding grains -/
+
+theorem Pile.add_assoc (x y z : Pile) : x + y + z = x + (y + z) :=
+  funext fun _ => funext fun _ => Nat.add_assoc _ _ _
+
+theorem Pile.add_right_comm (x y z : Pile) : x + y + z = x + z + y :=
+  funext fun _ => funext fun _ => Nat.add_right_comm _ _ _
+
+/-- **More grains never spoil a legal run.** It stays legal, and the added grains stay on top. -/
+theorem legal_add {N : Nat} {y : Pile} (hy : AllOnGrid N y) :
+    ∀ {t : List (Nat × Nat)} {x : Pile}, Legal N t x →
+      Legal N t (x + y) ∧ runTopples N t (x + y) = runTopples N t x + y
+  | [], _, _ => ⟨True.intro, rfl⟩
+  | (r, c) :: t, x, h => by
+    have h4 : 4 ≤ (x + y) r c := Nat.le_trans h.2.1 (Nat.le_add_right _ _)
+    have e : topple N r c (x + y) = topple N r c x + y := by
+      funext i j
+      show topple N r c (x + y) i j = topple N r c x i j + y i j
+      by_cases hij : OnGrid N i j
+      · have h1 := topple_ledger h4 hij
+        have h2 := topple_ledger h.2.1 hij
+        have h3 : (x + y) i j = x i j + y i j := rfl
+        omega
+      · rw [topple_off_grid hij, topple_off_grid hij, hy i j hij]
+    have ih := legal_add hy h.2.2
+    simp only [Legal, runTopples]
+    rw [e]
+    exact ⟨⟨h.1, h4, ih.1⟩, ih.2⟩
+
+theorem legal_append {N : Nat} : ∀ {s t : List (Nat × Nat)} {z : Pile},
+    Legal N s z → Legal N t (runTopples N s z) → Legal N (s ++ t) z
+  | [], _, _, _, ht => ht
+  | (_, _) :: _, _, _, hs, ht => ⟨hs.1, hs.2.1, legal_append hs.2.2 ht⟩
+
+theorem run_append (N : Nat) : ∀ (s t : List (Nat × Nat)) (z : Pile),
+    runTopples N (s ++ t) z = runTopples N t (runTopples N s z)
+  | [], _, _ => rfl
+  | (r, c) :: s, t, z => run_append N s t (topple N r c z)
+
+/-- **Grains may be added before or after settling.** -/
+theorem stabilize_add (N : Nat) (x y : Pile) (hy : AllOnGrid N y) :
+    stabilize N (stabilize N x + y) = stabilize N (x + y) := by
+  obtain ⟨h1, h2⟩ := legal_add hy (stabilize_sound N x).1
+  obtain ⟨h3, h4⟩ := stabilize_sound N (stabilize N x + y)
+  have e : runTopples N (settlingRun N x) (x + y) = stabilize N x + y := h2
+  have h5 := settles_to_stabilize N (x + y) (settlingRun N x ++ settlingRun N (stabilize N x + y))
+    (legal_append h1 (by rw [e]; exact h3)) (by rw [run_append, e]; exact h4)
+  rw [run_append, e] at h5
+  exact h5
+
+/-- **Grains may arrive in any order.** Adding `a`, settling, adding `b` and settling ends in the
+same pile as adding `b` first and `a` second. -/
+theorem drops_comm {N : Nat} {a b : Pile} (z : Pile) (ha : AllOnGrid N a) (hb : AllOnGrid N b) :
+    stabilize N (stabilize N (z + a) + b) = stabilize N (stabilize N (z + b) + a) := by
+  rw [stabilize_add N _ b hb, stabilize_add N _ a ha, Pile.add_right_comm]
 
 end CosmicCovenant.Sandpile

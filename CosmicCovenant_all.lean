@@ -13,36 +13,49 @@ universe u v
 -- Part VII: simultaneous moves on disjoint pairs
 -- Part VIII: lossy transfers and protected accounts
 -- Part IX: who pays for the floor (shortfall, reserve)
--- Part X: toppling on a grid (the Bak-Tang-Wiesenfeld sandpile)
+-- Part X: the Bak-Tang-Wiesenfeld sandpile on a square grid, the burning test, and any graph
 
 /-!
-# Cosmic Covenant Protocol (RFC-0001) — machine-checked formalization
+# Sharing whole units above a floor, and the sandpile
 
-Core Lean only (no Mathlib). Checked with Lean 4.14.0 and Lean 4.36.0.
+A library in core Lean 4, without Mathlib, checked with Lean 4.14.0 and Lean 4.36.0. Its main subject
+is one rule: who holds more gives half the difference, rounded down, to who holds less, but never so
+much that they fall below a floor. Amounts are whole numbers. The last part is about the
+Bak-Tang-Wiesenfeld sandpile.
 
-**Part I — abstract core** (`CosmicCovenant.Algebra`, `CosmicCovenant.Abstract.*`). Every
-substantive proof, phrased only in terms of mathematical objects: commutative monoids, sums
-over duplicate-free lists, functions `ι → ℕ`, a quadratic potential, iteration, lower bounds,
-residues modulo `2 ^ w`, positional digits, integers.
+* **Part I, the core** (`Algebra`, `Abstract`). The rule for any list of accounts, one move at a time.
+  It keeps the total, it takes nobody who is at or above the floor below it, and repeated sweeps
+  settle. If every pair is scheduled and the total covers the floor for everyone, the amounts end
+  within one unit of each other. `Radix` stands apart: for more than 65,536 numbers no base costs less
+  than base 3, if the cost is digits times symbols.
+* **Part II, the words of mutual aid** (`Protocol`). The same results for agents with a floor
+  (`Network`, `Outcomes`); shocks and reserves; a two-player game, which no theorem connects with the
+  rule (`Game`); the rule on fixed-width words (`FFI`); bytes in base 4 (`Codec`). `Compat` keeps
+  former names as deprecated aliases.
+* **Part III, base 10 and base 2** (`Representations`). Numerals in any base, the methods taught at
+  school for adding, subtracting and halving, and the same formulas on `w`-bit registers. `Examples`
+  holds the worked examples of the report, generated from `report/spec.py`.
+* **Parts IV to IX, uses of the rule** (`Applications`). Formulas for design and the least sanction in
+  the game (`Design`), a relay of messages with a limited number of copies (`Relay`) and what any such
+  relay can promise (`Timetable`), rules for the programs in `system/` (`System`), moves made at the
+  same time (`Parallel`), transfers that lose something on the way (`Commons`), and who pays for a
+  floor (`Reserve`).
+* **Part X, the sandpile** (`Sandpile`, `SandpileRecurrence`, `SandpileReturn`, `SandpileGraph`). Every
+  pile on a square grid settles, and in one way whatever the order; the piles that pass Dhar's burning
+  test are the recurrent ones; one added grain never gives the same pile back.
 
-**Part II — interpretation layer** (`CosmicCovenant.Protocol.*`). The RFC-0001 vocabulary
-(populations, mutual aid, dignity floor, sanctuary, shocks, machine words, byte codecs). Every
-definition abbreviates a Part I object and every theorem is a short corollary.
-`CosmicCovenant.Compat` keeps former names as deprecated aliases.
+**What is known.** Most of this is. Sharing whole units is studied as discrete load balancing (Ghosh
+and Muthukrishnan 1996; Rabani, Sinclair and Wanka 1998) and as quantized consensus (Kashyap, Başar
+and Srikant 2007). The sandpile is by Bak, Tang and Wiesenfeld (1987) and its burning test by Dhar
+(1990). The game is textbook material. Each file names the sources we know of. We claim no new
+mathematics, and our search was short.
 
-**Part III — human and machine arithmetic** (`CosmicCovenant.Representations.*`). The results
-translated back into base 10 and base 2: positional numerals in any base (`Numerals`), the
-column algorithms with carries, borrows and short division — pencil and paper in base 10,
-ripple-carry circuits in base 2 (`Columns`), and `w`-bit register programs equal to the ℕ
-formulas for every width, so no register overflows (`Machine`). `Examples` holds the worked
-examples of the companion report (`report/build/main.pdf`), generated from `report/spec.py`.
+**Who made this.** AI agents (Claude, made by Anthropic) wrote the proofs and the comments. No expert
+has checked yet that the comments say what the theorems say.
 
-**Part IV — design formulas** (`CosmicCovenant.Applications.Design`). Quantitative rules for
-builders: the exact dissipation law and lifetime traffic bound, the minimal deterring sanction,
-register sizing for exact totals, and single-change detection by the wrap-around checksum.
-
-Trust base: every declaration depends at most on `propext` and `Quot.sound`
-(checked at build time by `Tests.Audit`).
+**What the proofs rest on.** Every declaration depends at most on the axioms `propext` and
+`Quot.sound`; the build checks this (`Tests.Audit`). No theorem is about the C code in `c/` or the
+programs in `system/` and `commons/`; those are tested, or checked by other tools.
 -/
 
 -- ============================================================================
@@ -52,8 +65,9 @@ Trust base: every declaration depends at most on `propext` and `Quot.sound`
 /-!
 # Ordered commutative monoids and permutation-invariant sums
 
-Commutative monoids with a compatible preorder, truncated subtraction, componentwise
-products, and the finite sum `foldSum`, which is invariant under list permutation.
+Commutative monoids with a compatible preorder; partially ordered ones with truncated
+subtraction; componentwise products; and the finite sum `foldSum`, which does not depend on the
+order of its terms.
 -/
 
 
@@ -87,12 +101,25 @@ class OrderedCommMonoid (α : Type u) extends Add α, Zero α, LE α where
   le_trans        : ∀ {a b c : α}, a ≤ b → b ≤ c → a ≤ c
   add_le_add_left : ∀ {a b : α} (c : α), a ≤ b → c + a ≤ c + b
 
-/-- Ordered commutative monoid with truncated subtraction and strict order. -/
+/-- Ordered commutative monoid with truncated subtraction: the order is a partial order with
+    least element `0`, and `a - b` is the least `c` with `a ≤ c + b`. `a < b` means `a ≤ b` and
+    not `b ≤ a`. -/
 class OrderedTruncMonoid (α : Type u) extends OrderedCommMonoid α, Sub α, LT α where
-  zero_le           : ∀ a : α, 0 ≤ a
-  sub_eq_zero_of_le : ∀ {a b : α}, a ≤ b → a - b = 0
-  sub_le_self_of_le : ∀ {b s p : α}, s ≤ p → (b + s) - p ≤ b
-  lt_iff_le_not_le  : ∀ a b : α, a < b ↔ (a ≤ b ∧ ¬(b ≤ a))
+  le_antisymm      : ∀ {a b : α}, a ≤ b → b ≤ a → a = b
+  zero_le          : ∀ a : α, 0 ≤ a
+  sub_le_iff       : ∀ {a b c : α}, a - b ≤ c ↔ a ≤ c + b
+  lt_iff_le_not_le : ∀ a b : α, a < b ↔ (a ≤ b ∧ ¬(b ≤ a))
+
+theorem OrderedTruncMonoid.sub_eq_zero_of_le {α : Type u} [OrderedTruncMonoid α] {a b : α}
+    (h : a ≤ b) : a - b = 0 := by
+  apply OrderedTruncMonoid.le_antisymm _ (OrderedTruncMonoid.zero_le _)
+  apply OrderedTruncMonoid.sub_le_iff.2
+  rw [OrderedCommMonoid.zero_add]
+  exact h
+
+theorem OrderedTruncMonoid.sub_le_self_of_le {α : Type u} [OrderedTruncMonoid α] {b s p : α}
+    (h : s ≤ p) : (b + s) - p ≤ b :=
+  OrderedTruncMonoid.sub_le_iff.2 (OrderedCommMonoid.add_le_add_left b h)
 
 instance : OrderedCommMonoid Nat where
   add_assoc         := Nat.add_assoc
@@ -104,10 +131,10 @@ instance : OrderedCommMonoid Nat where
   add_le_add_left c := fun h => Nat.add_le_add_left h c
 
 instance : OrderedTruncMonoid Nat where
-  zero_le           := Nat.zero_le
-  sub_eq_zero_of_le := Nat.sub_eq_zero_of_le
-  sub_le_self_of_le := fun _ => by omega
-  lt_iff_le_not_le  := fun a _ =>
+  le_antisymm      := Nat.le_antisymm
+  zero_le          := Nat.zero_le
+  sub_le_iff       := Nat.sub_le_iff_le_add
+  lt_iff_le_not_le := fun a _ =>
     ⟨fun h => ⟨Nat.le_of_lt h, fun h' => Nat.not_lt.mpr h' h⟩,
       fun h => Nat.lt_of_le_of_ne h.1 (fun e => h.2 (by subst e; exact Nat.le_refl a))⟩
 
@@ -134,11 +161,13 @@ instance {α : Type u} {β : Type v} [OrderedTruncMonoid α] [OrderedTruncMonoid
     OrderedTruncMonoid (α × β) where
   sub a b              := (a.1 - b.1, a.2 - b.2)
   lt a b               := (a.1 ≤ b.1 ∧ a.2 ≤ b.2) ∧ ¬(b.1 ≤ a.1 ∧ b.2 ≤ a.2)
+  le_antisymm h h'     := Prod.ext (OrderedTruncMonoid.le_antisymm h.1 h'.1)
+                                   (OrderedTruncMonoid.le_antisymm h.2 h'.2)
   zero_le _            := ⟨OrderedTruncMonoid.zero_le _, OrderedTruncMonoid.zero_le _⟩
-  sub_eq_zero_of_le h  := Prod.ext (OrderedTruncMonoid.sub_eq_zero_of_le h.1)
-                                   (OrderedTruncMonoid.sub_eq_zero_of_le h.2)
-  sub_le_self_of_le h  := ⟨OrderedTruncMonoid.sub_le_self_of_le h.1,
-                           OrderedTruncMonoid.sub_le_self_of_le h.2⟩
+  sub_le_iff           := ⟨fun h => ⟨OrderedTruncMonoid.sub_le_iff.1 h.1,
+                                     OrderedTruncMonoid.sub_le_iff.1 h.2⟩,
+                           fun h => ⟨OrderedTruncMonoid.sub_le_iff.2 h.1,
+                                     OrderedTruncMonoid.sub_le_iff.2 h.2⟩⟩
   lt_iff_le_not_le _ _ := Iff.rfl
 
 section Lemmas
@@ -239,34 +268,44 @@ end CosmicCovenant.Algebra
 /-!
 # Quadratic identities in ℕ
 
-Pointwise facts about squares of natural numbers used by every potential argument:
-the exact drop of `x² + y²` under a shift, `2ay ≤ a² + y²`, and the bracket inequality
-`(2q+1)·x ≤ x² + q(q+1)`, which is an equality exactly at `x ∈ {q, q+1}`.
+Facts about squares of natural numbers, used by every potential argument: the exact drop of
+`x² + y²` when units move from `x` to `y`; `2ay ≤ a² + y²` with its case of equality; and the
+bracket inequality `(2q+1)·x ≤ x² + q(q+1)`, with equality at `x = q` and at `x = q + 1`.
 -/
 
 
 namespace CosmicCovenant.Abstract
 
-/-- Moving `d` units from `x` to `y` (with `2d ≤ x - y`) lowers `x² + y²` by exactly
-    `2d(x - y - 2d) + 2d²`. -/
-theorem sq_shift_identity (x y d : Nat) (h : 2 * d ≤ x - y) :
-    (x - d) * (x - d) + (y + d) * (y + d) + 2 * d * ((x - y) - 2 * d) + 2 * d * d =
-      x * x + y * y := by
+/-- **One transfer.** Moving `d` units from `x` to `y`, for any `d ≤ x - y`, lowers `x² + y²` by
+    exactly `2d(x - y - d)`. -/
+theorem sq_transfer (x y d : Nat) (h : d ≤ x - y) :
+    (x - d) * (x - d) + (y + d) * (y + d) + 2 * d * (x - y - d) = x * x + y * y := by
   rcases Nat.eq_zero_or_pos d with rfl | hd
   · simp only [Nat.sub_zero, Nat.add_zero, Nat.mul_zero, Nat.zero_mul]
-  · -- `0 < d` forces `y + 2d ≤ x`; write `x = y + 2d + r` and compare monomials.
-    obtain ⟨r, rfl⟩ := Nat.exists_eq_add_of_le (show y + 2 * d ≤ x by omega)
-    have h1 : y + 2 * d + r - d = y + d + r := by omega
-    have h2 : y + 2 * d + r - y - 2 * d = r := by omega
+  · -- `0 < d` forces `y + d ≤ x`; write `x = y + d + r` and compare monomials.
+    obtain ⟨r, rfl⟩ := Nat.exists_eq_add_of_le (show y + d ≤ x by omega)
+    have h1 : y + d + r - d = y + r := by omega
+    have h2 : y + d + r - y - d = r := by omega
     rw [h1, h2]
     simp only [Nat.two_mul, Nat.add_mul, Nat.mul_add]
     simp only [Nat.mul_comm d y, Nat.mul_comm r y, Nat.mul_comm r d]
     omega
 
-/-- A positive shift with `2d ≤ x - y` strictly lowers `x² + y²`. -/
+/-- The same drop for a move of at most half the gap, `2d ≤ x - y`, written as
+    `2d(x - y - 2d) + 2d²`: it is at least `2d²`. -/
+theorem sq_shift_identity (x y d : Nat) (h : 2 * d ≤ x - y) :
+    (x - d) * (x - d) + (y + d) * (y + d) + 2 * d * ((x - y) - 2 * d) + 2 * d * d =
+      x * x + y * y := by
+  have e := sq_transfer x y d (by omega)
+  have s : 2 * d * (x - y - d) = 2 * d * (x - y - 2 * d) + 2 * d * d := by
+    rw [← Nat.mul_add]
+    exact congrArg (2 * d * ·) (by omega)
+  rw [s, ← Nat.add_assoc] at e
+  exact e
+
 theorem sq_shift_lt {x y d : Nat} (hd : 0 < d) (h : 2 * d ≤ x - y) :
     (x - d) * (x - d) + (y + d) * (y + d) < x * x + y * y := by
-  have hExact := sq_shift_identity x y d h
+  have e := sq_shift_identity x y d h
   have hPos : 0 < 2 * d * d := Nat.mul_pos (Nat.mul_pos (by decide) hd) hd
   omega
 
@@ -281,6 +320,22 @@ theorem two_mul_le_sq_add_sq (a y : Nat) : 2 * (a * y) ≤ y * y + a * a := by
     simp only [Nat.add_mul, Nat.mul_add]
     simp only [Nat.mul_comm t y]
     omega
+
+-- The case of equality: `y² + a² ≤ 2ay` forces `y = a`.
+theorem eq_of_sq_add_sq_le {a y : Nat} (h : y * y + a * a ≤ 2 * (a * y)) : y = a := by
+  rcases Nat.lt_or_ge a y with hlt | hge
+  · obtain ⟨t, rfl⟩ := Nat.exists_eq_add_of_lt hlt
+    exfalso
+    simp only [Nat.add_mul, Nat.mul_add, Nat.one_mul, Nat.mul_one] at h
+    simp only [Nat.mul_comm t a] at h
+    omega
+  · rcases Nat.lt_or_ge y a with hlt | hge'
+    · obtain ⟨t, rfl⟩ := Nat.exists_eq_add_of_lt hlt
+      exfalso
+      simp only [Nat.add_mul, Nat.mul_add, Nat.one_mul, Nat.mul_one] at h
+      simp only [Nat.mul_comm t y] at h
+      omega
+    · exact Nat.le_antisymm hge hge'
 
 /-- Bracket inequality: `(2q+1)·x ≤ x² + q(q+1)` for all naturals `q, x`. -/
 theorem bracket_le (q x : Nat) : (2 * q + 1) * x ≤ x * x + q * (q + 1) := by
@@ -312,11 +367,10 @@ end CosmicCovenant.Abstract
 /-!
 # Iteration and stabilisation
 
-`iter T k x` applies a self-map `k` times. If every application either lowers an
-`ℕ`-valued potential (by at least `m`) or fixes the point, a fixed point is reached within a
-bound computed from the potential — this is the well-foundedness of `ℕ`, packaged once and
-reused by every convergence result. Also: a non-decreasing sequence that grows by less than
-`n` over `n` steps must stall somewhere (`exists_stall`).
+`iter T k x` applies a self-map `k` times. If every application lowers an `ℕ`-valued potential by
+at least `m` or fixes the point, then the point stops moving after a number of steps computed
+from the potential. Also: a non-decreasing sequence that grows by less than `n` over `n` steps
+must stall somewhere (`exists_stall`).
 -/
 
 
@@ -358,46 +412,31 @@ theorem iter_antitone {X : Type u} (T : X → X) (V : X → Nat) (hV : ∀ x, V 
   | 0, _ => Nat.le_refl _
   | k + 1, x => Nat.le_trans (iter_antitone T V hV k (T x)) (hV x)
 
-/-- **Stabilisation.** If each application of `T` either strictly lowers the `ℕ`-valued
-    potential `V` or fixes the point, then from any `x` with `V x ≤ n`, some iterate
-    `T^k x` with `k ≤ n` is a fixed point of `T`. -/
-theorem stabilises_within_potential {X : Type u} (T : X → X) (V : X → Nat)
-    (hT : ∀ x, V (T x) < V x ∨ T x = x) :
-    ∀ (n : Nat) (x : X), V x ≤ n → ∃ k, k ≤ n ∧ T (iter T k x) = iter T k x
-  | 0, x, hx =>
-      match hT x with
-      | .inl h => absurd (Nat.lt_of_lt_of_le h hx) (Nat.not_lt_zero _)
-      | .inr h => ⟨0, Nat.le_refl 0, h⟩
-  | n + 1, x, hx =>
-      match hT x with
-      | .inl h =>
-          let ⟨k, hk, hfix⟩ := stabilises_within_potential T V hT n (T x)
-            (Nat.le_of_lt_succ (Nat.lt_of_lt_of_le h hx))
-          ⟨k + 1, Nat.succ_le_succ hk, hfix⟩
-      | .inr h => ⟨0, Nat.zero_le _, h⟩
-
-/-- If each application of `T` lowers `V` by at least `m` or fixes the point, then from any `x`
-    with `V x < m (n + 1)`, a fixed point is reached within `n` steps. -/
+/-- **Stabilisation.** Let each application of `T` lower the `ℕ`-valued potential `V` by at least
+    `m` or fix the point. Then, from any `x` with `V x < m (n + 1)`, the point reached after `n`
+    steps is fixed by `T`. -/
 theorem stabilises_with_drop {X : Type u} (T : X → X) (V : X → Nat) (m : Nat)
     (hT : ∀ x, V (T x) + m ≤ V x ∨ T x = x) :
-    ∀ (n : Nat) (x : X), V x < m * (n + 1) → ∃ k, k ≤ n ∧ T (iter T k x) = iter T k x
+    ∀ (n : Nat) (x : X), V x < m * (n + 1) → T (iter T n x) = iter T n x
   | 0, x, hx =>
       match hT x with
       | .inl h => False.elim (by omega)
-      | .inr h => ⟨0, Nat.le_refl 0, h⟩
+      | .inr h => h
   | n + 1, x, hx =>
       match hT x with
       | .inl h =>
           have e : m * (n + 1 + 1) = m * (n + 1) + m := Nat.mul_succ m (n + 1)
-          let ⟨k, hk, hfix⟩ := stabilises_with_drop T V m hT n (T x) (by omega)
-          ⟨k + 1, Nat.succ_le_succ hk, hfix⟩
-      | .inr h => ⟨0, Nat.zero_le _, h⟩
+          stabilises_with_drop T V m hT n (T x) (by omega)
+      | .inr h => by
+          rw [iter_fixed T h (n + 1)]
+          exact h
 
-/-- With a minimum drop of `2`, a fixed point is reached within `V x / 2` steps. -/
+/-- With a drop of at least `2`, the point is fixed after `V x / 2` steps, and after any larger
+    number of steps. -/
 theorem stabilises_within_half {X : Type u} (T : X → X) (V : X → Nat)
-    (hT : ∀ x, V (T x) + 2 ≤ V x ∨ T x = x) (x : X) :
-    ∃ k, k ≤ V x / 2 ∧ T (iter T k x) = iter T k x :=
-  stabilises_with_drop T V 2 hT (V x / 2) x (by omega)
+    (hT : ∀ x, V (T x) + 2 ≤ V x ∨ T x = x) (x : X) {n : Nat} (hn : V x / 2 ≤ n) :
+    T (iter T n x) = iter T n x :=
+  stabilises_with_drop T V 2 hT n x (by omega)
 
 /-- **Stall lemma.** A non-decreasing sequence `g` with `g n < g 0 + n` has some index
     `j < n` with `g (j + 1) = g j`. -/
@@ -418,15 +457,18 @@ end CosmicCovenant.Abstract
 -- ============================================================================
 
 /-!
-# Finite sums over a duplicate-free list
+# Finite sums over a list of accounts
 
 `sumOver L f = Σ_{i ∈ L} f i` and the quadratic potential `sqSumOver L f = Σ_{i ∈ L} (f i)²`.
 
-The workhorse is the **local update lemma** (`sumOver_update_one`, `sumOver_update_two`):
-if `g` agrees with `f` outside one or two listed coordinates, the two sums differ only by
-the values at those coordinates. Conservation, potential bookkeeping and perturbation
-accounting are all instances. Also here: Cauchy–Schwarz in `ℕ`, and the excess of the
-quadratic potential over its balanced level `(Σ f)² / |L|`.
+The workhorse is the **local update lemma** (`sumOver_update_one`, `sumOver_update_two`), for a
+duplicate-free list: if `g` agrees with `f` outside one or two listed coordinates, the two sums
+differ only by the values at those coordinates. Conservation, potential bookkeeping and
+perturbation accounting are all instances.
+
+Also here: `(Σ f)² ≤ |L| · Σ f²`, with equality exactly when all listed amounts are equal (the
+Cauchy–Schwarz inequality with one of its two sequences constant), and the excess of `Σ f²` over
+`⌊(Σ f)² / |L|⌋`, which bounds how long sharing can go on.
 -/
 
 
@@ -438,7 +480,7 @@ section Sums
 
 variable {ι : Type u}
 
-/-- `Σ_{i ∈ L} f i`. -/
+/-- `Σ_{i ∈ L} f i`. An index listed twice is counted twice. -/
 def sumOver (L : List ι) (f : ι → Nat) : Nat := foldSum (L.map f)
 
 /-- `Σ_{i ∈ L} (f i)²`, the quadratic potential. -/
@@ -479,10 +521,77 @@ theorem sumOver_const (L : List ι) (m : Nat) : sumOver L (fun _ => m) = L.lengt
 theorem sumOver_zero (L : List ι) : sumOver L (fun _ => 0) = 0 := by
   rw [sumOver_const, Nat.mul_zero]
 
+theorem sumOver_mul_left (L : List ι) (a : Nat) (f : ι → Nat) :
+    sumOver L (fun k => a * f k) = a * sumOver L f := by
+  induction L with
+  | nil => exact (Nat.mul_zero a).symm
+  | cons x rest ih => rw [sumOver_cons, sumOver_cons, ih, Nat.mul_add]
+
 /-- Pointwise `≤` lifts to sums. -/
 theorem sumOver_le (L : List ι) {f g : ι → Nat} (h : ∀ x ∈ L, f x ≤ g x) :
     sumOver L f ≤ sumOver L g :=
   foldSum_pointwise_le L f g h
+
+theorem length_mul_le_sumOver {L : List ι} {c : Nat} {f : ι → Nat} (h : ∀ i ∈ L, c ≤ f i) :
+    L.length * c ≤ sumOver L f := by
+  rw [← sumOver_const L c]
+  exact sumOver_le L h
+
+theorem le_sumOver_of_mem (g : ι → Nat) : ∀ {L : List ι} {i : ι}, i ∈ L → g i ≤ sumOver L g
+  | [], _, h => nomatch h
+  | x :: rest, i, h => by
+      rw [sumOver_cons]
+      rcases List.mem_cons.mp h with rfl | h'
+      · exact Nat.le_add_right _ _
+      · have := le_sumOver_of_mem g h'
+        omega
+
+theorem sumOver_lt_length_mul {L : List ι} {g : ι → Nat} {B : Nat} (h : ∀ i ∈ L, g i ≤ B)
+    {k : ι} (hk : k ∈ L) (hlt : g k < B) : sumOver L g < L.length * B := by
+  have hsplit : sumOver L g + sumOver L (fun i => B - g i) = L.length * B := by
+    rw [← sumOver_add, ← sumOver_const]
+    exact sumOver_congr L (fun i hi => by
+      have := h i hi
+      omega)
+  have hm : B - g k ≤ sumOver L (fun i => B - g i) := le_sumOver_of_mem (fun i => B - g i) hk
+  omega
+
+theorem length_pos_of_mem {L : List ι} {i : ι} (h : i ∈ L) : 0 < L.length := by
+  cases L with
+  | nil => exact nomatch h
+  | cons _ _ => exact Nat.succ_pos _
+
+theorem exists_min (f : ι → Nat) : ∀ L : List ι, L ≠ [] → ∃ i0 ∈ L, ∀ i ∈ L, f i0 ≤ f i
+  | [], h => absurd rfl h
+  | [x], _ => ⟨x, List.mem_cons.mpr (Or.inl rfl), fun i hi => by
+      rcases List.mem_cons.mp hi with rfl | h
+      · exact Nat.le_refl _
+      · exact nomatch h⟩
+  | x :: y :: ys, _ => by
+      obtain ⟨m, hm, hmin⟩ := exists_min f (y :: ys) (List.cons_ne_nil y ys)
+      by_cases hx : f x ≤ f m
+      · refine ⟨x, List.mem_cons.mpr (Or.inl rfl), fun i hi => ?_⟩
+        rcases List.mem_cons.mp hi with rfl | h
+        · exact Nat.le_refl _
+        · exact Nat.le_trans hx (hmin i h)
+      · refine ⟨m, List.mem_cons.mpr (Or.inr hm), fun i hi => ?_⟩
+        rcases List.mem_cons.mp hi with rfl | h
+        · exact Nat.le_of_lt (Nat.lt_of_not_le hx)
+        · exact hmin i h
+
+-- A decidable property holds along a whole list, or some member lacks it.
+theorem forall_mem_or_exists {α : Type u} (p : α → Prop) [DecidablePred p] :
+    ∀ l : List α, (∀ a ∈ l, p a) ∨ ∃ a, a ∈ l ∧ ¬p a
+  | [] => Or.inl (fun _ h => nomatch h)
+  | x :: rest => by
+      by_cases hx : p x
+      · rcases forall_mem_or_exists p rest with h | ⟨a, ha, h⟩
+        · refine Or.inl (fun a ha => ?_)
+          rcases List.mem_cons.mp ha with rfl | ha'
+          · exact hx
+          · exact h a ha'
+        · exact Or.inr ⟨a, List.mem_cons.mpr (Or.inr ha), h⟩
+      · exact Or.inr ⟨x, List.mem_cons.mpr (Or.inl rfl), hx⟩
 
 end Sums
 
@@ -558,7 +667,7 @@ theorem sumOver_update_two {L : List ι} (hL : L.Nodup) {f g : ι → Nat} {u v 
 
 end Indicator
 
-section CauchySchwarz
+section Excess
 
 variable {ι : Type u}
 
@@ -575,7 +684,21 @@ theorem two_mul_sumOver_le (f : ι → Nat) (a : Nat) :
       simp only [Nat.mul_add, Nat.add_mul, Nat.one_mul]
       omega
 
-/-- **Cauchy–Schwarz:** `(Σ_{i ∈ L} f i)² ≤ |L| · Σ_{i ∈ L} (f i)²`. -/
+-- The case of equality in `two_mul_sumOver_le`: every listed amount is `a`.
+theorem eq_of_le_two_mul_sumOver (f : ι → Nat) (a : Nat) : ∀ L : List ι,
+    sqSumOver L f + L.length * (a * a) ≤ 2 * (a * sumOver L f) → ∀ i ∈ L, f i = a
+  | [], _, _, hi => nomatch hi
+  | y :: L, h, i, hi => by
+      have h1 := two_mul_sumOver_le f a L
+      have h2 := two_mul_le_sq_add_sq a (f y)
+      rw [sumOver_cons, sqSumOver_cons, List.length_cons] at h
+      simp only [Nat.mul_add, Nat.add_mul, Nat.one_mul] at h
+      rcases List.mem_cons.mp hi with rfl | hi'
+      · exact eq_of_sq_add_sq_le (by omega)
+      · exact eq_of_le_two_mul_sumOver f a L (by omega) i hi'
+
+/-- `(Σ_{i ∈ L} f i)² ≤ |L| · Σ_{i ∈ L} (f i)²`: the Cauchy–Schwarz inequality with one of its two
+    sequences constant. -/
 theorem sq_sumOver_le (f : ι → Nat) :
     ∀ L : List ι, sumOver L f * sumOver L f ≤ L.length * sqSumOver L f
   | [] => Nat.le_refl _
@@ -587,28 +710,88 @@ theorem sq_sumOver_le (f : ι → Nat) :
       simp only [Nat.mul_comm (sumOver L f) (f y)]
       omega
 
-/-- The quadratic potential never falls below `(Σ f)² / |L|`. -/
+/-- The case of equality: `(Σ f)² = |L| · Σ f²` exactly when all listed amounts are equal. -/
+theorem sq_sumOver_eq_iff (f : ι → Nat) (L : List ι) :
+    sumOver L f * sumOver L f = L.length * sqSumOver L f ↔ ∀ i ∈ L, ∀ j ∈ L, f i = f j := by
+  cases L with
+  | nil => exact ⟨fun _ i hi => (nomatch hi), fun _ => rfl⟩
+  | cons y L =>
+      constructor
+      · intro h
+        have hall : ∀ i ∈ L, f i = f y := by
+          apply eq_of_le_two_mul_sumOver f (f y) L
+          have hle := sq_sumOver_le f L
+          rw [sumOver_cons, sqSumOver_cons, List.length_cons] at h
+          simp only [Nat.add_mul, Nat.mul_add, Nat.one_mul] at h
+          simp only [Nat.mul_comm (sumOver L f) (f y)] at h
+          omega
+        have hy : ∀ i ∈ y :: L, f i = f y := by
+          intro i hi
+          rcases List.mem_cons.mp hi with rfl | hi'
+          · rfl
+          · exact hall i hi'
+        exact fun i hi j hj => (hy i hi).trans (hy j hj).symm
+      · intro h
+        have hy : ∀ i ∈ y :: L, f i = f y := fun i hi => h i hi y (List.mem_cons.mpr (Or.inl rfl))
+        have hs : sumOver (y :: L) f = (y :: L).length * f y := by
+          rw [← sumOver_const]
+          exact sumOver_congr _ hy
+        have hq : sqSumOver (y :: L) f = (y :: L).length * (f y * f y) := by
+          rw [← sumOver_const]
+          exact sumOver_congr _ (fun i hi => by
+            show f i * f i = f y * f y
+            rw [hy i hi])
+        rw [hs, hq, Nat.mul_mul_mul_comm, Nat.mul_assoc]
+
+/-- The quadratic potential never falls below `⌊(Σ f)² / |L|⌋`. -/
 theorem sq_sumOver_div_le (f : ι → Nat) (L : List ι) :
     sumOver L f * sumOver L f / L.length ≤ sqSumOver L f :=
   Nat.div_le_of_le_mul (sq_sumOver_le f L)
 
-/-- Excess of the quadratic potential over its balanced level `(Σ f)² / |L|`. -/
+/-- The excess `Σ f² - ⌊(Σ f)² / |L|⌋`: the variance of the listed amounts times `|L|`, rounded up.
+    It is `0` only when they are all equal (`excessPotential_eq_zero_iff`); amounts within one
+    unit of each other can have a positive excess. -/
 def excessPotential (L : List ι) (f : ι → Nat) : Nat :=
   sqSumOver L f - sumOver L f * sumOver L f / L.length
 
 theorem excessPotential_le (L : List ι) (f : ι → Nat) : excessPotential L f ≤ sqSumOver L f :=
   Nat.sub_le _ _
 
-/-- With the total unchanged, a drop of the potential is a drop of the excess. -/
-theorem excessPotential_drop {L : List ι} {f g : ι → Nat} (hsum : sumOver L g = sumOver L f)
-    (h : sqSumOver L g + 2 ≤ sqSumOver L f) :
-    excessPotential L g + 2 ≤ excessPotential L f := by
-  have hM := sq_sumOver_div_le g L
-  unfold excessPotential
-  rw [hsum] at hM ⊢
+theorem half_excessPotential_le (L : List ι) (f : ι → Nat) :
+    excessPotential L f / 2 ≤ sqSumOver L f / 2 := by
+  have := excessPotential_le L f
   omega
 
-end CauchySchwarz
+/-- The excess is `0` exactly when all listed amounts are equal. -/
+theorem excessPotential_eq_zero_iff (L : List ι) (f : ι → Nat) :
+    excessPotential L f = 0 ↔ ∀ i ∈ L, ∀ j ∈ L, f i = f j := by
+  constructor
+  · intro h
+    apply (sq_sumOver_eq_iff f L).1
+    apply Nat.le_antisymm (sq_sumOver_le f L)
+    exact Nat.le_trans (Nat.mul_le_mul_left _ (Nat.le_of_sub_eq_zero h)) (Nat.mul_div_le _ _)
+  · intro h
+    have e := (sq_sumOver_eq_iff f L).2 h
+    unfold excessPotential
+    rw [e]
+    rcases Nat.eq_zero_or_pos L.length with h0 | hp
+    · have hL : L = [] := List.eq_nil_of_length_eq_zero h0
+      rw [hL]
+      exact Nat.zero_sub _
+    · rw [Nat.mul_div_cancel_left _ hp]
+      exact Nat.sub_self _
+
+/-- With the total unchanged, the excess and the quadratic potential change by the same amount. -/
+theorem excessPotential_add_sqSumOver {L : List ι} {f g : ι → Nat}
+    (hsum : sumOver L g = sumOver L f) :
+    excessPotential L g + sqSumOver L f = excessPotential L f + sqSumOver L g := by
+  have hg := sq_sumOver_div_le g L
+  have hf := sq_sumOver_div_le f L
+  unfold excessPotential
+  rw [hsum] at hg ⊢
+  omega
+
+end Excess
 
 end CosmicCovenant.Abstract
 
@@ -619,11 +802,19 @@ end CosmicCovenant.Abstract
 /-!
 # Shifts, bounded shifts, and clipped perturbations
 
-* `shift f u v d` moves `d` units from coordinate `u` to coordinate `v`.
-* `guardedShift c f u v` moves `min (f u - c) (halfGap (f u) (f v))`: never more than the
-  surplus of `u` above the lower bound `c`, never more than half the gap.
-* `perturbedShift c e b f u v` follows a guarded shift by lowering `v` by the excess `e - b`
-  of a perturbation `e` over a buffer `b`, clipped at `c`.
+* `shift f u v d` moves `d` units from coordinate `u` to coordinate `v`, if `u ≠ v` and `d ≤ f u`.
+  For `d > f u` it empties `u` and still adds `d` to `v`; for `u = v` it only takes `d` away.
+* `guardedShift c f u v` moves `min (f u - c) (halfGap (f u) (f v))`, where subtraction stops at
+  `0`: never more than `u` holds above the floor `c`, never more than half the gap.
+* `perturbedShift c e b f u v` follows a guarded shift by a loss at the receiver `v`: the excess
+  `e - b` of a perturbation `e` over an allowance `b`, but not below `c`. It also lifts a receiver
+  who is still below `c` up to `c`, with units taken from nobody.
+
+Moves of this kind are well known. In economics a transfer from a richer to a poorer account that
+is smaller than the gap is a Pigou–Dalton transfer (Dalton, Economic Journal 30, 348, 1920,
+Section 4). Moving whole units between pairs is studied as discrete load balancing and as quantized
+consensus; `Sweep` and `Schedules` name the papers. The ledger of `perturbedShift` is bookkeeping
+for the definition made here, and we have not looked for an earlier source.
 
 Each fact about totals is an instance of the local update lemmas in `Sums`.
 -/
@@ -637,7 +828,8 @@ section Shift
 
 variable {ι : Type u} [DecidableEq ι]
 
-/-- Move `d` units from coordinate `u` to coordinate `v` (truncated at `0` on `u`). -/
+/-- Move `d` units from coordinate `u` to coordinate `v` (truncated at `0` on `u`). It is a move
+    only if `u ≠ v` and `d ≤ f u`. -/
 def shift (f : ι → Nat) (u v : ι) (d : Nat) (k : ι) : Nat :=
   if k = u then f u - d
   else if k = v then f v + d
@@ -670,7 +862,7 @@ theorem shift_zero (f : ι → Nat) (u v : ι) : shift f u v 0 = f := by
       rw [h, Nat.add_zero]
     · rfl
 
-/-- A shift between distinct listed coordinates preserves the total. -/
+/-- A shift of `d ≤ f u` units between distinct listed coordinates `u ≠ v` preserves the total. -/
 theorem sumOver_shift {L : List ι} (hL : L.Nodup) (f : ι → Nat) {u v : ι}
     (hu : u ∈ L) (hv : v ∈ L) (huv : u ≠ v) {d : Nat} (hd : d ≤ f u) :
     sumOver L (shift f u v d) = sumOver L f := by
@@ -679,21 +871,29 @@ theorem sumOver_shift {L : List ι} (hL : L.Nodup) (f : ι → Nat) {u v : ι}
   rw [shift_source, shift_target f huv] at h
   omega
 
-/-- A shift drawn only from the surplus of `u` above `c` keeps every coordinate `≥ c`. -/
+-- A move that takes from `u` at most what `u` holds above `c` keeps the floor account by account.
+theorem shift_floor (f : ι → Nat) (c : Nat) (u v : ι) {d : Nat} (hd : d ≤ f u - c) (k : ι) :
+    min c (f k) ≤ shift f u v d k := by
+  unfold shift
+  by_cases hku : k = u
+  · rw [if_pos' hku, hku]
+    omega
+  · rw [if_neg' hku]
+    by_cases hkv : k = v
+    · rw [if_pos' hkv, hkv]
+      omega
+    · rw [if_neg' hkv]
+      exact Nat.min_le_right _ _
+
 theorem shift_lower_bound (f : ι → Nat) (c : Nat) (hf : ∀ i, c ≤ f i)
     (u v : ι) {d : Nat} (hd : d ≤ f u - c) :
     ∀ k, c ≤ shift f u v d k := by
   intro k
-  unfold shift
-  split
-  · have := hf u
-    omega
-  · split
-    · have := hf v
-      omega
-    · exact hf k
+  have h1 := shift_floor f c u v hd k
+  have h2 := hf k
+  omega
 
-/-- Exact bookkeeping of the quadratic potential under a shift between distinct coordinates. -/
+/-- The quadratic potential after a shift between distinct coordinates, as an equation. -/
 theorem sqSumOver_shift_add {L : List ι} (hL : L.Nodup) (f : ι → Nat) {u v : ι}
     (hu : u ∈ L) (hv : v ∈ L) (huv : u ≠ v) (d : Nat) :
     sqSumOver L (shift f u v d) + (f u * f u + f v * f v) =
@@ -706,30 +906,42 @@ theorem sqSumOver_shift_add {L : List ι} (hL : L.Nodup) (f : ι → Nat) {u v :
   simp only [shift_source, shift_target f huv] at h
   exact h
 
-/-- A positive shift with `2d ≤ f u - f v` strictly lowers the quadratic potential. -/
 theorem sqSumOver_shift_lt {L : List ι} (hL : L.Nodup) (f : ι → Nat) {u v : ι}
-    (hu : u ∈ L) (hv : v ∈ L) (huv : u ≠ v) {d : Nat} (hd : 0 < d)
-    (hBound : 2 * d ≤ f u - f v) :
+    (hu : u ∈ L) (hv : v ∈ L) {d : Nat} (hd : 0 < d) (hBound : 2 * d ≤ f u - f v) :
     sqSumOver L (shift f u v d) < sqSumOver L f := by
+  have huv : u ≠ v := by
+    intro h
+    subst h
+    omega
   have hAdd := sqSumOver_shift_add hL f hu hv huv d
   have hPair := sq_shift_lt hd hBound
   omega
 
-/-- A positive admissible shift lowers the quadratic potential by at least `2`. -/
+/-- **Pigou–Dalton.** Moving `d` units from `u` to `v`, with `0 < d < f u - f v`, lowers the
+    quadratic potential by at least `2`. -/
 theorem sqSumOver_shift_drop {L : List ι} (hL : L.Nodup) (f : ι → Nat) {u v : ι}
-    (hu : u ∈ L) (hv : v ∈ L) (huv : u ≠ v) {d : Nat} (hd : 0 < d)
-    (hBound : 2 * d ≤ f u - f v) :
+    (hu : u ∈ L) (hv : v ∈ L) {d : Nat} (hd : 0 < d) (hBound : d < f u - f v) :
     sqSumOver L (shift f u v d) + 2 ≤ sqSumOver L f := by
+  have huv : u ≠ v := by
+    intro h
+    subst h
+    omega
   have hAdd := sqSumOver_shift_add hL f hu hv huv d
-  have hId := sq_shift_identity (f u) (f v) d hBound
-  have hdd : 1 ≤ d * d := Nat.mul_pos hd hd
-  have hassoc : 2 * d * d = 2 * (d * d) := Nat.mul_assoc 2 d d
+  have hId := sq_transfer (f u) (f v) d (Nat.le_of_lt hBound)
+  have hprod : 1 ≤ d * (f u - f v - d) := Nat.mul_pos hd (by omega)
+  have hassoc : 2 * d * (f u - f v - d) = 2 * (d * (f u - f v - d)) := Nat.mul_assoc _ _ _
   omega
 
 end Shift
 
-/-- Half of the gap `x - y`, or `0` when the gap is below `2`. -/
+/-- Half of the gap `x - y`, rounded down, or `0` when the gap is below `2`. In `ℕ` the test makes
+    no difference (`halfGap_eq`); it is there for unsigned machine words, where `x - y` could wrap
+    around. -/
 def halfGap (x y : Nat) : Nat := if y + 2 ≤ x then (x - y) / 2 else 0
+
+theorem halfGap_eq (x y : Nat) : halfGap x y = (x - y) / 2 := by
+  unfold halfGap
+  split <;> omega
 
 theorem two_halfGap_le (x y : Nat) : 2 * halfGap x y ≤ x - y := by
   unfold halfGap
@@ -751,7 +963,7 @@ section Guarded
 
 variable {ι : Type u}
 
-/-- Shift amount: at most the surplus of `u` above `c`, and at most half the gap. -/
+/-- The amount a guarded move shifts: at most what `u` holds above `c`, and at most half the gap. -/
 def shiftAmount (c : Nat) (f : ι → Nat) (u v : ι) : Nat :=
   min (f u - c) (halfGap (f u) (f v))
 
@@ -774,7 +986,8 @@ theorem shiftAmount_self (c : Nat) (f : ι → Nat) (u : ι) : shiftAmount c f u
   rw [halfGap_self]
   exact Nat.min_zero _
 
-/-- When the target respects the lower bound, the surplus cap never binds. -/
+/-- When the receiver is at or above the floor `c`, the floor plays no part: the amount is half the
+    gap. -/
 theorem shiftAmount_eq_halfGap (c : Nat) (f : ι → Nat) (u v : ι) (hv : c ≤ f v) :
     shiftAmount c f u v = halfGap (f u) (f v) := by
   have := two_halfGap_le (f u) (f v)
@@ -786,7 +999,7 @@ theorem shiftAmount_eq_zero_iff (c : Nat) (f : ι → Nat) (u v : ι) (hv : c �
   rw [shiftAmount_eq_halfGap c f u v hv, halfGap_eq_zero_iff]
 
 -- With no assumption on the state: nothing moves from `u` to `v` exactly when `u` is at or below
--- the lower bound, or within one unit of `v`.
+-- the floor, or holds at most one unit more than `v`.
 theorem shiftAmount_eq_zero_iff_stuck_or_close (c : Nat) (f : ι → Nat) (u v : ι) :
     shiftAmount c f u v = 0 ↔ f u ≤ c ∨ f u ≤ f v + 1 := by
   unfold shiftAmount halfGap
@@ -809,7 +1022,8 @@ theorem shiftAmount_eq_zero_iff_stuck_or_close (c : Nat) (f : ι → Nat) (u v :
 
 variable [DecidableEq ι]
 
-/-- The bounded half-gap shift from `u` to `v` above the lower bound `c`. -/
+/-- The guarded move from `u` to `v`: half the gap, but never more than `u` holds above the floor
+    `c`. -/
 def guardedShift (c : Nat) (f : ι → Nat) (u v : ι) : ι → Nat :=
   shift f u v (shiftAmount c f u v)
 
@@ -829,6 +1043,7 @@ theorem guardedShift_other (c : Nat) (f : ι → Nat) (u v : ι) {k : ι} (hku :
     (hkv : k ≠ v) : guardedShift c f u v k = f k :=
   shift_other f u v _ hku hkv
 
+/-- A guarded move conserves the total, from any state. -/
 theorem sumOver_guardedShift {L : List ι} (hL : L.Nodup) (c : Nat) (f : ι → Nat) {u v : ι}
     (hu : u ∈ L) (hv : v ∈ L) :
     sumOver L (guardedShift c f u v) = sumOver L f := by
@@ -836,6 +1051,13 @@ theorem sumOver_guardedShift {L : List ι} (hL : L.Nodup) (c : Nat) (f : ι → 
   · subst huv
     rw [guardedShift_self]
   · exact sumOver_shift hL f hu hv huv (shiftAmount_le c f u v)
+
+/-- **The floor is kept account by account.** After a guarded move, account `k` holds at least
+    `min c (f k)`: if it held at least `c`, it still does; if it held less, it has lost nothing.
+    Nothing is assumed about the other accounts. -/
+theorem guardedShift_floor (c : Nat) (f : ι → Nat) (u v k : ι) :
+    min c (f k) ≤ guardedShift c f u v k :=
+  shift_floor f c u v (shiftAmount_le_surplus c f u v) k
 
 theorem guardedShift_lower_bound (c : Nat) (f : ι → Nat) (hf : ∀ i, c ≤ f i) (u v : ι) :
     ∀ k, c ≤ guardedShift c f u v k :=
@@ -853,26 +1075,15 @@ theorem guardedShift_eq_self_iff (c : Nat) (f : ι → Nat) (u v : ι) :
     unfold guardedShift
     rw [h, shift_zero]
 
-/-- A bounded shift either lowers the quadratic potential by at least `2` or changes nothing.
-    (Constructive: both case splits are on decidable propositions.) -/
+/-- A guarded move lowers the quadratic potential by at least `2` or changes nothing, whatever the
+    state. -/
 theorem guardedShift_drop_or_eq {L : List ι} (hL : L.Nodup) (c : Nat) (f : ι → Nat)
     {u v : ι} (hu : u ∈ L) (hv : v ∈ L) :
     sqSumOver L (guardedShift c f u v) + 2 ≤ sqSumOver L f ∨ guardedShift c f u v = f := by
   by_cases hPos : 0 < shiftAmount c f u v
-  · have huv : u ≠ v := by
-      intro h
-      subst h
-      rw [shiftAmount_self] at hPos
-      exact Nat.lt_irrefl 0 hPos
-    exact Or.inl (sqSumOver_shift_drop hL f hu hv huv hPos (two_shiftAmount_le_gap c f u v))
+  · have h := two_shiftAmount_le_gap c f u v
+    exact Or.inl (sqSumOver_shift_drop hL f hu hv hPos (by omega))
   · exact Or.inr ((guardedShift_eq_self_iff c f u v).2 (by omega))
-
-theorem sqSumOver_guardedShift_lt_or_eq {L : List ι} (hL : L.Nodup) (c : Nat) (f : ι → Nat)
-    {u v : ι} (hu : u ∈ L) (hv : v ∈ L) :
-    sqSumOver L (guardedShift c f u v) < sqSumOver L f ∨ guardedShift c f u v = f := by
-  rcases guardedShift_drop_or_eq hL c f hu hv with h | h
-  · exact Or.inl (by omega)
-  · exact Or.inr h
 
 theorem sqSumOver_guardedShift_le {L : List ι} (hL : L.Nodup) (c : Nat) (f : ι → Nat)
     {u v : ι} (hu : u ∈ L) (hv : v ∈ L) :
@@ -881,12 +1092,13 @@ theorem sqSumOver_guardedShift_le {L : List ι} (hL : L.Nodup) (c : Nat) (f : ι
   · exact Nat.le_trans (Nat.le_add_right _ 2) h
   · exact Nat.le_of_eq (congrArg (sqSumOver L) h)
 
-/-- A positive bounded shift lowers the excess potential by at least `2`. -/
+/-- A guarded move that moves something lowers the excess by at least `2`. -/
 theorem excessPotential_guardedShift_drop {L : List ι} (hL : L.Nodup) (c : Nat) (f : ι → Nat)
     {u v : ι} (hu : u ∈ L) (hv : v ∈ L) (hPos : 0 < shiftAmount c f u v) :
     excessPotential L (guardedShift c f u v) + 2 ≤ excessPotential L f := by
+  have he := excessPotential_add_sqSumOver (sumOver_guardedShift hL c f hu hv)
   rcases guardedShift_drop_or_eq hL c f hu hv with h | h
-  · exact excessPotential_drop (sumOver_guardedShift hL c f hu hv) h
+  · omega
   · rw [guardedShift_eq_self_iff] at h
     omega
 
@@ -896,10 +1108,17 @@ section Perturb
 
 variable {ι : Type u} [DecidableEq ι]
 
-/-- Guarded shift, then lower the target by the excess `e - b` of a perturbation `e` over a
-    buffer `b`, clipped at the lower bound `c`. -/
+/-- A guarded move from `u` to `v`, then, whether or not anything moved, a loss at the receiver `v`:
+    the excess `e - b` of a perturbation `e` over an allowance `b`, but never below the floor `c`.
+
+    The formula ends in `max c (…)`. So **a receiver who is still below `c` after the move is lifted
+    to `c` with units taken from nobody**, even when `e = 0`; `sumOver_perturbedShift` counts them.
+    The allowance `b` is a number in the rule: no account holds it and it is never used up. -/
 def perturbedShift (c e b : Nat) (f : ι → Nat) (u v : ι) : ι → Nat :=
   fun k => if k = v then max c (guardedShift c f u v v - (e - b)) else guardedShift c f u v k
+
+-- Floor 5, two empty accounts, no perturbation: the receiver ends with 5 units that nobody gave.
+example : [0, 1].map (perturbedShift 5 0 0 (fun _ => 0) (0 : Nat) 1) = [0, 5] := by decide
 
 theorem perturbedShift_target (c e b : Nat) (f : ι → Nat) (u v : ι) :
     perturbedShift c e b f u v v = max c (guardedShift c f u v v - (e - b)) := by
@@ -911,27 +1130,36 @@ theorem perturbedShift_other (c e b : Nat) (f : ι → Nat) (u v : ι) {k : ι} 
   simp only [perturbedShift]
   exact if_neg' hk
 
+/-- A perturbation keeps the floor account by account: afterwards `k` holds at least
+    `min c (f k)`. (The receiver ends at or above `c` even if it started below.) -/
+theorem perturbedShift_floor (c e b : Nat) (f : ι → Nat) (u v k : ι) :
+    min c (f k) ≤ perturbedShift c e b f u v k := by
+  by_cases hk : k = v
+  · rw [hk, perturbedShift_target]
+    omega
+  · rw [perturbedShift_other c e b f u v hk]
+    exact guardedShift_floor c f u v k
+
 theorem perturbedShift_lower_bound (c e b : Nat) (f : ι → Nat) (hf : ∀ i, c ≤ f i) (u v : ι) :
     ∀ k, c ≤ perturbedShift c e b f u v k := by
   intro k
-  simp only [perturbedShift]
-  split
-  · exact Nat.le_max_left _ _
-  · exact guardedShift_lower_bound c f hf u v k
+  have h1 := perturbedShift_floor c e b f u v k
+  have h2 := hf k
+  omega
 
-/-- A perturbation no larger than its buffer has no effect. -/
-theorem perturbedShift_eq_of_le (c e b : Nat) (f : ι → Nat) (hf : ∀ i, c ≤ f i) (u v : ι)
-    (h : e ≤ b) :
-    perturbedShift c e b f u v = guardedShift c f u v := by
+/-- If the receiver starts at or above the floor, a perturbation no larger than the allowance costs
+    nothing: the result is the guarded move. -/
+theorem perturbedShift_eq_of_le (c e b : Nat) (f : ι → Nat) (u v : ι) (hv : c ≤ f v)
+    (h : e ≤ b) : perturbedShift c e b f u v = guardedShift c f u v := by
   funext k
-  simp only [perturbedShift, Nat.sub_eq_zero_of_le h, Nat.sub_zero]
-  split
-  · rename_i hk
-    rw [hk]
-    exact Nat.max_eq_right (guardedShift_lower_bound c f hf u v v)
-  · rfl
+  by_cases hk : k = v
+  · have hg := guardedShift_floor c f u v v
+    rw [hk, perturbedShift_target]
+    omega
+  · exact perturbedShift_other c e b f u v hk
 
-/-- Amount actually removed at the target: the excess `e - b`, clipped at the lower bound. -/
+/-- What the perturbation takes from the receiver: the excess `e - b`, but no more than the
+    receiver holds above the floor after the move. -/
 def perturbLoss (c e b : Nat) (f : ι → Nat) (u v : ι) : Nat :=
   min (e - b) (guardedShift c f u v v - c)
 
@@ -939,28 +1167,33 @@ theorem perturbLoss_le (c e b : Nat) (f : ι → Nat) (u v : ι) :
     perturbLoss c e b f u v ≤ e - b :=
   Nat.min_le_left _ _
 
-/-- Exact accounting: total after the step plus the removed amount equals the total before. -/
+/-- **Ledger of a perturbed move**, for every state: `total after + taken = total before + created`.
+    `perturbLoss` is what the perturbation took. The last term is what the receiver still lacked
+    after the move and was given from nowhere; it is `0` if the receiver started at or above the
+    floor. -/
 theorem sumOver_perturbedShift {L : List ι} (hL : L.Nodup) (c e b : Nat) (f : ι → Nat)
-    (hf : ∀ i, c ≤ f i) {u v : ι} (hu : u ∈ L) (hv : v ∈ L) :
-    sumOver L (perturbedShift c e b f u v) + perturbLoss c e b f u v = sumOver L f := by
-  have hg := guardedShift_lower_bound c f hf u v v
+    {u v : ι} (hu : u ∈ L) (hv : v ∈ L) :
+    sumOver L (perturbedShift c e b f u v) + perturbLoss c e b f u v =
+      sumOver L f + (c - guardedShift c f u v v) := by
   have h := sumOver_update_one hL hv (f := guardedShift c f u v)
     (g := perturbedShift c e b f u v) (fun k hk => perturbedShift_other c e b f u v hk)
   rw [perturbedShift_target, sumOver_guardedShift hL c f hu hv] at h
   unfold perturbLoss
   omega
 
-/-- The total never increases, and falls by at most the excess `e - b`. -/
-theorem sumOver_perturbedShift_le (c e b : Nat) (f : ι → Nat) (hf : ∀ i, c ≤ f i)
-    {L : List ι} (hL : L.Nodup) {u v : ι} (hu : u ∈ L) (hv : v ∈ L) :
+/-- If the receiver starts at or above the floor, a perturbed move does not raise the total. -/
+theorem sumOver_perturbedShift_le (c e b : Nat) (f : ι → Nat) {L : List ι} (hL : L.Nodup)
+    {u v : ι} (hu : u ∈ L) (hv : v ∈ L) (hcv : c ≤ f v) :
     sumOver L (perturbedShift c e b f u v) ≤ sumOver L f := by
-  have h := sumOver_perturbedShift hL c e b f hf hu hv
+  have h := sumOver_perturbedShift hL c e b f hu hv
+  have hg := guardedShift_floor c f u v v
   omega
 
-theorem sumOver_le_perturbedShift_add (c e b : Nat) (f : ι → Nat) (hf : ∀ i, c ≤ f i)
-    {L : List ι} (hL : L.Nodup) {u v : ι} (hu : u ∈ L) (hv : v ∈ L) :
+/-- A perturbed move lowers the total by at most the excess `e - b`. -/
+theorem sumOver_le_perturbedShift_add (c e b : Nat) (f : ι → Nat) {L : List ι} (hL : L.Nodup)
+    {u v : ι} (hu : u ∈ L) (hv : v ∈ L) :
     sumOver L f ≤ sumOver L (perturbedShift c e b f u v) + (e - b) := by
-  have h := sumOver_perturbedShift hL c e b f hf hu hv
+  have h := sumOver_perturbedShift hL c e b f hu hv
   have hl := perturbLoss_le c e b f u v
   omega
 
@@ -973,13 +1206,26 @@ end CosmicCovenant.Abstract
 -- ============================================================================
 
 /-!
-# Sweeps: finite sequences of bounded shifts
+# Sweeps: finite sequences of guarded moves
 
-`sweep c pairs f` applies `guardedShift c` along `pairs`, left to right. A sweep conserves
-the total, keeps the lower bound, and either lowers the quadratic potential by at least `2`
-or changes nothing. Hence repeated sweeps stabilise within half the potential, and within
-half the excess potential. Fixed points are exactly the states with `f u ≤ f v + 1` on every
-scheduled pair.
+`sweep c pairs f` applies `guardedShift c` along `pairs`, left to right. From any state:
+
+* a sweep conserves the total (`sweep_sumOver`) and keeps the floor account by account
+  (`sweep_floor`);
+* it lowers the quadratic potential by at least `2` or changes nothing (`sweep_drop_or_eq`);
+* it changes nothing, and the state is called *settled*, exactly when every scheduled pair `(u, v)`
+  has `f u ≤ c` or `f u ≤ f v + 1` (`sweep_eq_self_iff_stuck_or_close`); if every receiver is at or
+  above `c`, exactly when `f u ≤ f v + 1` on every pair (`sweep_eq_self_iff_balanced`);
+* repeated sweeps settle: with starting excess `E`, every sweep after the first `E / 2` changes
+  nothing (`sweep_settled_from`). Here and below `/` is division rounded down. `LogClock` has a
+  second bound, linear in the number of bits of the amounts.
+
+If every account starts at or above `c`, the floor never comes into play and the rule moves what
+it would move with floor `0` (`sweep_floor_idle`).
+
+Exchanges of whole units like these are well studied, as discrete load balancing (Ghosh and
+Muthukrishnan 1996; Rabani, Sinclair and Wanka 1998) and as quantized consensus (Kashyap, Başar
+and Srikant 2007). Nothing in this file is claimed as new.
 -/
 
 
@@ -1002,11 +1248,31 @@ theorem supported_cons {L : List ι} {u v : ι} {rest : List (ι × ι)}
 
 variable [DecidableEq ι]
 
+-- Every finite schedule is supported on some duplicate-free list.
+theorem exists_support : ∀ pairs : List (ι × ι), ∃ L : List ι, L.Nodup ∧ Supported L pairs
+  | [] => ⟨[], List.nodup_nil, fun _ he => nomatch he⟩
+  | (u, v) :: rest => by
+      have add : ∀ (x : ι) (L : List ι), L.Nodup →
+          ∃ L' : List ι, L'.Nodup ∧ x ∈ L' ∧ ∀ i ∈ L, i ∈ L' := by
+        intro x L hL
+        by_cases hx : x ∈ L
+        · exact ⟨L, hL, hx, fun _ hi => hi⟩
+        · exact ⟨x :: L, List.nodup_cons.mpr ⟨hx, hL⟩, List.mem_cons.mpr (Or.inl rfl),
+            fun _ hi => List.mem_cons.mpr (Or.inr hi)⟩
+      obtain ⟨L, hL, hS⟩ := exists_support rest
+      obtain ⟨L1, hL1, hv, h1⟩ := add v L hL
+      obtain ⟨L2, hL2, hu, h2⟩ := add u L1 hL1
+      refine ⟨L2, hL2, fun e he => ?_⟩
+      rcases List.mem_cons.mp he with rfl | he'
+      · exact ⟨hu, h2 _ hv⟩
+      · exact ⟨h2 _ (h1 _ (hS e he').1), h2 _ (h1 _ (hS e he').2)⟩
+
 /-- Apply `guardedShift c` along a list of index pairs, left to right. -/
 def sweep (c : Nat) : List (ι × ι) → (ι → Nat) → (ι → Nat)
   | [], f => f
   | (u, v) :: rest, f => sweep c rest (guardedShift c f u v)
 
+/-- **A sweep conserves the total**, from any state. -/
 theorem sweep_sumOver {L : List ι} (hL : L.Nodup) (c : Nat) :
     ∀ (pairs : List (ι × ι)), Supported L pairs → ∀ f, sumOver L (sweep c pairs f) = sumOver L f
   | [], _, _ => rfl
@@ -1015,11 +1281,45 @@ theorem sweep_sumOver {L : List ι} (hL : L.Nodup) (c : Nat) :
       show sumOver L (sweep c rest (guardedShift c f u v)) = sumOver L f
       exact (sweep_sumOver hL c rest hRest _).trans (sumOver_guardedShift hL c f hu hv)
 
-theorem sweep_lower_bound (c : Nat) :
-    ∀ (pairs : List (ι × ι)) (f : ι → Nat), (∀ i, c ≤ f i) → ∀ i, c ≤ sweep c pairs f i
-  | [], _, hf => hf
-  | (u, v) :: rest, f, hf =>
-      sweep_lower_bound c rest (guardedShift c f u v) (guardedShift_lower_bound c f hf u v)
+/-- **The floor is kept account by account.** After a sweep, account `k` holds at least
+    `min c (f k)`: whoever is at or above `c` stays there, whoever else is below it, and whoever is
+    below `c` never loses. -/
+theorem sweep_floor (c : Nat) :
+    ∀ (pairs : List (ι × ι)) (f : ι → Nat) (k : ι), min c (f k) ≤ sweep c pairs f k
+  | [], _, _ => Nat.min_le_right _ _
+  | (u, v) :: rest, f, k => by
+      have h1 := guardedShift_floor c f u v k
+      have h2 := sweep_floor c rest (guardedShift c f u v) k
+      show min c (f k) ≤ sweep c rest (guardedShift c f u v) k
+      omega
+
+theorem sweep_lower_bound (c : Nat) (pairs : List (ι × ι)) (f : ι → Nat) (hf : ∀ i, c ≤ f i) :
+    ∀ i, c ≤ sweep c pairs f i := by
+  intro i
+  have h1 := sweep_floor c pairs f i
+  have h2 := hf i
+  omega
+
+/-- **When everyone starts at or above the floor, the floor never comes into play.** If every
+    account of `L` holds at least `c`, the sweep with floor `c` is the sweep with floor `0`. (A
+    giver hands over at most half the gap, so it stays at or above a receiver who is already at the
+    floor.) -/
+theorem sweep_floor_idle {L : List ι} (c : Nat) :
+    ∀ (pairs : List (ι × ι)), Supported L pairs → ∀ f : ι → Nat, (∀ i ∈ L, c ≤ f i) →
+      sweep c pairs f = sweep 0 pairs f
+  | [], _, _, _ => rfl
+  | (u, v) :: rest, hS, f, hf => by
+      obtain ⟨⟨_, hv⟩, hRest⟩ := supported_cons hS
+      have hg : guardedShift c f u v = guardedShift 0 f u v := by
+        unfold guardedShift
+        rw [shiftAmount_eq_halfGap c f u v (hf v hv),
+          shiftAmount_eq_halfGap 0 f u v (Nat.zero_le _)]
+      show sweep c rest (guardedShift c f u v) = sweep 0 rest (guardedShift 0 f u v)
+      rw [← hg]
+      exact sweep_floor_idle c rest hRest _ (fun i hi => by
+        have h1 := guardedShift_floor c f u v i
+        have h2 := hf i hi
+        omega)
 
 theorem sweep_sqSumOver_le {L : List ι} (hL : L.Nodup) (c : Nat) :
     ∀ (pairs : List (ι × ι)), Supported L pairs →
@@ -1031,7 +1331,7 @@ theorem sweep_sqSumOver_le {L : List ι} (hL : L.Nodup) (c : Nat) :
       exact Nat.le_trans (sweep_sqSumOver_le hL c rest hRest _)
         (sqSumOver_guardedShift_le hL c f hu hv)
 
-/-- A sweep either lowers the quadratic potential by at least `2` or changes nothing. -/
+/-- A sweep lowers the quadratic potential by at least `2` or changes nothing, from any state. -/
 theorem sweep_drop_or_eq {L : List ι} (hL : L.Nodup) (c : Nat) :
     ∀ (pairs : List (ι × ι)), Supported L pairs →
       ∀ f, sqSumOver L (sweep c pairs f) + 2 ≤ sqSumOver L f ∨ sweep c pairs f = f
@@ -1053,53 +1353,40 @@ theorem sweep_lt_or_eq {L : List ι} (hL : L.Nodup) (c : Nat) (pairs : List (ι 
   · exact Or.inl (by omega)
   · exact Or.inr h
 
-/-- A sweep either lowers the excess potential by at least `2` or changes nothing. -/
 theorem sweep_excess_drop_or_eq {L : List ι} (hL : L.Nodup) (c : Nat) (pairs : List (ι × ι))
     (hS : Supported L pairs) (f : ι → Nat) :
     excessPotential L (sweep c pairs f) + 2 ≤ excessPotential L f ∨ sweep c pairs f = f := by
+  have he := excessPotential_add_sqSumOver (sweep_sumOver hL c pairs hS f)
   rcases sweep_drop_or_eq hL c pairs hS f with h | h
-  · exact Or.inl (excessPotential_drop (sweep_sumOver hL c pairs hS f) h)
+  · exact Or.inl (by omega)
   · exact Or.inr h
 
-/-- Repeated sweeps reach a fixed point within `Σ (f i)²` repetitions. -/
-theorem sweep_stabilises {L : List ι} (hL : L.Nodup) (c : Nat) (pairs : List (ι × ι))
-    (hS : Supported L pairs) (n : Nat) (f : ι → Nat) (hf : sqSumOver L f ≤ n) :
-    ∃ k, k ≤ n ∧ sweep c pairs (iter (sweep c pairs) k f) = iter (sweep c pairs) k f :=
-  stabilises_within_potential (sweep c pairs) (sqSumOver L) (sweep_lt_or_eq hL c pairs hS) n f hf
+end Sweep
 
-/-- Repeated sweeps reach a fixed point within `Σ (f i)² / 2` repetitions. -/
-theorem sweep_stabilises_half {L : List ι} (hL : L.Nodup) (c : Nat) (pairs : List (ι × ι))
-    (hS : Supported L pairs) (f : ι → Nat) :
-    ∃ k, k ≤ sqSumOver L f / 2 ∧
-      sweep c pairs (iter (sweep c pairs) k f) = iter (sweep c pairs) k f :=
-  stabilises_within_half (sweep c pairs) (sqSumOver L) (sweep_drop_or_eq hL c pairs hS) f
+/-! ## Which states a sweep leaves alone -/
 
-/-- Repeated sweeps reach a fixed point within `(Σf² − (Σf)²/|L|) / 2` repetitions. -/
-theorem sweep_stabilises_excess {L : List ι} (hL : L.Nodup) (c : Nat) (pairs : List (ι × ι))
-    (hS : Supported L pairs) (f : ι → Nat) :
-    ∃ k, k ≤ excessPotential L f / 2 ∧
-      sweep c pairs (iter (sweep c pairs) k f) = iter (sweep c pairs) k f :=
-  stabilises_within_half (sweep c pairs) (excessPotential L)
-    (sweep_excess_drop_or_eq hL c pairs hS) f
+section Fixed
 
-/-- A sweep fixes `f` exactly when every scheduled pair has zero shift amount at `f`. -/
-theorem sweep_eq_self_iff {L : List ι} (hL : L.Nodup) (c : Nat) :
-    ∀ (pairs : List (ι × ι)), Supported L pairs → ∀ f,
-      sweep c pairs f = f ↔ ∀ e ∈ pairs, shiftAmount c f e.1 e.2 = 0
-  | [], _, _ => ⟨fun _ _ he => (nomatch he), fun _ => rfl⟩
-  | (u, v) :: rest, hS, f => by
-      obtain ⟨⟨hu, hv⟩, hRest⟩ := supported_cons hS
+variable {ι : Type u} [DecidableEq ι]
+
+theorem sweep_eq_self_iff (c : Nat) : ∀ (pairs : List (ι × ι)) (f : ι → Nat),
+    sweep c pairs f = f ↔ ∀ e ∈ pairs, shiftAmount c f e.1 e.2 = 0
+  | [], _ => ⟨fun _ _ he => (nomatch he), fun _ => rfl⟩
+  | (u, v) :: rest, f => by
       show sweep c rest (guardedShift c f u v) = f ↔ _
       constructor
       · intro h
         have hg : guardedShift c f u v = f := by
-          rcases sqSumOver_guardedShift_lt_or_eq hL c f hu hv with hlt | heq
+          obtain ⟨L, hL, hS⟩ := exists_support ((u, v) :: rest)
+          obtain ⟨⟨hu, hv⟩, hRest⟩ := supported_cons hS
+          rcases guardedShift_drop_or_eq hL c f hu hv with hlt | heq
           · have h1 := sweep_sqSumOver_le hL c rest hRest (guardedShift c f u v)
             rw [h] at h1
-            exact absurd (Nat.lt_of_le_of_lt h1 hlt) (Nat.lt_irrefl _)
+            exfalso
+            omega
           · exact heq
         rw [hg] at h
-        have hAll := (sweep_eq_self_iff hL c rest hRest f).1 h
+        have hAll := (sweep_eq_self_iff c rest f).1 h
         intro e he
         rcases List.mem_cons.mp he with rfl | he'
         · exact (guardedShift_eq_self_iff c f u v).1 hg
@@ -1108,44 +1395,81 @@ theorem sweep_eq_self_iff {L : List ι} (hL : L.Nodup) (c : Nat) :
         have hg : guardedShift c f u v = f :=
           (guardedShift_eq_self_iff c f u v).2 (hAll (u, v) (List.mem_cons.mpr (Or.inl rfl)))
         rw [hg]
-        exact (sweep_eq_self_iff hL c rest hRest f).2
+        exact (sweep_eq_self_iff c rest f).2
           (fun e he => hAll e (List.mem_cons.mpr (Or.inr he)))
 
-/-- Under the lower bound, a sweep fixes `f` exactly when every scheduled pair `(u, v)`
-    satisfies `f u ≤ f v + 1`. -/
-theorem sweep_eq_self_iff_balanced {L : List ι} (hL : L.Nodup) (c : Nat)
-    (pairs : List (ι × ι)) (hS : Supported L pairs) (f : ι → Nat) (hf : ∀ i, c ≤ f i) :
-    sweep c pairs f = f ↔ ∀ e ∈ pairs, f e.1 ≤ f e.2 + 1 := by
-  rw [sweep_eq_self_iff hL c pairs hS f]
-  constructor
-  · intro h e he
-    exact (shiftAmount_eq_zero_iff c f e.1 e.2 (hf e.2)).1 (h e he)
-  · intro h e he
-    exact (shiftAmount_eq_zero_iff c f e.1 e.2 (hf e.2)).2 (h e he)
-
--- With no assumption on the state, a sweep fixes `f` exactly when every scheduled pair `(u, v)`
--- has `u` at or below the lower bound, or `f u ≤ f v + 1`.
-theorem sweep_eq_self_iff_stuck_or_close {L : List ι} (hL : L.Nodup) (c : Nat)
-    (pairs : List (ι × ι)) (hS : Supported L pairs) (f : ι → Nat) :
+/-- **The fixed states.** A sweep leaves `f` unchanged exactly when every scheduled pair `(u, v)`
+    has `f u ≤ c` (the giver has nothing above the floor) or `f u ≤ f v + 1`. Nothing is assumed
+    about the state. -/
+theorem sweep_eq_self_iff_stuck_or_close (c : Nat) (pairs : List (ι × ι)) (f : ι → Nat) :
     sweep c pairs f = f ↔ ∀ e ∈ pairs, f e.1 ≤ c ∨ f e.1 ≤ f e.2 + 1 := by
-  rw [sweep_eq_self_iff hL c pairs hS f]
+  rw [sweep_eq_self_iff c pairs f]
   constructor
   · intro h e he
     exact (shiftAmount_eq_zero_iff_stuck_or_close c f e.1 e.2).1 (h e he)
   · intro h e he
     exact (shiftAmount_eq_zero_iff_stuck_or_close c f e.1 e.2).2 (h e he)
 
-/-- Iterated sweeps reach a balanced state within `Σ (f i)² / 2` repetitions. -/
-theorem sweep_reaches_balanced {L : List ι} (hL : L.Nodup) (c : Nat) (pairs : List (ι × ι))
-    (hS : Supported L pairs) (f : ι → Nat) (hf : ∀ i, c ≤ f i) :
-    ∃ k, k ≤ sqSumOver L f / 2 ∧
-      ∀ e ∈ pairs, iter (sweep c pairs) k f e.1 ≤ iter (sweep c pairs) k f e.2 + 1 := by
-  obtain ⟨k, hk, hfix⟩ := sweep_stabilises_half hL c pairs hS f
-  have hfk := iter_preserves (sweep c pairs) (fun g => ∀ i, c ≤ g i)
-    (sweep_lower_bound c pairs) k f hf
-  exact ⟨k, hk, (sweep_eq_self_iff_balanced hL c pairs hS _ hfk).1 hfix⟩
+/-- **The fixed states when every receiver is at or above the floor**: exactly those with
+    `f u ≤ f v + 1` on every scheduled pair `(u, v)`. The receiver may hold any amount more than the
+    giver. -/
+theorem sweep_eq_self_iff_balanced (c : Nat) (pairs : List (ι × ι)) (f : ι → Nat)
+    (hf : ∀ e ∈ pairs, c ≤ f e.2) :
+    sweep c pairs f = f ↔ ∀ e ∈ pairs, f e.1 ≤ f e.2 + 1 := by
+  rw [sweep_eq_self_iff c pairs f]
+  constructor
+  · intro h e he
+    exact (shiftAmount_eq_zero_iff c f e.1 e.2 (hf e he)).1 (h e he)
+  · intro h e he
+    exact (shiftAmount_eq_zero_iff c f e.1 e.2 (hf e he)).2 (h e he)
 
-end Sweep
+end Fixed
+
+/-! ## Repeated sweeps -/
+
+section Repeated
+
+variable {ι : Type u} [DecidableEq ι]
+
+theorem iter_sweep_sumOver {L : List ι} (hL : L.Nodup) (c : Nat) (pairs : List (ι × ι))
+    (hS : Supported L pairs) (k : Nat) (f : ι → Nat) :
+    sumOver L (iter (sweep c pairs) k f) = sumOver L f :=
+  iter_conserves (sweep c pairs) (sumOver L) (sweep_sumOver hL c pairs hS) k f
+
+theorem iter_sweep_floor (c : Nat) (pairs : List (ι × ι)) (k : Nat) (f : ι → Nat) (i : ι) :
+    min c (f i) ≤ iter (sweep c pairs) k f i :=
+  iter_preserves (sweep c pairs) (fun g => min c (f i) ≤ g i)
+    (fun g hg => by
+      have h := sweep_floor c pairs g i
+      omega) k f (Nat.min_le_right _ _)
+
+/-- **Sweeps settle, and stay settled.** With starting excess `E`, every sweep after the first
+    `E / 2` changes nothing. The start is arbitrary. What the settled state looks like is said by
+    `sweep_eq_self_iff_stuck_or_close`. -/
+theorem sweep_settled_from {L : List ι} (hL : L.Nodup) (c : Nat) (pairs : List (ι × ι))
+    (hS : Supported L pairs) (f : ι → Nat) {k : Nat} (hk : excessPotential L f / 2 ≤ k) :
+    sweep c pairs (iter (sweep c pairs) k f) = iter (sweep c pairs) k f :=
+  stabilises_within_half (sweep c pairs) (excessPotential L)
+    (sweep_excess_drop_or_eq hL c pairs hS) f hk
+
+theorem sweep_stabilises_excess {L : List ι} (hL : L.Nodup) (c : Nat) (pairs : List (ι × ι))
+    (hS : Supported L pairs) (f : ι → Nat) :
+    ∃ k, k ≤ excessPotential L f / 2 ∧
+      sweep c pairs (iter (sweep c pairs) k f) = iter (sweep c pairs) k f :=
+  ⟨_, Nat.le_refl _, sweep_settled_from hL c pairs hS f (Nat.le_refl _)⟩
+
+/-- If every account of `L` starts at or above the floor, then after `E / 2` sweeps or more every
+    scheduled pair `(u, v)` has `f u ≤ f v + 1`, where `E` is the starting excess. -/
+theorem sweep_reaches_balanced {L : List ι} (hL : L.Nodup) (c : Nat) (pairs : List (ι × ι))
+    (hS : Supported L pairs) (f : ι → Nat) (hf : ∀ i ∈ L, c ≤ f i) {k : Nat}
+    (hk : excessPotential L f / 2 ≤ k) :
+    ∀ e ∈ pairs, iter (sweep c pairs) k f e.1 ≤ iter (sweep c pairs) k f e.2 + 1 :=
+  (sweep_eq_self_iff_balanced c pairs _ (fun e he => by
+    have h1 := iter_sweep_floor c pairs k f e.2
+    have h2 := hf e.2 (hS e he).2
+    omega)).1 (sweep_settled_from hL c pairs hS f hk)
+
+end Repeated
 
 end CosmicCovenant.Abstract
 
@@ -1154,13 +1478,32 @@ end CosmicCovenant.Abstract
 -- ============================================================================
 
 /-!
-# Spread at equilibrium along two-way links
+# Settled states on a network
 
-A `Walk pairs i k n` is an `n`-step walk from `i` to `k` along links present in `pairs` in both
-orientations. In a balanced state (`f u ≤ f v + 1` on every pair), the values at the ends of
-such a walk differ by at most `n`; so iterated sweeps over a schedule whose two-way walks have
-length at most `D` reach a state with spread at most `D`. The bound is attained: on a path with
-`n` links the staircase is settled with spread exactly `n` (`diameter_law_tight`).
+A state is settled if a sweep leaves it unchanged: every scheduled pair `(u, v)` has `f u ≤ c` or
+`f u ≤ f v + 1`. `Walk pairs i k n` is an `n`-step walk from `i` to `k` along scheduled pairs, each
+used in its own direction, from giver to receiver. In a settled state the amounts fall by at most
+one per step of a walk, as long as they stay above the floor (`Walk.spread`). So, if any two
+accounts are joined by a walk of at most `D` steps, then after `E / 2` sweeps or more, `E` being
+the starting excess:
+
+* if everyone started at or above the floor, the amounts are within `D` of each other
+  (`sweep_reaches_spread_le`);
+* if the total is at least `|L| · (c + (D - 1))`, the same holds from any start, and everyone is
+  at or above the floor (`sweep_reaches_floor_of_total`).
+
+The first bound is attained on every network: over all settled states at or above the floor, the
+largest gap `f i - f k` is the number of steps of the shortest walk from `i` to `k`; if no walk
+leads there, the gap has no bound (`settled_gap_le_iff`, `diameter_law_tight`).
+
+**Credits.** That neighbours within one unit of each other can leave a spread as large as the
+diameter, and no larger, is a standard remark in discrete load balancing: Sauerwald and Sun (2012,
+arXiv:1201.2715, Section 1) and Dinitz, Dolev and Kumar (2020, arXiv:2010.02486v1, Section 1). The
+staircase that attains it on a path is in Kashyap, Başar and Srikant (Automatica 43, 1192, 2007,
+Section 4.2). The equivalence is the case of unit lengths of the duality between shortest paths and
+potentials (Schrijver, Combinatorial Optimization, 2003, Theorem 8.3). For the floor on a network
+we know of no earlier source, but we have not searched for one; it follows from the spread by
+counting.
 -/
 
 
@@ -1168,192 +1511,239 @@ namespace CosmicCovenant.Abstract
 
 open CosmicCovenant.Algebra
 
-section Spread
+section Walks
 
 variable {ι : Type u}
 
-/-- `Walk pairs i k n`: an `n`-step walk from `i` to `k` using only links present in `pairs` in
-    both orientations. -/
+/-- `Walk pairs i k n`: an `n`-step walk from `i` to `k` along pairs of `pairs`, each used from its
+    first member, the giver, to its second, the receiver. -/
 inductive Walk (pairs : List (ι × ι)) : ι → ι → Nat → Prop
   | refl (i : ι) : Walk pairs i i 0
-  | step {i j k : ι} {n : Nat} :
-      (i, j) ∈ pairs → (j, i) ∈ pairs → Walk pairs j k n → Walk pairs i k (n + 1)
+  | step {i j k : ι} {n : Nat} : (i, j) ∈ pairs → Walk pairs j k n → Walk pairs i k (n + 1)
 
-/-- If every scheduled pair satisfies `f u ≤ f v + 1`, values at the two ends of an `n`-step
-    walk differ by at most `n`. -/
-theorem Walk.spread {pairs : List (ι × ι)} {f : ι → Nat}
-    (hb : ∀ e ∈ pairs, f e.1 ≤ f e.2 + 1) {i k : ι} {n : Nat} (w : Walk pairs i k n) :
-    f i ≤ f k + n ∧ f k ≤ f i + n := by
+/-- **Along a walk.** In a settled state, if `n` scheduled steps lead from `i` to `k`, then `i`
+    holds at most `n` more than `k`, or less than `c + n`. -/
+theorem Walk.spread {pairs : List (ι × ι)} {c : Nat} {f : ι → Nat}
+    (hb : ∀ e ∈ pairs, f e.1 ≤ c ∨ f e.1 ≤ f e.2 + 1) {i k : ι} {n : Nat}
+    (w : Walk pairs i k n) : f i ≤ f k + n ∨ f i < c + n := by
   induction w with
-  | refl _ => exact ⟨Nat.le_add_right _ _, Nat.le_add_right _ _⟩
-  | @step i j k n hij hji _ ih =>
-      have h1 : f i ≤ f j + 1 := hb _ hij
-      have h2 : f j ≤ f i + 1 := hb _ hji
-      exact ⟨by omega, by omega⟩
+  | refl _ => exact Or.inl (Nat.le_add_right _ _)
+  | @step i j k n hij _ ih =>
+      have h1 : f i ≤ c ∨ f i ≤ f j + 1 := hb _ hij
+      rcases h1 with h1 | h1
+      · exact Or.inr (by omega)
+      · rcases ih with h2 | h2
+        · exact Or.inl (by omega)
+        · exact Or.inr (by omega)
 
-/-- If any two listed indices are joined by a walk of length at most `D`, a balanced state has
-    spread at most `D`. -/
-theorem spread_le_of_walks {pairs : List (ι × ι)} {f : ι → Nat}
-    (hb : ∀ e ∈ pairs, f e.1 ≤ f e.2 + 1) (L : List ι) (D : Nat)
-    (hconn : ∀ i ∈ L, ∀ k ∈ L, ∃ n, n ≤ D ∧ Walk pairs i k n) :
+theorem spread_le_of_walks {pairs : List (ι × ι)} {c : Nat} {f : ι → Nat}
+    (hb : ∀ e ∈ pairs, f e.1 ≤ c ∨ f e.1 ≤ f e.2 + 1) {L : List ι} (hf : ∀ i ∈ L, c ≤ f i)
+    {D : Nat} (hconn : ∀ i ∈ L, ∀ k ∈ L, ∃ n, n ≤ D ∧ Walk pairs i k n) :
     ∀ i ∈ L, ∀ k ∈ L, f i ≤ f k + D := by
   intro i hi k hk
   obtain ⟨n, hn, w⟩ := hconn i hi k hk
-  have := (w.spread hb).1
-  omega
+  have hc := hf k hk
+  rcases w.spread hb with h | h <;> omega
 
-variable [DecidableEq ι]
+theorem floor_of_walks {pairs : List (ι × ι)} {c : Nat} {f : ι → Nat}
+    (hb : ∀ e ∈ pairs, f e.1 ≤ c ∨ f e.1 ≤ f e.2 + 1) {L : List ι} {D : Nat}
+    (hconn : ∀ i ∈ L, ∀ k ∈ L, ∃ n, n ≤ D ∧ Walk pairs i k n)
+    (hT : L.length * (c + (D - 1)) ≤ sumOver L f) : ∀ i ∈ L, c ≤ f i := by
+  intro k hk
+  rcases Nat.lt_or_ge (f k) c with hlt | hge
+  · -- Everyone can reach `k`, so nobody holds more than `c + (D - 1)`, and `k` holds less.
+    exfalso
+    have hall : ∀ i ∈ L, f i ≤ c + (D - 1) := by
+      intro i hi
+      obtain ⟨n, hn, w⟩ := hconn i hi k hk
+      rcases w.spread hb with h | h <;> omega
+    have := sumOver_lt_length_mul hall hk (by omega)
+    omega
+  · exact hge
 
-/-- If any two listed indices are joined by a two-way walk of length `≤ D`, iterated sweeps
-    reach, within `Σ (f i)² / 2` repetitions, a state whose values on `L` differ by at most
-    `D`. -/
+end Walks
+
+section Sweeps
+
+variable {ι : Type u} [DecidableEq ι]
+
+/-- **Spread law.** Let every account of `L` start at or above the floor, and let any two of them be
+    joined by a walk of at most `D` scheduled steps. After `E / 2` sweeps or more, the amounts on
+    `L` are within `D` of each other. -/
 theorem sweep_reaches_spread_le {L : List ι} (hL : L.Nodup) (c : Nat) (pairs : List (ι × ι))
-    (hS : Supported L pairs) (f : ι → Nat) (hf : ∀ i, c ≤ f i) (D : Nat)
-    (hconn : ∀ i ∈ L, ∀ k ∈ L, ∃ n, n ≤ D ∧ Walk pairs i k n) :
-    ∃ k, k ≤ sqSumOver L f / 2 ∧
+    (hS : Supported L pairs) (f : ι → Nat) (hf : ∀ i ∈ L, c ≤ f i) (D : Nat)
+    (hconn : ∀ i ∈ L, ∀ k ∈ L, ∃ n, n ≤ D ∧ Walk pairs i k n) {k : Nat}
+    (hk : excessPotential L f / 2 ≤ k) :
+    ∀ i ∈ L, ∀ j ∈ L, iter (sweep c pairs) k f i ≤ iter (sweep c pairs) k f j + D :=
+  spread_le_of_walks
+    ((sweep_eq_self_iff_stuck_or_close c pairs _).1 (sweep_settled_from hL c pairs hS f hk))
+    (fun i hi => by
+      have h1 := iter_sweep_floor c pairs k f i
+      have h2 := hf i hi
+      omega)
+    hconn
+
+/-- **Where there is enough, sharing reaches the floor**, from any start. Let any two accounts of
+    `L` be joined by a walk of at most `D` scheduled steps, and let the total be at least
+    `|L| · (c + (D - 1))`. After `E / 2` sweeps or more, every account of `L` holds at least `c` and
+    the amounts are within `D` of each other. -/
+theorem sweep_reaches_floor_of_total {L : List ι} (hL : L.Nodup) (c : Nat) (pairs : List (ι × ι))
+    (hS : Supported L pairs) (f : ι → Nat) (D : Nat)
+    (hconn : ∀ i ∈ L, ∀ k ∈ L, ∃ n, n ≤ D ∧ Walk pairs i k n)
+    (hT : L.length * (c + (D - 1)) ≤ sumOver L f) {k : Nat}
+    (hk : excessPotential L f / 2 ≤ k) :
+    (∀ i ∈ L, c ≤ iter (sweep c pairs) k f i) ∧
       ∀ i ∈ L, ∀ j ∈ L, iter (sweep c pairs) k f i ≤ iter (sweep c pairs) k f j + D := by
-  obtain ⟨k, hk, hbal⟩ := sweep_reaches_balanced hL c pairs hS f hf
-  exact ⟨k, hk, spread_le_of_walks hbal L D hconn⟩
+  have hb := (sweep_eq_self_iff_stuck_or_close c pairs _).1
+    (sweep_settled_from hL c pairs hS f hk)
+  have hfloor := floor_of_walks hb hconn (by
+    rw [iter_sweep_sumOver hL c pairs hS]
+    exact hT)
+  exact ⟨hfloor, spread_le_of_walks hb hfloor hconn⟩
 
-end Spread
+end Sweeps
 
-/-! ## The bound is attained
+/-! ## The bound is attained on every network
 
-`sweep_reaches_spread_le` says a settled state has spread at most `D` when every two nodes are
-joined by a walk of at most `D` steps. This section shows that `D` cannot be lowered: on a line
-of nodes the staircase is settled and its ends differ by exactly the length of the line. -/
+For a target `k`, the state "`c` plus the number of steps to `k`, counted up to `D`" is settled:
+along a scheduled pair the number of steps falls by at most one. -/
 
-/-- The path with `n` links on the nodes `0, …, n`, each link listed in both directions. -/
-def pathPairs : Nat → List (Nat × Nat)
-  | 0 => []
-  | n + 1 => (n, n + 1) :: (n + 1, n) :: pathPairs n
+section Attained
 
-theorem mem_pathPairs {n : Nat} {e : Nat × Nat} (h : e ∈ pathPairs n) :
-    (e.2 = e.1 + 1 ∨ e.1 = e.2 + 1) ∧ e.1 ≤ n ∧ e.2 ≤ n := by
-  induction n with
-  | zero => exact nomatch h
-  | succ n ih =>
-    rcases List.mem_cons.mp h with rfl | h
-    · exact ⟨Or.inl rfl, Nat.le_succ n, Nat.le_refl _⟩
-    · rcases List.mem_cons.mp h with rfl | h
-      · exact ⟨Or.inr rfl, Nat.le_refl _, Nat.le_succ n⟩
-      · have := ih h
-        exact ⟨this.1, Nat.le_succ_of_le this.2.1, Nat.le_succ_of_le this.2.2⟩
+variable {ι : Type u} [DecidableEq ι]
 
-theorem link_mem_pathPairs {n i : Nat} (h : i < n) :
-    (i, i + 1) ∈ pathPairs n ∧ (i + 1, i) ∈ pathPairs n := by
-  induction n with
-  | zero => exact absurd h (Nat.not_lt_zero i)
-  | succ n ih =>
-    rcases Nat.lt_or_ge i n with hlt | hge
-    · have := ih hlt
-      exact ⟨List.mem_cons.mpr (Or.inr (List.mem_cons.mpr (Or.inr this.1))),
-             List.mem_cons.mpr (Or.inr (List.mem_cons.mpr (Or.inr this.2)))⟩
-    · have hin : i = n := Nat.le_antisymm (Nat.le_of_lt_succ h) hge
-      subst hin
-      exact ⟨List.mem_cons.mpr (Or.inl rfl), List.mem_cons.mpr (Or.inr (List.mem_cons.mpr (Or.inl rfl)))⟩
+/-- Whether `k` can be reached from `x` in at most `m` scheduled steps. -/
+def reaches (pairs : List (ι × ι)) (k : ι) : Nat → ι → Bool
+  | 0, x => decide (x = k)
+  | m + 1, x =>
+      reaches pairs k m x || pairs.any (fun e => decide (e.1 = x) && reaches pairs k m e.2)
 
-/-- Walking down the path: `d` steps from `k + d` to `k`. -/
-theorem walk_down (n k : Nat) : ∀ d, k + d ≤ n → Walk (pathPairs n) (k + d) k d
-  | 0, _ => Walk.refl k
-  | d + 1, h => by
-    have hl := link_mem_pathPairs (n := n) (i := k + d) (by omega)
-    exact Walk.step hl.2 hl.1 (walk_down n k d (by omega))
+/-- The number of scheduled steps from `x` to `k`, counted up to `D`. -/
+def stepsTo (pairs : List (ι × ι)) (k : ι) : Nat → ι → Nat
+  | 0, _ => 0
+  | m + 1, x => stepsTo pairs k m x + (if reaches pairs k m x = true then 0 else 1)
 
-/-- Walking up the path: `d` steps from `k` to `k + d`. -/
-theorem walk_up (n : Nat) : ∀ d k, k + d ≤ n → Walk (pathPairs n) k (k + d) d
-  | 0, k, _ => Walk.refl k
-  | d + 1, k, h => by
-    have hl := link_mem_pathPairs (n := n) (i := k) (by omega)
-    have w := walk_up n d (k + 1) (by omega)
-    have e : k + 1 + d = k + (d + 1) := by omega
-    rw [e] at w
-    exact Walk.step hl.1 hl.2 w
+theorem reaches_succ {pairs : List (ι × ι)} {k x : ι} {m : Nat} (h : reaches pairs k m x = true) :
+    reaches pairs k (m + 1) x = true := by
+  unfold reaches
+  rw [h, Bool.true_or]
 
-/-- Any two nodes of the path are joined by a walk of at most `n` steps. -/
-theorem path_walks (n : Nat) {i k : Nat} (hi : i ≤ n) (hk : k ≤ n) :
-    ∃ m, m ≤ n ∧ Walk (pathPairs n) i k m := by
-  rcases Nat.le_total i k with h | h
-  · refine ⟨k - i, by omega, ?_⟩
-    have w := walk_up n (k - i) i (by omega)
-    have e : i + (k - i) = k := by omega
-    rw [e] at w
-    exact w
-  · refine ⟨i - k, by omega, ?_⟩
-    have w := walk_down n k (i - k) (by omega)
-    have e : k + (i - k) = i := by omega
-    rw [e] at w
-    exact w
+theorem reaches_step {pairs : List (ι × ι)} {k x y : ι} (hxy : (x, y) ∈ pairs) {m : Nat}
+    (h : reaches pairs k m y = true) : reaches pairs k (m + 1) x = true := by
+  unfold reaches
+  apply (Bool.or_eq_true _ _).mpr
+  refine Or.inr (List.any_eq_true.mpr ⟨(x, y), hxy, ?_⟩)
+  exact (Bool.and_eq_true _ _).mpr ⟨decide_eq_true rfl, h⟩
 
-/-- The staircase: node `i` holds `c + i`. -/
-def stair (c : Nat) : Nat → Nat := fun i => c + i
+theorem reaches_of_walk {pairs : List (ι × ι)} {x k : ι} {n : Nat} (w : Walk pairs x k n) :
+    ∀ d, reaches pairs k (n + d) x = true := by
+  have h0 : reaches pairs k n x = true := by
+    induction w with
+    | refl i => exact decide_eq_true rfl
+    | step hij _ ih => exact reaches_step hij ih
+  intro d
+  induction d with
+  | zero => exact h0
+  | succ d ih => exact reaches_succ ih
 
-/-- Neighbours on the staircase differ by one, so no link has anything to move. -/
-theorem stair_balanced (c n : Nat) : ∀ e ∈ pathPairs n, stair c e.1 ≤ stair c e.2 + 1 := by
-  intro e he
-  have := (mem_pathPairs he).1
-  unfold stair
-  omega
+theorem walk_of_reaches (pairs : List (ι × ι)) (k : ι) : ∀ m x, reaches pairs k m x = true →
+    ∃ n, n ≤ m ∧ Walk pairs x k n
+  | 0, x, h => by
+      have hx : x = k := of_decide_eq_true h
+      rw [hx]
+      exact ⟨0, Nat.le_refl _, Walk.refl _⟩
+  | m + 1, x, h => by
+      unfold reaches at h
+      rcases (Bool.or_eq_true _ _).mp h with h | h
+      · obtain ⟨n, hn, w⟩ := walk_of_reaches pairs k m x h
+        exact ⟨n, Nat.le_succ_of_le hn, w⟩
+      · obtain ⟨e, he, h2⟩ := List.any_eq_true.mp h
+        obtain ⟨h3, h4⟩ := (Bool.and_eq_true _ _).mp h2
+        have hx : e.1 = x := of_decide_eq_true h3
+        obtain ⟨n, hn, w⟩ := walk_of_reaches pairs k m e.2 h4
+        exact ⟨n + 1, Nat.succ_le_succ hn, Walk.step (hx ▸ he) w⟩
 
-/-- The nodes `n, …, 1, 0` of the path. -/
-def pathNodes : Nat → List Nat
-  | 0 => [0]
-  | n + 1 => (n + 1) :: pathNodes n
+theorem stepsTo_self (pairs : List (ι × ι)) (k : ι) : ∀ D, stepsTo pairs k D k = 0
+  | 0 => rfl
+  | D + 1 => by
+      unfold stepsTo
+      have h : reaches pairs k D k = true := by
+        have := reaches_of_walk (Walk.refl (pairs := pairs) k) D
+        rwa [Nat.zero_add] at this
+      rw [stepsTo_self pairs k D, if_pos' h]
 
-theorem mem_pathNodes {n i : Nat} : i ∈ pathNodes n ↔ i ≤ n := by
-  induction n with
-  | zero =>
-    constructor
-    · intro h
-      rcases List.mem_cons.mp h with rfl | h
-      · exact Nat.le_refl 0
-      · exact nomatch h
-    · intro h
-      have e : i = 0 := Nat.le_antisymm h (Nat.zero_le i)
-      rw [e]; exact List.mem_cons.mpr (Or.inl rfl)
-  | succ n ih =>
-    constructor
-    · intro h
-      rcases List.mem_cons.mp h with rfl | h
-      · exact Nat.le_refl _
-      · exact Nat.le_succ_of_le (ih.mp h)
-    · intro h
-      rcases Nat.lt_or_ge i (n + 1) with hlt | hge
-      · exact List.mem_cons.mpr (Or.inr (ih.mpr (Nat.le_of_lt_succ hlt)))
-      · have e : i = n + 1 := Nat.le_antisymm h hge
-        rw [e]; exact List.mem_cons.mpr (Or.inl rfl)
+theorem stepsTo_step (pairs : List (ι × ι)) (k : ι) {x y : ι} (hxy : (x, y) ∈ pairs) :
+    ∀ D, stepsTo pairs k (D + 1) x ≤ stepsTo pairs k D y + 1
+  | 0 => by
+      show 0 + (if reaches pairs k 0 x = true then 0 else 1) ≤ 0 + 1
+      split <;> omega
+  | D + 1 => by
+      have ih := stepsTo_step pairs k hxy D
+      show stepsTo pairs k (D + 1) x + (if reaches pairs k (D + 1) x = true then 0 else 1) ≤
+        stepsTo pairs k D y + (if reaches pairs k D y = true then 0 else 1) + 1
+      by_cases hy : reaches pairs k D y = true
+      · rw [if_pos' hy, if_pos' (reaches_step hxy hy)]
+        omega
+      · rw [if_neg' hy]
+        split <;> omega
 
-theorem pathNodes_nodup : ∀ n, (pathNodes n).Nodup
-  | 0 => List.nodup_cons.mpr ⟨(fun h => nomatch h), List.nodup_nil⟩
-  | n + 1 => List.nodup_cons.mpr
-      ⟨fun h => absurd (mem_pathNodes.mp h) (Nat.not_succ_le_self n), pathNodes_nodup n⟩
+theorem stepsTo_far (pairs : List (ι × ι)) (k x : ι) : ∀ D,
+    (∀ n, Walk pairs x k n → D ≤ n) → stepsTo pairs k D x = D
+  | 0, _ => rfl
+  | D + 1, h => by
+      unfold stepsTo
+      rw [stepsTo_far pairs k x D (fun n w => Nat.le_of_succ_le (h n w)), if_neg']
+      intro hr
+      obtain ⟨n, hn, w⟩ := walk_of_reaches pairs k D x hr
+      have := h n w
+      omega
 
-theorem pathPairs_supported (n : Nat) : Supported (pathNodes n) (pathPairs n) := by
-  intro e he
-  have := mem_pathPairs he
-  exact ⟨mem_pathNodes.mpr this.2.1, mem_pathNodes.mpr this.2.2⟩
+/-- **The spread law is attained on every network.** If no walk from `i` to `k` has fewer than `D`
+    steps, some state at or above the floor is settled and has `i` holding exactly `D` more than
+    `k`. -/
+theorem diameter_law_tight (c : Nat) (pairs : List (ι × ι)) {i k : ι} {D : Nat}
+    (hfar : ∀ n, Walk pairs i k n → D ≤ n) :
+    ∃ g : ι → Nat, (∀ x, c ≤ g x) ∧ sweep c pairs g = g ∧ g i = g k + D := by
+  refine ⟨fun x => c + stepsTo pairs k D x, fun x => Nat.le_add_right _ _, ?_, ?_⟩
+  · refine (sweep_eq_self_iff_stuck_or_close c pairs _).2 (fun e he => Or.inr ?_)
+    have h1 : stepsTo pairs k (D + 1) e.1 ≤ stepsTo pairs k D e.2 + 1 := stepsTo_step pairs k he D
+    have h2 : stepsTo pairs k D e.1 ≤ stepsTo pairs k (D + 1) e.1 := Nat.le_add_right _ _
+    show c + stepsTo pairs k D e.1 ≤ c + stepsTo pairs k D e.2 + 1
+    omega
+  · show c + stepsTo pairs k D i = c + stepsTo pairs k D k + D
+    rw [stepsTo_far pairs k i D hfar, stepsTo_self, Nat.add_zero]
 
-/-- **The diameter law is tight.** On the path with `n` links, the staircase above any floor
-    `c` is a settled state (a sweep leaves it unchanged), every two nodes are joined by a walk
-    of at most `n` steps, and the two ends differ by exactly `n`. So the bound `D` in
-    `sweep_reaches_spread_le` cannot be lowered: for every `n` some schedule and some settled
-    state attain it. -/
-theorem diameter_law_tight (c n : Nat) :
-    sweep c (pathPairs n) (stair c) = stair c ∧
-    (∀ i ∈ pathNodes n, ∀ k ∈ pathNodes n, ∃ m, m ≤ n ∧ Walk (pathPairs n) i k m) ∧
-    stair c n = stair c 0 + n := by
-  refine ⟨?_, ?_, ?_⟩
-  · exact (sweep_eq_self_iff_balanced (pathNodes_nodup n) c (pathPairs n) (pathPairs_supported n)
-      (stair c) (fun i => Nat.le_add_right c i)).mpr (stair_balanced c n)
-  · intro i hi k hk
-    exact path_walks n (mem_pathNodes.mp hi) (mem_pathNodes.mp hk)
-  · unfold stair; omega
+/-- **The spread law as an equivalence.** The bound `g i ≤ g k + D` holds in every settled state `g`
+    at or above the floor if and only if some walk of at most `D` scheduled steps leads from `i`
+    to `k`. -/
+theorem settled_gap_le_iff (c : Nat) (pairs : List (ι × ι)) (i k : ι) (D : Nat) :
+    (∀ g : ι → Nat, (∀ x, c ≤ g x) → sweep c pairs g = g → g i ≤ g k + D) ↔
+      ∃ n, n ≤ D ∧ Walk pairs i k n := by
+  constructor
+  · intro h
+    by_cases hr : reaches pairs k D i = true
+    · exact walk_of_reaches pairs k D i hr
+    · exfalso
+      obtain ⟨g, hg, hfix, hgap⟩ := diameter_law_tight c pairs (i := i) (k := k) (D := D + 1)
+        (fun n w => by
+          rcases Nat.lt_or_ge D n with hlt | hge
+          · exact hlt
+          · have hw := reaches_of_walk w (D - n)
+            rw [Nat.add_sub_cancel' hge] at hw
+            exact absurd hw hr)
+      have := h g hg hfix
+      omega
+  · rintro ⟨n, hn, w⟩ g hg hfix
+    have hc := hg k
+    rcases w.spread ((sweep_eq_self_iff_stuck_or_close c pairs g).1 hfix) with h | h <;> omega
 
-/-- Example: five nodes in a line above a floor of 10 hold `(10, 11, 12, 13, 14)`. Nothing
-    moves, and the ends differ by 4, the length of the line. -/
-theorem ex_staircase :
-    (pathNodes 4).map (sweep 10 (pathPairs 4) (stair 10)) = [14, 13, 12, 11, 10] := by
-  decide
+end Attained
+
+-- Five accounts in a line, each link scheduled both ways, floor 10. The amounts 10, …, 14 are
+-- settled, and the ends differ by 4, the length of the line.
+example : [0, 1, 2, 3, 4].map
+    (sweep 10 [((0 : Nat), 1), (1, 0), (1, 2), (2, 1), (2, 3), (3, 2), (3, 4), (4, 3)]
+      (fun i => 10 + i)) = [10, 11, 12, 13, 14] := by decide
 
 end CosmicCovenant.Abstract
 
@@ -1460,11 +1850,16 @@ end CosmicCovenant.Abstract
 -- ============================================================================
 
 /-!
-# Truncated residues
+# Arithmetic for fixed-width implementations
 
-Arithmetic facts showing that, when every input lies below a modulus `M`, the capped shift
-used by fixed-width implementations coincides with the unbounded one, the updated value stays
-below `M`, and the pair total is preserved.
+Three facts about the formulas that fixed-width code computes for one move from `x` to `y`.
+
+* If every input lies below a modulus `M`, the headroom cap never binds (`cap_inactive`) and the
+  new value of the receiver stays below `M` (`shifted_target_lt`).
+* For numbers of any size, giver and receiver together keep their total if the receiver is at or
+  above the floor and the perturbation is within its allowance (`pair_total_preserved`). A
+  receiver who is still below the floor after the move is lifted to it by the final `max c`,
+  which adds to the total.
 -/
 
 
@@ -1478,14 +1873,14 @@ theorem cap_inactive {x y c M : Nat} (hx : x < M) :
   unfold halfGap
   split <;> omega
 
-/-- The updated target value stays below the modulus. -/
+/-- If `x`, `y` and `c` are below the modulus, so is the new value of the receiver. -/
 theorem shifted_target_lt {x y c p M : Nat} (hx : x < M) (hy : y < M) (hc : c < M) :
     max c (y + min (x - c) (halfGap x y) - p) < M := by
   unfold halfGap
   split <;> omega
 
-/-- With the target above the lower bound and the perturbation absorbed, the two updated
-    values have the same total as before. -/
+/-- If the receiver is at or above the floor (`c ≤ y`) and the perturbation is within its allowance
+    (`e ≤ b`), the two new values have the same total as before. -/
 theorem pair_total_preserved (x y c e b : Nat) (hy : c ≤ y) (heb : e ≤ b) :
     (x - min (x - c) (halfGap x y)) + max c (y + min (x - c) (halfGap x y) - (e - b)) =
       x + y := by
@@ -1509,8 +1904,6 @@ the number a digit sequence represents. They are mutually inverse between `Fin K
 
 namespace CosmicCovenant.Abstract
 
-
-
 /-- A `K`-digit sequence in radix `R`, least-significant digit first. -/
 abbrev Digits (R K : Nat) := Fin K → Fin R
 
@@ -1527,7 +1920,7 @@ def valueOf (R : Nat) : {K : Nat} → Digits R K → Nat
   | 0, _ => 0
   | _ + 1, w => (w 0).val + R * valueOf R (fun i => w i.succ)
 
-theorem valueOf_lt (R : Nat) [NeZero R] :
+theorem valueOf_lt (R : Nat) :
     {K : Nat} → (w : Digits R K) → valueOf R w < R ^ K
   | 0, _ => Nat.zero_lt_one
   | K + 1, w => by
@@ -1598,17 +1991,32 @@ end CosmicCovenant.Abstract
 -- ============================================================================
 
 /-!
-# Arbitrary step sequences and fairness
+# Guarded moves in any order
 
-A step sequence `s : ℕ → ι × ι` chooses, at each time, which pair to apply a bounded shift
-to — in any order, possibly adversarially. `run c s f t` is the state after `t` steps and
-`productiveCount c s f t` counts the steps before `t` that moved a positive amount.
+A step sequence `s : ℕ → ι × ι` says which pair makes a guarded move at each time, in any order at
+all. `run c s f t` is the state after `t` steps. A step is *productive* if it moves something, and
+`productiveCount c s f t` counts the productive steps before time `t`.
 
-* **Bounded work in any order.** `excessPotential (run t) + 2 · productiveCount t ≤
-  excessPotential f`, so at most `excessPotential f / 2` steps ever change anything.
-* **Fairness.** If every pair of a list `pairs` occurs in every window of `W` consecutive
-  steps, then by time `(excessPotential f / 2) · W` the state is balanced on `pairs`
-  (`f u ≤ f v + 1`), and if the sequence uses only `pairs` it never changes again.
+For every order and every start, with `E` the starting excess:
+
+* the total is conserved (`run_sumOver`) and the floor is kept account by account (`run_floor`);
+* at most `E / 2` steps are productive (`productiveCount_le`);
+* `V` units moved in `m` productive steps satisfy `2V² ≤ m · E` (`two_runVolume_sq_le`), and
+  `two_runVolume_sq_eq_iff` says when this is an equality.
+
+If every pair of a list keeps coming back, there is a time at which all of them are settled:
+
+* at the latest `(E / 2) · W`, if each comes back within every `W` steps (`windowed_run_settles`);
+* with no bound on that time, if there is none on the wait (`recurrent_run_settles`).
+
+The state then never changes again if no other pair is used. A step on another pair can unsettle
+it.
+
+**Credits.** These are variants of known facts about discrete load balancing. That a move of `d`
+units across a gap of at least `2d` lowers the potential by at least `2 d²` is Lemma 1 of Dinitz,
+Dolev and Kumar (2020, arXiv:2010.02486v1); the count of productive steps is in Appendix B of
+Kashyap, Başar and Srikant (Automatica 43, 1192, 2007), who also use schedules with a window
+(Section 4.2). We did not find the case of equality in `2V² ≤ m · E` stated elsewhere.
 -/
 
 
@@ -1623,16 +2031,20 @@ def run (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) : Nat → (ι → Nat)
   | 0 => f
   | t + 1 => guardedShift c (run c s f t) (s t).1 (s t).2
 
-/-- Number of steps before time `t` that moved a positive amount. -/
+/-- The amount moved at step `t` of a run. -/
+def stepAmount (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) (t : Nat) : Nat :=
+  shiftAmount c (run c s f t) (s t).1 (s t).2
+
+/-- Number of productive steps before time `t`: those that move a positive amount. -/
 def productiveCount (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) : Nat → Nat
   | 0 => 0
-  | t + 1 => productiveCount c s f t +
-      (if 0 < shiftAmount c (run c s f t) (s t).1 (s t).2 then 1 else 0)
+  | t + 1 => productiveCount c s f t + (if 0 < stepAmount c s f t then 1 else 0)
 
 /-- The step sequence only uses indices in `L`. -/
 def RunSupported (L : List ι) (s : Nat → ι × ι) : Prop :=
   ∀ t, (s t).1 ∈ L ∧ (s t).2 ∈ L
 
+/-- In any order, the total is conserved. -/
 theorem run_sumOver {L : List ι} (hL : L.Nodup) (c : Nat) (s : Nat → ι × ι)
     (hs : RunSupported L s) (f : ι → Nat) : ∀ t, sumOver L (run c s f t) = sumOver L f
   | 0 => rfl
@@ -1641,37 +2053,58 @@ theorem run_sumOver {L : List ι} (hL : L.Nodup) (c : Nat) (s : Nat → ι × ι
       rw [sumOver_guardedShift hL c _ (hs t).1 (hs t).2]
       exact run_sumOver hL c s hs f t
 
-theorem run_lower_bound (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) (hf : ∀ i, c ≤ f i) :
-    ∀ t, ∀ i, c ≤ run c s f t i
-  | 0 => hf
-  | t + 1 => guardedShift_lower_bound c _ (run_lower_bound c s f hf t) _ _
+/-- In any order, the floor is kept account by account: at every time account `k` holds at least
+    `min c (f k)`, whatever the others hold. -/
+theorem run_floor (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) (k : ι) :
+    ∀ t, min c (f k) ≤ run c s f t k
+  | 0 => Nat.min_le_right _ _
+  | t + 1 => by
+      have ih := run_floor c s f k t
+      have h := guardedShift_floor c (run c s f t) (s t).1 (s t).2 k
+      show min c (f k) ≤ guardedShift c (run c s f t) (s t).1 (s t).2 k
+      omega
+
+/-- In any order, if everyone starts at or above the floor, it never comes into play: the run with
+    floor `c` is the run with floor `0`. -/
+theorem run_floor_idle {L : List ι} (c : Nat) (s : Nat → ι × ι) (hs : RunSupported L s)
+    (f : ι → Nat) (hf : ∀ i ∈ L, c ≤ f i) : ∀ t, run c s f t = run 0 s f t
+  | 0 => rfl
+  | t + 1 => by
+      have ih := run_floor_idle c s hs f hf t
+      have hv : c ≤ run c s f t (s t).2 := by
+        have h1 := run_floor c s f (s t).2 t
+        have h2 := hf _ (hs t).2
+        omega
+      show guardedShift c (run c s f t) (s t).1 (s t).2 =
+        guardedShift 0 (run 0 s f t) (s t).1 (s t).2
+      rw [← ih]
+      unfold guardedShift
+      rw [shiftAmount_eq_halfGap c _ _ _ hv, shiftAmount_eq_halfGap 0 _ _ _ (Nat.zero_le _)]
 
 theorem run_succ_of_unproductive (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) (t : Nat)
-    (h : shiftAmount c (run c s f t) (s t).1 (s t).2 = 0) :
-    run c s f (t + 1) = run c s f t :=
+    (h : stepAmount c s f t = 0) : run c s f (t + 1) = run c s f t :=
   (guardedShift_eq_self_iff c _ _ _).2 h
 
-/-- **Bounded work.** Each productive step lowers the excess potential by at least `2`. -/
+/-- Each productive step lowers the excess by at least `2`:
+    `E(after t steps) + 2 · productive steps ≤ E(start)`. -/
 theorem excessPotential_run_add {L : List ι} (hL : L.Nodup) (c : Nat) (s : Nat → ι × ι)
     (hs : RunSupported L s) (f : ι → Nat) :
     ∀ t, excessPotential L (run c s f t) + 2 * productiveCount c s f t ≤ excessPotential L f
   | 0 => Nat.le_refl _
   | t + 1 => by
       have ih := excessPotential_run_add hL c s hs f t
-      show excessPotential L (guardedShift c (run c s f t) (s t).1 (s t).2) +
-          2 * (productiveCount c s f t +
-            (if 0 < shiftAmount c (run c s f t) (s t).1 (s t).2 then 1 else 0)) ≤ _
-      by_cases hPos : 0 < shiftAmount c (run c s f t) (s t).1 (s t).2
-      · have hd := excessPotential_guardedShift_drop hL c (run c s f t) (hs t).1 (hs t).2 hPos
+      show excessPotential L (run c s f (t + 1)) +
+          2 * (productiveCount c s f t + (if 0 < stepAmount c s f t then 1 else 0)) ≤ _
+      by_cases hPos : 0 < stepAmount c s f t
+      · have hd : excessPotential L (run c s f (t + 1)) + 2 ≤ excessPotential L (run c s f t) :=
+          excessPotential_guardedShift_drop hL c (run c s f t) (hs t).1 (hs t).2 hPos
         rw [if_pos' hPos]
         omega
-      · have hId : guardedShift c (run c s f t) (s t).1 (s t).2 = run c s f t :=
-          (guardedShift_eq_self_iff c _ _ _).2 (by omega)
-        rw [if_neg' hPos, hId]
+      · rw [if_neg' hPos, run_succ_of_unproductive c s f t (by omega)]
         omega
 
-/-- **Any order, bounded work.** However the steps are chosen, at most
-    `excessPotential L f / 2` of them ever move a positive amount. -/
+/-- **Any order, bounded work.** However the steps are chosen, at most `E / 2` of them are
+    productive, where `E` is the starting excess. -/
 theorem productiveCount_le {L : List ι} (hL : L.Nodup) (c : Nat) (s : Nat → ι × ι)
     (hs : RunSupported L s) (f : ι → Nat) (t : Nat) :
     productiveCount c s f t ≤ excessPotential L f / 2 := by
@@ -1681,28 +2114,24 @@ theorem productiveCount_le {L : List ι} (hL : L.Nodup) (c : Nat) (s : Nat → �
 theorem productiveCount_mono (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) (t : Nat) :
     ∀ i, productiveCount c s f t ≤ productiveCount c s f (t + i)
   | 0 => Nat.le_refl _
-  | i + 1 => by
-      have ih := productiveCount_mono c s f t i
-      show productiveCount c s f t ≤ productiveCount c s f (t + i) +
-        (if 0 < shiftAmount c (run c s f (t + i)) (s (t + i)).1 (s (t + i)).2 then 1 else 0)
-      omega
+  | i + 1 => Nat.le_trans (productiveCount_mono c s f t i) (Nat.le_add_right _ _)
 
-/-- In a window where the count does not grow, no step moves anything. -/
+-- In a window where the count does not grow, no step moves anything.
 theorem unproductive_of_stall (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) (a m : Nat)
     (hstall : productiveCount c s f (a + m) = productiveCount c s f a) {i : Nat} (hi : i < m) :
-    shiftAmount c (run c s f (a + i)) (s (a + i)).1 (s (a + i)).2 = 0 := by
+    stepAmount c s f (a + i) = 0 := by
   have h1 := productiveCount_mono c s f a i
   have h2 := productiveCount_mono c s f (a + i + 1) (m - i - 1)
   have he : a + i + 1 + (m - i - 1) = a + m := by omega
   rw [he] at h2
   have hstep : productiveCount c s f (a + i + 1) = productiveCount c s f (a + i) +
-      (if 0 < shiftAmount c (run c s f (a + i)) (s (a + i)).1 (s (a + i)).2 then 1 else 0) := rfl
-  by_cases hPos : 0 < shiftAmount c (run c s f (a + i)) (s (a + i)).1 (s (a + i)).2
+      (if 0 < stepAmount c s f (a + i) then 1 else 0) := rfl
+  by_cases hPos : 0 < stepAmount c s f (a + i)
   · rw [if_pos' hPos] at hstep
     omega
   · omega
 
-/-- In a window where the count does not grow, the state does not change. -/
+-- In a window where the count does not grow, the state does not change.
 theorem run_const_of_stall (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) (a m : Nat)
     (hstall : productiveCount c s f (a + m) = productiveCount c s f a) :
     ∀ i, i ≤ m → run c s f (a + i) = run c s f a
@@ -1713,13 +2142,37 @@ theorem run_const_of_stall (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) (a 
         (unproductive_of_stall c s f a m hstall (by omega))]
       exact run_const_of_stall c s f a m hstall i (by omega)
 
-/-- **Fairness.** If every pair in `pairs` occurs in every window of `W` consecutive steps,
-    then some time `T ≤ (excessPotential L f / 2) · W` has a state balanced on `pairs`. -/
-theorem fair_run_reaches_balanced {L : List ι} (hL : L.Nodup) (c : Nat) (s : Nat → ι × ι)
-    (hs : RunSupported L s) (f : ι → Nat) (hf : ∀ i, c ≤ f i) (pairs : List (ι × ι)) (W : Nat)
-    (hfair : ∀ t, ∀ e ∈ pairs, ∃ i, i < W ∧ s (t + i) = e) :
+/-- If every pair used from time `T` on is settled at time `T`, the state does not change after
+    `T`. -/
+theorem run_stays_of_settled (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) (T : Nat)
+    (hb : ∀ t, T ≤ t →
+      run c s f T (s t).1 ≤ c ∨ run c s f T (s t).1 ≤ run c s f T (s t).2 + 1) :
+    ∀ t, T ≤ t → run c s f t = run c s f T := by
+  have key : ∀ i, run c s f (T + i) = run c s f T := by
+    intro i
+    induction i with
+    | zero => rfl
+    | succ i ih =>
+        show run c s f (T + i + 1) = run c s f T
+        rw [run_succ_of_unproductive c s f (T + i), ih]
+        unfold stepAmount
+        rw [ih]
+        exact (shiftAmount_eq_zero_iff_stuck_or_close c _ _ _).2 (hb (T + i) (Nat.le_add_right T i))
+  intro t ht
+  have h := key (t - T)
+  rwa [Nat.add_sub_cancel' ht] at h
+
+/-- **Settling when every pair comes back within `W` steps.** Let every pair of `pairs` occur in
+    every `W` consecutive steps; other pairs may be used in between, and the start is arbitrary. At
+    some time `T ≤ (E / 2) · W` every pair `(u, v)` of `pairs` is settled: `u` holds at most `c`, or
+    at most one unit more than `v`. If no other pair is ever used, the state does not change after
+    `T`. -/
+theorem windowed_run_settles {L : List ι} (hL : L.Nodup) (c : Nat) (s : Nat → ι × ι)
+    (hs : RunSupported L s) (f : ι → Nat) (pairs : List (ι × ι)) (W : Nat)
+    (hW : ∀ t, ∀ e ∈ pairs, ∃ i, i < W ∧ s (t + i) = e) :
     ∃ T, T ≤ excessPotential L f / 2 * W ∧
-      ∀ e ∈ pairs, run c s f T e.1 ≤ run c s f T e.2 + 1 := by
+      (∀ e ∈ pairs, run c s f T e.1 ≤ c ∨ run c s f T e.1 ≤ run c s f T e.2 + 1) ∧
+      ((∀ t, s t ∈ pairs) → ∀ t, T ≤ t → run c s f t = run c s f T) := by
   have hmono : ∀ j, productiveCount c s f (j * W) ≤ productiveCount c s f ((j + 1) * W) := by
     intro j
     rw [Nat.succ_mul]
@@ -1735,25 +2188,84 @@ theorem fair_run_reaches_balanced {L : List ι} (hL : L.Nodup) (c : Nat) (s : Na
   have hstall' : productiveCount c s f (j * W + W) = productiveCount c s f (j * W) := by
     rw [← Nat.succ_mul]
     exact hstall
-  refine ⟨j * W, Nat.mul_le_mul_right W (Nat.le_of_lt_succ hj), fun e he => ?_⟩
-  obtain ⟨i, hi, hsi⟩ := hfair (j * W) e he
-  have h0 := unproductive_of_stall c s f (j * W) W hstall' hi
-  rw [run_const_of_stall c s f (j * W) W hstall' i (Nat.le_of_lt hi), hsi] at h0
-  exact (shiftAmount_eq_zero_iff c _ e.1 e.2 (run_lower_bound c s f hf _ e.2)).1 h0
+  have hset : ∀ e ∈ pairs,
+      run c s f (j * W) e.1 ≤ c ∨ run c s f (j * W) e.1 ≤ run c s f (j * W) e.2 + 1 := by
+    intro e he
+    obtain ⟨i, hi, hsi⟩ := hW (j * W) e he
+    have h0 := unproductive_of_stall c s f (j * W) W hstall' hi
+    unfold stepAmount at h0
+    rw [run_const_of_stall c s f (j * W) W hstall' i (Nat.le_of_lt hi), hsi] at h0
+    exact (shiftAmount_eq_zero_iff_stuck_or_close c _ e.1 e.2).1 h0
+  exact ⟨j * W, Nat.mul_le_mul_right W (Nat.le_of_lt_succ hj), hset,
+    fun hsp => run_stays_of_settled c s f _ (fun t _ => hset _ (hsp t))⟩
 
-/-- **Absorption.** Once the state is balanced on `pairs`, a step sequence that only uses
-    pairs from `pairs` never changes it again. -/
-theorem run_stays_of_balanced (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) (hf : ∀ i, c ≤ f i)
-    (pairs : List (ι × ι)) (hsp : ∀ t, s t ∈ pairs) (T : Nat)
-    (hbal : ∀ e ∈ pairs, run c s f T e.1 ≤ run c s f T e.2 + 1) :
-    ∀ i, run c s f (T + i) = run c s f T
-  | 0 => rfl
-  | i + 1 => by
-      have ih := run_stays_of_balanced c s f hf pairs hsp T hbal i
-      show run c s f (T + i + 1) = run c s f T
-      rw [run_succ_of_unproductive c s f (T + i), ih]
-      rw [ih, shiftAmount_eq_zero_iff c _ _ _ (run_lower_bound c s f hf T _)]
-      exact hbal _ (hsp (T + i))
+/-- **Settling when every pair keeps coming back.** Let every pair of `pairs` always occur again,
+    with no bound on the wait; other pairs may be used in between, and the start is arbitrary. At
+    some time `T`, on which there is then no bound either, every pair `(u, v)` of `pairs` is
+    settled: `u` holds at most `c`, or at most one unit more than `v`. If no other pair is ever
+    used, the state does not change after `T`. -/
+theorem recurrent_run_settles {L : List ι} (hL : L.Nodup) (c : Nat) (s : Nat → ι × ι)
+    (hs : RunSupported L s) (f : ι → Nat) (pairs : List (ι × ι))
+    (hrec : ∀ t, ∀ e ∈ pairs, ∃ i, s (t + i) = e) :
+    ∃ T, (∀ e ∈ pairs, run c s f T e.1 ≤ c ∨ run c s f T e.1 ≤ run c s f T e.2 + 1) ∧
+      ((∀ t, s t ∈ pairs) → ∀ t, T ≤ t → run c s f t = run c s f T) := by
+  -- While some pair is unsettled, a productive step is still to come ...
+  have next : ∀ t, (∀ e ∈ pairs, run c s f t e.1 ≤ c ∨ run c s f t e.1 ≤ run c s f t e.2 + 1) ∨
+      ∃ t', productiveCount c s f t < productiveCount c s f t' := by
+    intro t
+    rcases forall_mem_or_exists
+      (fun e : ι × ι => run c s f t e.1 ≤ c ∨ run c s f t e.1 ≤ run c s f t e.2 + 1) pairs
+      with h | ⟨e, he, hbad⟩
+    · exact Or.inl h
+    · obtain ⟨i, hi⟩ := hrec t e he
+      refine Or.inr ⟨t + (i + 1), ?_⟩
+      have hmono := productiveCount_mono c s f t (i + 1)
+      by_cases hstall : productiveCount c s f (t + (i + 1)) = productiveCount c s f t
+      · exfalso
+        have h0 := unproductive_of_stall c s f t (i + 1) hstall (Nat.lt_succ_self i)
+        unfold stepAmount at h0
+        rw [run_const_of_stall c s f t (i + 1) hstall i (Nat.le_succ i), hi] at h0
+        exact hbad ((shiftAmount_eq_zero_iff_stuck_or_close c _ e.1 e.2).1 h0)
+      · omega
+  -- ... and at most `E / 2` steps are productive.
+  have key : ∀ b t, excessPotential L f / 2 ≤ productiveCount c s f t + b →
+      ∃ T, ∀ e ∈ pairs, run c s f T e.1 ≤ c ∨ run c s f T e.1 ≤ run c s f T e.2 + 1 := by
+    intro b
+    induction b with
+    | zero =>
+        intro t hb
+        rcases next t with h | ⟨t', h⟩
+        · exact ⟨t, h⟩
+        · have := productiveCount_le hL c s hs f t'
+          exact absurd h (by omega)
+    | succ b ih =>
+        intro t hb
+        rcases next t with h | ⟨t', h⟩
+        · exact ⟨t, h⟩
+        · exact ih t' (by omega)
+  obtain ⟨T, hT⟩ := key (excessPotential L f / 2) 0 (Nat.le_add_left _ _)
+  exact ⟨T, hT, fun hsp => run_stays_of_settled c s f T (fun t _ => hT _ (hsp t))⟩
+
+-- A step on another pair can unsettle a pair. With amounts (3, 2, 0) and floor 0 nothing moves from
+-- 0 to 1; a move from 1 to 2 gives (3, 1, 1), and then something does.
+example : shiftAmount 0 (fun i => if i = 0 then 3 else if i = 1 then 2 else 0) (0 : Nat) 1 = 0 ∧
+    [0, 1, 2].map (guardedShift 0 (fun i => if i = 0 then 3 else if i = 1 then 2 else 0) (1 : Nat) 2)
+      = [3, 1, 1] ∧
+    0 < shiftAmount 0
+      (guardedShift 0 (fun i => if i = 0 then 3 else if i = 1 then 2 else 0) (1 : Nat) 2) 0 1 := by
+  decide
+
+theorem fair_run_reaches_balanced {L : List ι} (hL : L.Nodup) (c : Nat) (s : Nat → ι × ι)
+    (hs : RunSupported L s) (f : ι → Nat) (hf : ∀ i ∈ L, c ≤ f i) (pairs : List (ι × ι)) (W : Nat)
+    (hW : ∀ t, ∀ e ∈ pairs, ∃ i, i < W ∧ s (t + i) = e) :
+    ∃ T, T ≤ excessPotential L f / 2 * W ∧
+      ∀ e ∈ pairs, run c s f T e.1 ≤ run c s f T e.2 + 1 := by
+  obtain ⟨T, hT, hset, _⟩ := windowed_run_settles hL c s hs f pairs W hW
+  refine ⟨T, hT, fun e he => ?_⟩
+  obtain ⟨i, _, hi⟩ := hW 0 e he
+  have h1 := hf e.2 (hi ▸ (hs (0 + i)).2)
+  have h2 := run_floor c s f e.2 T
+  rcases hset e he with h | h <;> omega
 
 end Runs
 
@@ -1762,10 +2274,9 @@ section Volume
 /-!
 ## Volume against moves
 
-`runVolume` is the total amount moved in the first `t` steps of a run and `runSqVolume` the
-sum of the squares of those amounts. The potential pays for the squares, and Cauchy–Schwarz
-turns that into a bound on the volume in terms of the number of productive steps:
-`2 · V² ≤ m · E(f)`, in any order of steps.
+`runVolume` is the total amount moved in the first `t` steps of a run and `runSqVolume` the sum of
+the squares of those amounts. The excess pays for the squares, and the Cauchy–Schwarz inequality
+over the productive steps turns that into a bound on the volume.
 -/
 
 variable {ι : Type u} [DecidableEq ι]
@@ -1773,15 +2284,72 @@ variable {ι : Type u} [DecidableEq ι]
 /-- Total amount moved in the first `t` steps. -/
 def runVolume (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) : Nat → Nat
   | 0 => 0
-  | t + 1 => runVolume c s f t + shiftAmount c (run c s f t) (s t).1 (s t).2
+  | t + 1 => runVolume c s f t + stepAmount c s f t
 
 /-- Sum of the squares of the amounts moved in the first `t` steps. -/
 def runSqVolume (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) : Nat → Nat
   | 0 => 0
-  | t + 1 => runSqVolume c s f t +
-      shiftAmount c (run c s f t) (s t).1 (s t).2 * shiftAmount c (run c s f t) (s t).1 (s t).2
+  | t + 1 => runSqVolume c s f t + stepAmount c s f t * stepAmount c s f t
 
-/-- A bounded shift of amount `d` lowers the quadratic potential by at least `2d²`. -/
+/-- The productive steps before time `t`, latest first. -/
+def productiveSteps (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) : Nat → List Nat
+  | 0 => []
+  | t + 1 =>
+      if 0 < stepAmount c s f t then t :: productiveSteps c s f t else productiveSteps c s f t
+
+theorem productiveSteps_succ_pos {c : Nat} {s : Nat → ι × ι} {f : ι → Nat} {t : Nat}
+    (h : 0 < stepAmount c s f t) :
+    productiveSteps c s f (t + 1) = t :: productiveSteps c s f t :=
+  if_pos' h
+
+theorem productiveSteps_succ_neg {c : Nat} {s : Nat → ι × ι} {f : ι → Nat} {t : Nat}
+    (h : ¬0 < stepAmount c s f t) :
+    productiveSteps c s f (t + 1) = productiveSteps c s f t :=
+  if_neg' h
+
+theorem mem_productiveSteps (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) (k : Nat) : ∀ t,
+    k ∈ productiveSteps c s f t ↔ k < t ∧ 0 < stepAmount c s f k
+  | 0 => ⟨fun h => (nomatch h), fun h => absurd h.1 (Nat.not_lt_zero k)⟩
+  | t + 1 => by
+      have ih := mem_productiveSteps c s f k t
+      by_cases hp : 0 < stepAmount c s f t
+      · rw [productiveSteps_succ_pos hp]
+        constructor
+        · intro h
+          rcases List.mem_cons.mp h with rfl | h'
+          · exact ⟨Nat.lt_succ_self _, hp⟩
+          · exact ⟨Nat.lt_succ_of_lt (ih.1 h').1, (ih.1 h').2⟩
+        · intro h
+          rcases Nat.lt_or_ge k t with hlt | hge
+          · exact List.mem_cons.mpr (Or.inr (ih.2 ⟨hlt, h.2⟩))
+          · exact List.mem_cons.mpr (Or.inl (Nat.le_antisymm (Nat.le_of_lt_succ h.1) hge))
+      · rw [productiveSteps_succ_neg hp]
+        constructor
+        · intro h
+          exact ⟨Nat.lt_succ_of_lt (ih.1 h).1, (ih.1 h).2⟩
+        · intro h
+          rcases Nat.lt_or_ge k t with hlt | hge
+          · exact ih.2 ⟨hlt, h.2⟩
+          · have hkt : k = t := Nat.le_antisymm (Nat.le_of_lt_succ h.1) hge
+            exact absurd (hkt ▸ h.2) hp
+
+-- The three counters are the length and the two sums over the productive steps.
+theorem productiveSteps_spec (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) : ∀ t,
+    (productiveSteps c s f t).length = productiveCount c s f t ∧
+      sumOver (productiveSteps c s f t) (stepAmount c s f) = runVolume c s f t ∧
+      sqSumOver (productiveSteps c s f t) (stepAmount c s f) = runSqVolume c s f t
+  | 0 => ⟨rfl, rfl, rfl⟩
+  | t + 1 => by
+      obtain ⟨h1, h2, h3⟩ := productiveSteps_spec c s f t
+      unfold productiveCount runVolume runSqVolume
+      by_cases hp : 0 < stepAmount c s f t
+      · rw [productiveSteps_succ_pos hp, List.length_cons, sumOver_cons, sqSumOver_cons, h1, h2, h3,
+          if_pos' hp]
+        exact ⟨rfl, Nat.add_comm _ _, Nat.add_comm _ _⟩
+      · have h0 : stepAmount c s f t = 0 := by omega
+        rw [productiveSteps_succ_neg hp, h1, h2, h3, if_neg' hp, h0]
+        exact ⟨rfl, rfl, rfl⟩
+
 theorem sqSumOver_guardedShift_add_sq {L : List ι} (hL : L.Nodup) (c : Nat) (f : ι → Nat)
     {u v : ι} (hu : u ∈ L) (hv : v ∈ L) :
     sqSumOver L (guardedShift c f u v) + 2 * (shiftAmount c f u v * shiftAmount c f u v) ≤
@@ -1798,246 +2366,185 @@ theorem sqSumOver_guardedShift_add_sq {L : List ι} (hL : L.Nodup) (c : Nat) (f 
     show sqSumOver L (shift f u v (shiftAmount c f u v)) + _ ≤ _
     omega
 
-/-- **Energy pays for squared volume.** In any order, the potential still held plus twice
-    the sum of squared amounts moved is at most the starting potential. -/
 theorem sqSumOver_run_add_runSqVolume {L : List ι} (hL : L.Nodup) (c : Nat) (s : Nat → ι × ι)
     (hs : RunSupported L s) (f : ι → Nat) :
     ∀ t, sqSumOver L (run c s f t) + 2 * runSqVolume c s f t ≤ sqSumOver L f
   | 0 => Nat.le_refl _
   | t + 1 => by
       have ih := sqSumOver_run_add_runSqVolume hL c s hs f t
-      have hstep := sqSumOver_guardedShift_add_sq hL c (run c s f t) (hs t).1 (hs t).2
-      show sqSumOver L (guardedShift c (run c s f t) (s t).1 (s t).2) +
-          2 * (runSqVolume c s f t + shiftAmount c (run c s f t) (s t).1 (s t).2 *
-            shiftAmount c (run c s f t) (s t).1 (s t).2) ≤ _
+      have hstep : sqSumOver L (run c s f (t + 1)) + 2 * (stepAmount c s f t * stepAmount c s f t) ≤
+          sqSumOver L (run c s f t) :=
+        sqSumOver_guardedShift_add_sq hL c (run c s f t) (hs t).1 (hs t).2
+      show sqSumOver L (run c s f (t + 1)) +
+          2 * (runSqVolume c s f t + stepAmount c s f t * stepAmount c s f t) ≤ _
       omega
 
-/-- The same bound for the excess potential. -/
-theorem two_runSqVolume_le_excessPotential {L : List ι} (hL : L.Nodup) (c : Nat)
+/-- **The excess pays for the squares.** In any order, the excess still left plus twice the sum of
+    the squares of the amounts moved is at most the starting excess. -/
+theorem excessPotential_run_add_runSqVolume {L : List ι} (hL : L.Nodup) (c : Nat)
     (s : Nat → ι × ι) (hs : RunSupported L s) (f : ι → Nat) (t : Nat) :
-    2 * runSqVolume c s f t ≤ excessPotential L f := by
+    excessPotential L (run c s f t) + 2 * runSqVolume c s f t ≤ excessPotential L f := by
   have h := sqSumOver_run_add_runSqVolume hL c s hs f t
-  have hM := sq_sumOver_div_le (run c s f t) L
-  rw [run_sumOver hL c s hs f t] at hM
-  unfold excessPotential
+  have he := excessPotential_add_sqSumOver (run_sumOver hL c s hs f t)
   omega
 
-/-- Weighted form: `2ab·V ≤ a²·m + b²·Q` for every pair of weights. -/
-theorem runVolume_weighted (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) (a b : Nat) :
-    ∀ t, 2 * (a * b * runVolume c s f t) ≤
-      a * a * productiveCount c s f t + b * b * runSqVolume c s f t
-  | 0 => Nat.le_refl _
-  | t + 1 => by
-      have ih := runVolume_weighted c s f a b t
-      show 2 * (a * b * (runVolume c s f t + shiftAmount c (run c s f t) (s t).1 (s t).2)) ≤
-        a * a * (productiveCount c s f t +
-          (if 0 < shiftAmount c (run c s f t) (s t).1 (s t).2 then 1 else 0)) +
-        b * b * (runSqVolume c s f t + shiftAmount c (run c s f t) (s t).1 (s t).2 *
-          shiftAmount c (run c s f t) (s t).1 (s t).2)
-      by_cases hPos : 0 < shiftAmount c (run c s f t) (s t).1 (s t).2
-      · rw [if_pos' hPos]
-        have h2 := two_mul_le_sq_add_sq a (b * shiftAmount c (run c s f t) (s t).1 (s t).2)
-        have e1 : b * shiftAmount c (run c s f t) (s t).1 (s t).2 *
-            (b * shiftAmount c (run c s f t) (s t).1 (s t).2) =
-            b * b * (shiftAmount c (run c s f t) (s t).1 (s t).2 *
-              shiftAmount c (run c s f t) (s t).1 (s t).2) := by
-          rw [Nat.mul_assoc, Nat.mul_assoc, Nat.mul_left_comm _ b]
-        have e2 : a * (b * shiftAmount c (run c s f t) (s t).1 (s t).2) =
-            a * b * shiftAmount c (run c s f t) (s t).1 (s t).2 := (Nat.mul_assoc _ _ _).symm
-        rw [e1, e2] at h2
-        simp only [Nat.mul_add, Nat.mul_one]
-        omega
-      · have h0 : shiftAmount c (run c s f t) (s t).1 (s t).2 = 0 := by omega
-        rw [if_neg' hPos, h0]
-        simpa only [Nat.add_zero, Nat.mul_zero] using ih
-
-/-- No productive step, no volume. -/
-theorem runVolume_eq_zero_of_productiveCount_eq_zero (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) :
-    ∀ t, productiveCount c s f t = 0 → runVolume c s f t = 0
-  | 0, _ => rfl
-  | t + 1, h => by
-      have hstep : productiveCount c s f (t + 1) = productiveCount c s f t +
-        (if 0 < shiftAmount c (run c s f t) (s t).1 (s t).2 then 1 else 0) := rfl
-      by_cases hPos : 0 < shiftAmount c (run c s f t) (s t).1 (s t).2
-      · rw [if_pos' hPos] at hstep
-        omega
-      · rw [if_neg' hPos] at hstep
-        have ih := runVolume_eq_zero_of_productiveCount_eq_zero c s f t (by omega)
-        show runVolume c s f t + shiftAmount c (run c s f t) (s t).1 (s t).2 = 0
-        omega
-
-/-- **Cauchy–Schwarz for a run.** `V² ≤ m · Q`. -/
+/-- The Cauchy–Schwarz inequality over the productive steps: `V² ≤ m · Σ d²`, where `m` productive
+    steps moved the amounts `d` and `V = Σ d`. -/
 theorem runVolume_sq_le (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) (t : Nat) :
     runVolume c s f t * runVolume c s f t ≤ productiveCount c s f t * runSqVolume c s f t := by
-  rcases Nat.eq_zero_or_pos (productiveCount c s f t) with hm | hm
-  · rw [runVolume_eq_zero_of_productiveCount_eq_zero c s f t hm, hm]
-    exact Nat.le_of_eq (by simp only [Nat.mul_zero, Nat.zero_mul])
-  · have h := runVolume_weighted c s f (runVolume c s f t) (productiveCount c s f t) t
-    -- 2·V·m·V ≤ V·V·m + m·m·Q, so m·(V·V) ≤ m·(m·Q)
-    have e1 : runVolume c s f t * productiveCount c s f t * runVolume c s f t =
-        productiveCount c s f t * (runVolume c s f t * runVolume c s f t) := by
-      rw [Nat.mul_comm (runVolume c s f t) (productiveCount c s f t), Nat.mul_assoc]
-    have e2 : runVolume c s f t * runVolume c s f t * productiveCount c s f t =
-        productiveCount c s f t * (runVolume c s f t * runVolume c s f t) := Nat.mul_comm _ _
-    have e3 : productiveCount c s f t * productiveCount c s f t * runSqVolume c s f t =
-        productiveCount c s f t * (productiveCount c s f t * runSqVolume c s f t) :=
-      Nat.mul_assoc _ _ _
-    rw [e1, e2, e3] at h
-    exact Nat.le_of_mul_le_mul_left (by omega) hm
+  obtain ⟨h1, h2, h3⟩ := productiveSteps_spec c s f t
+  rw [← h1, ← h2, ← h3]
+  exact sq_sumOver_le _ _
 
-/-- **Volume against moves.** In any order of steps, twice the square of the total amount
-    moved is at most the number of productive steps times the starting excess potential. -/
+/-- **Volume against moves.** In any order, `2V² ≤ m · E`: twice the square of the total amount
+    moved is at most the number of productive steps times the starting excess. -/
 theorem two_runVolume_sq_le {L : List ι} (hL : L.Nodup) (c : Nat) (s : Nat → ι × ι)
     (hs : RunSupported L s) (f : ι → Nat) (t : Nat) :
     2 * (runVolume c s f t * runVolume c s f t) ≤
       productiveCount c s f t * excessPotential L f := by
   have h1 := runVolume_sq_le c s f t
-  have h2 := two_runSqVolume_le_excessPotential hL c s hs f t
-  have h3 := Nat.mul_le_mul_left (productiveCount c s f t) h2
-  rw [← Nat.mul_assoc, Nat.mul_comm _ 2, Nat.mul_assoc] at h3
+  have h2 := excessPotential_run_add_runSqVolume hL c s hs f t
+  have h3 := Nat.mul_le_mul_left (productiveCount c s f t)
+    (Nat.le_trans (Nat.le_add_left _ _) h2)
+  rw [Nat.mul_left_comm] at h3
   omega
 
-/-- The bound is attained: one holder with `10`, one with `0`, one step moves `5`, and
-    `2 · 5² = 1 · 50`. -/
-theorem ex_runVolume_bound_attained :
+/-! ### When these bounds are equalities -/
+
+/-- `V² = m · Σ d²` exactly when all productive steps moved the same amount. -/
+theorem runVolume_sq_eq_iff (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) (t : Nat) :
+    runVolume c s f t * runVolume c s f t = productiveCount c s f t * runSqVolume c s f t ↔
+      ∀ j k, j < t → k < t → 0 < stepAmount c s f j → 0 < stepAmount c s f k →
+        stepAmount c s f j = stepAmount c s f k := by
+  obtain ⟨h1, h2, h3⟩ := productiveSteps_spec c s f t
+  rw [← h1, ← h2, ← h3, sq_sumOver_eq_iff]
+  constructor
+  · intro h j k hj hk hpj hpk
+    exact h j ((mem_productiveSteps c s f j t).2 ⟨hj, hpj⟩) k
+      ((mem_productiveSteps c s f k t).2 ⟨hk, hpk⟩)
+  · intro h j hj k hk
+    have hj' := (mem_productiveSteps c s f j t).1 hj
+    have hk' := (mem_productiveSteps c s f k t).1 hk
+    exact h j k hj'.1 hk'.1 hj'.2 hk'.2
+
+-- One guarded move spends exactly `2d²` when it moves nothing or leaves its two accounts equal.
+theorem sqSumOver_guardedShift_add_sq_eq_iff {L : List ι} (hL : L.Nodup) (c : Nat) (f : ι → Nat)
+    {u v : ι} (hu : u ∈ L) (hv : v ∈ L) :
+    sqSumOver L (guardedShift c f u v) + 2 * (shiftAmount c f u v * shiftAmount c f u v) =
+      sqSumOver L f ↔
+        (0 < shiftAmount c f u v → guardedShift c f u v u = guardedShift c f u v v) := by
+  by_cases huv : u = v
+  · subst huv
+    rw [guardedShift_self, shiftAmount_self]
+    exact ⟨fun _ _ => rfl, fun _ => rfl⟩
+  · have hAdd := sqSumOver_shift_add hL f hu hv huv (shiftAmount c f u v)
+    have hgap := two_shiftAmount_le_gap c f u v
+    have hId := sq_transfer (f u) (f v) (shiftAmount c f u v) (by omega)
+    have hassoc : 2 * shiftAmount c f u v * (f u - f v - shiftAmount c f u v) =
+        2 * (shiftAmount c f u v * (f u - f v - shiftAmount c f u v)) := Nat.mul_assoc 2 _ _
+    have hexact : sqSumOver L (guardedShift c f u v) +
+        2 * (shiftAmount c f u v * (f u - f v - shiftAmount c f u v)) = sqSumOver L f := by
+      show sqSumOver L (shift f u v (shiftAmount c f u v)) + _ = _
+      omega
+    rw [guardedShift_source, guardedShift_target c f huv]
+    constructor
+    · intro h hpos
+      have hmul : shiftAmount c f u v * (f u - f v - shiftAmount c f u v) =
+          shiftAmount c f u v * shiftAmount c f u v := by omega
+      have := Nat.eq_of_mul_eq_mul_left hpos hmul
+      omega
+    · intro h
+      rcases Nat.eq_zero_or_pos (shiftAmount c f u v) with h0 | hpos
+      · rw [h0, Nat.zero_mul] at hexact ⊢
+        exact hexact
+      · have he := h hpos
+        have hd : f u - f v - shiftAmount c f u v = shiftAmount c f u v := by omega
+        rw [hd] at hexact
+        exact hexact
+
+theorem sqSumOver_run_add_runSqVolume_eq_iff {L : List ι} (hL : L.Nodup) (c : Nat)
+    (s : Nat → ι × ι) (hs : RunSupported L s) (f : ι → Nat) : ∀ t,
+    sqSumOver L (run c s f t) + 2 * runSqVolume c s f t = sqSumOver L f ↔
+      ∀ k, k < t → 0 < stepAmount c s f k →
+        run c s f (k + 1) (s k).1 = run c s f (k + 1) (s k).2
+  | 0 => ⟨fun _ k hk => absurd hk (Nat.not_lt_zero k), fun _ => rfl⟩
+  | t + 1 => by
+      have ih := sqSumOver_run_add_runSqVolume_eq_iff hL c s hs f t
+      have hle := sqSumOver_run_add_runSqVolume hL c s hs f t
+      have hstep : sqSumOver L (run c s f (t + 1)) + 2 * (stepAmount c s f t * stepAmount c s f t) ≤
+          sqSumOver L (run c s f t) :=
+        sqSumOver_guardedShift_add_sq hL c (run c s f t) (hs t).1 (hs t).2
+      have hiff : sqSumOver L (run c s f (t + 1)) +
+          2 * (stepAmount c s f t * stepAmount c s f t) = sqSumOver L (run c s f t) ↔
+          (0 < stepAmount c s f t → run c s f (t + 1) (s t).1 = run c s f (t + 1) (s t).2) :=
+        sqSumOver_guardedShift_add_sq_eq_iff hL c (run c s f t) (hs t).1 (hs t).2
+      show sqSumOver L (run c s f (t + 1)) +
+          2 * (runSqVolume c s f t + stepAmount c s f t * stepAmount c s f t) = _ ↔ _
+      constructor
+      · intro h k hk hpos
+        rcases Nat.lt_or_ge k t with hlt | hge
+        · exact ih.1 (by omega) k hlt hpos
+        · have hkt : k = t := Nat.le_antisymm (Nat.le_of_lt_succ hk) hge
+          subst hkt
+          exact hiff.1 (by omega) hpos
+      · intro h
+        have h1 := ih.2 (fun k hk => h k (Nat.lt_succ_of_lt hk))
+        have h2 := hiff.2 (h t (Nat.lt_succ_self t))
+        omega
+
+/-- **When the volume bound is an equality.** `2V² = m · E` exactly when nothing moved, or all of
+    this holds: the productive steps all moved the same amount, each left its two accounts equal,
+    and at the end all accounts of `L` are equal. -/
+theorem two_runVolume_sq_eq_iff {L : List ι} (hL : L.Nodup) (c : Nat) (s : Nat → ι × ι)
+    (hs : RunSupported L s) (f : ι → Nat) (t : Nat) :
+    2 * (runVolume c s f t * runVolume c s f t) = productiveCount c s f t * excessPotential L f ↔
+      productiveCount c s f t = 0 ∨
+        ((∀ j k, j < t → k < t → 0 < stepAmount c s f j → 0 < stepAmount c s f k →
+            stepAmount c s f j = stepAmount c s f k) ∧
+          (∀ k, k < t → 0 < stepAmount c s f k →
+            run c s f (k + 1) (s k).1 = run c s f (k + 1) (s k).2) ∧
+          ∀ i ∈ L, ∀ j ∈ L, run c s f t i = run c s f t j) := by
+  have hcs := runVolume_sq_le c s f t
+  have hpay := excessPotential_run_add_runSqVolume hL c s hs f t
+  have hdiff := excessPotential_add_sqSumOver (run_sumOver hL c s hs f t)
+  rw [← runVolume_sq_eq_iff, ← sqSumOver_run_add_runSqVolume_eq_iff hL c s hs f t,
+    ← excessPotential_eq_zero_iff]
+  rcases Nat.eq_zero_or_pos (productiveCount c s f t) with hm | hm
+  · constructor
+    · intro _
+      exact Or.inl hm
+    · intro _
+      rw [hm, Nat.zero_mul] at hcs ⊢
+      omega
+  · have hmul := Nat.mul_le_mul_left (productiveCount c s f t) hpay
+    rw [Nat.mul_add, Nat.mul_left_comm _ 2] at hmul
+    constructor
+    · intro h
+      have h0 : productiveCount c s f t * excessPotential L (run c s f t) = 0 := by omega
+      have h1 : excessPotential L (run c s f t) = 0 := by
+        rcases Nat.mul_eq_zero.mp h0 with hz | hz
+        · omega
+        · exact hz
+      have h2 : productiveCount c s f t * (2 * runSqVolume c s f t) =
+          productiveCount c s f t * excessPotential L f := by
+        rw [Nat.mul_left_comm]
+        omega
+      have h3 := Nat.eq_of_mul_eq_mul_left hm h2
+      exact Or.inr ⟨by omega, by omega, h1⟩
+    · intro h
+      rcases h with h | ⟨h1, h2, h3⟩
+      · omega
+      · have h4 : excessPotential L f = 2 * runSqVolume c s f t := by omega
+        rw [h4, h1, Nat.mul_left_comm]
+
+-- One holder with 10, one with 0, one step moving 5: `2 · 5² = 1 · 50`, an equality.
+example :
     2 * (runVolume 0 (fun _ => (true, false)) (fun b => if b then 10 else 0) 1 *
       runVolume 0 (fun _ => (true, false)) (fun b => if b then 10 else 0) 1) =
     productiveCount 0 (fun _ => (true, false)) (fun b => if b then 10 else 0) 1 *
       excessPotential [true, false] (fun b => if b then 10 else 0) := by decide
 
 end Volume
-
-section VolumeEquality
-
-variable {ι : Type u} [DecidableEq ι]
-
-/-!
-## When the volume bound is tight
-
-`runVolume_sq_le` says `V² ≤ m · Σd²`. Equality holds exactly when every productive step
-moved the mean amount, `m · d_k = V`, which is to say when they all moved the same amount.
--/
-
-/-- The amount moved at step `k` of a run. -/
-def stepAmount (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) (k : Nat) : Nat :=
-  shiftAmount c (run c s f k) (s k).1 (s k).2
-
-theorem runVolume_succ (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) (t : Nat) :
-    runVolume c s f (t + 1) = runVolume c s f t + stepAmount c s f t := rfl
-
-theorem runSqVolume_succ (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) (t : Nat) :
-    runSqVolume c s f (t + 1) =
-      runSqVolume c s f t + stepAmount c s f t * stepAmount c s f t := rfl
-
-theorem productiveCount_succ (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) (t : Nat) :
-    productiveCount c s f (t + 1) =
-      productiveCount c s f t + (if 0 < stepAmount c s f t then 1 else 0) := rfl
-
-/-- `x² + y² ≤ 2xy` forces `x = y`. -/
-theorem eq_of_sq_add_sq_le (x y : Nat) (h : x * x + y * y ≤ 2 * (x * y)) : x = y := by
-  rcases Nat.le_total x y with hxy | hxy
-  · obtain ⟨r, rfl⟩ := Nat.exists_eq_add_of_le hxy
-    have e1 : (x + r) * (x + r) = x * x + 2 * (x * r) + r * r := by
-      simp only [Nat.add_mul, Nat.mul_add, Nat.mul_comm r x]
-      omega
-    have e2 : x * (x + r) = x * x + x * r := Nat.mul_add _ _ _
-    rw [e1, e2] at h
-    rcases Nat.eq_zero_or_pos r with h0 | hp
-    · omega
-    · have := Nat.mul_pos hp hp
-      omega
-  · obtain ⟨r, rfl⟩ := Nat.exists_eq_add_of_le hxy
-    have e1 : (y + r) * (y + r) = y * y + 2 * (y * r) + r * r := by
-      simp only [Nat.add_mul, Nat.mul_add, Nat.mul_comm r y]
-      omega
-    have e2 : (y + r) * y = y * y + y * r := by
-      rw [Nat.add_mul, Nat.mul_comm r y]
-    rw [e1, e2] at h
-    rcases Nat.eq_zero_or_pos r with h0 | hp
-    · omega
-    · have := Nat.mul_pos hp hp
-      omega
-
-/-- The weighted bound with one productive step's own slack kept on the left. -/
-theorem runVolume_weighted_slack (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) (A B : Nat) :
-    ∀ t k, k < t → 0 < stepAmount c s f k →
-      2 * (A * B * runVolume c s f t) +
-          (A * A + B * stepAmount c s f k * (B * stepAmount c s f k)) ≤
-        A * A * productiveCount c s f t + B * B * runSqVolume c s f t +
-          2 * (A * (B * stepAmount c s f k))
-  | 0, k, hk, _ => absurd hk (Nat.not_lt_zero k)
-  | t + 1, k, hk, hpos => by
-      rw [runVolume_succ, runSqVolume_succ, productiveCount_succ]
-      have hw := runVolume_weighted c s f A B t
-      have e1 : ∀ d : Nat, B * d * (B * d) = B * B * (d * d) := by
-        intro d
-        rw [Nat.mul_assoc, Nat.mul_assoc, Nat.mul_left_comm _ B]
-      have e2 : ∀ d : Nat, A * (B * d) = A * B * d := fun d => (Nat.mul_assoc _ _ _).symm
-      by_cases hkt : k = t
-      · rw [hkt] at hpos ⊢
-        rw [if_pos' hpos, e1, e2]
-        simp only [Nat.mul_add, Nat.mul_one]
-        omega
-      · have ih := runVolume_weighted_slack c s f A B t k (by omega) hpos
-        by_cases hPos : 0 < stepAmount c s f t
-        · rw [if_pos' hPos]
-          have h2 := two_mul_le_sq_add_sq A (B * stepAmount c s f t)
-          rw [e1, e2] at h2
-          simp only [Nat.mul_add, Nat.mul_one]
-          omega
-        · have h0 : stepAmount c s f t = 0 := by omega
-          rw [if_neg' hPos, h0]
-          simpa only [Nat.add_zero, Nat.mul_zero] using ih
-
-/-- If the Cauchy–Schwarz bound is met, every productive step moved the mean amount:
-    `m · d_k = V`. -/
-theorem stepAmount_eq_of_runVolume_sq_eq (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) (t : Nat)
-    (h : runVolume c s f t * runVolume c s f t =
-      productiveCount c s f t * runSqVolume c s f t)
-    {k : Nat} (hk : k < t) (hpos : 0 < stepAmount c s f k) :
-    productiveCount c s f t * stepAmount c s f k = runVolume c s f t := by
-  have hs := runVolume_weighted_slack c s f (runVolume c s f t) (productiveCount c s f t)
-    t k hk hpos
-  have e1 : runVolume c s f t * runVolume c s f t * productiveCount c s f t =
-      productiveCount c s f t * (runVolume c s f t * runVolume c s f t) := Nat.mul_comm _ _
-  have e2 : productiveCount c s f t * productiveCount c s f t * runSqVolume c s f t =
-      productiveCount c s f t * (productiveCount c s f t * runSqVolume c s f t) :=
-    Nat.mul_assoc _ _ _
-  have e3 : runVolume c s f t * productiveCount c s f t * runVolume c s f t =
-      productiveCount c s f t * (runVolume c s f t * runVolume c s f t) := by
-    rw [Nat.mul_comm (runVolume c s f t) (productiveCount c s f t), Nat.mul_assoc]
-  rw [e1, e2, ← h, e3] at hs
-  exact (eq_of_sq_add_sq_le _ _ (by omega)).symm
-
-/-- If every productive step satisfies `M · d_k = W`, then `W · V = M · Σd²`. -/
-theorem runVolume_mul_eq_of_uniform (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) (M W : Nat) :
-    ∀ t, (∀ k, k < t → 0 < stepAmount c s f k → M * stepAmount c s f k = W) →
-      W * runVolume c s f t = M * runSqVolume c s f t
-  | 0, _ => by
-      show W * 0 = M * 0
-      rw [Nat.mul_zero, Nat.mul_zero]
-  | t + 1, h => by
-      have ih := runVolume_mul_eq_of_uniform c s f M W t (fun k hk => h k (by omega))
-      rw [runVolume_succ, runSqVolume_succ, Nat.mul_add, Nat.mul_add, ih]
-      by_cases hPos : 0 < stepAmount c s f t
-      · have hk := h t (by omega) hPos
-        rw [← hk, Nat.mul_assoc]
-      · have h0 : stepAmount c s f t = 0 := by omega
-        simp only [h0, Nat.mul_zero]
-
-/-- **When the bound is tight.** `V² = m · Σd²` exactly when every productive step moved the
-    mean amount, `m · d_k = V`: that is, when all productive steps moved the same amount. -/
-theorem runVolume_sq_eq_iff (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) (t : Nat) :
-    runVolume c s f t * runVolume c s f t = productiveCount c s f t * runSqVolume c s f t ↔
-      ∀ k, k < t → 0 < stepAmount c s f k →
-        productiveCount c s f t * stepAmount c s f k = runVolume c s f t := by
-  constructor
-  · intro h k hk hpos
-    exact stepAmount_eq_of_runVolume_sq_eq c s f t h hk hpos
-  · intro h
-    exact runVolume_mul_eq_of_uniform c s f _ _ t h
-
-end VolumeEquality
 
 end CosmicCovenant.Abstract
 
@@ -2046,18 +2553,33 @@ end CosmicCovenant.Abstract
 -- ============================================================================
 
 /-!
-# Outcome profile and minimal potential on complete schedules
+# Where a complete schedule ends
 
-A schedule is **complete** on `L` if it contains every ordered pair of distinct listed
-indices. Write `S = Σ f` and `n = |L|`.
+A schedule is **complete** on `L` if it contains every ordered pair of distinct accounts of `L`.
+Write `S` for the total on `L`, `n` for the number of accounts, and `E` for the starting excess.
+On a complete schedule, from any start:
 
-* A state whose values are pairwise within one unit takes only the values `S / n` and
-  `S / n + 1`, with exactly `S % n` indices at the upper value (`profile_of_close`).
-* Such a state minimises `Σ f²` among all states with the same total
-  (`sqSumOver_le_of_profile`, via the bracket inequality `(2q+1)x ≤ x² + q(q+1)`).
-* The number of indices holding any value `v` is a function of `(n, S, v)` alone
-  (`countVal_eq`). Fixed points of complete schedules therefore have the same profile
-  whatever the order of the schedule or the labelling of indices.
+* if `n · c ≤ S`, then after `E / 2` sweeps or more each account holds `S / n` or `S / n + 1`, and
+  exactly `S % n` of them hold the larger amount (`sweep_reaches_profile`). The counts are the same
+  if the pairs come up in any other order, as long as each keeps coming back
+  (`recurrent_run_reaches_profile`);
+* if `S < n · c`, everyone ends at or below `c` (`sweep_short_total`);
+* so sharing alone brings everyone to the floor exactly when `n · c ≤ S`
+  (`sweep_reaches_floor_iff`).
+
+How many accounts end with the larger amount depends on `S` and `n` alone, not on the order of the
+schedule or the names of the accounts. Which accounts do can depend on the order.
+
+The states whose amounts are pairwise within one unit are exactly those with the least `Σ f²` for
+their total (`sqSumOver_minimal_iff`).
+
+**Credits.** The end state in the first point is the *quantized consensus distribution* of Kashyap,
+Başar and Srikant (Automatica 43, 1192, 2007, Section 1.2, equation (1)): every value is `L` or
+`L + 1`, with the total kept. In their setting, without a floor, a move across a gap of `2` or more
+lowers the sum `V` of squared deviations from the mean by at least `2` (Lemma 5), so there are at
+most `(V - Vmin) / 2` such moves (Appendix B). That the most even whole numbers have the least sum
+of squares is standard. The floor `c` is a small addition, and the condition `n · c ≤ S` is a
+counting argument.
 -/
 
 
@@ -2075,88 +2597,41 @@ def Complete (L : List ι) (pairs : List (ι × ι)) : Prop :=
 def countVal (L : List ι) (f : ι → Nat) (v : Nat) : Nat :=
   sumOver L (fun i => if f i = v then 1 else 0)
 
-theorem exists_min (f : ι → Nat) : ∀ L : List ι, L ≠ [] → ∃ i0 ∈ L, ∀ i ∈ L, f i0 ≤ f i
-  | [], h => absurd rfl h
-  | [x], _ => ⟨x, List.mem_cons.mpr (Or.inl rfl), fun i hi => by
-      rcases List.mem_cons.mp hi with rfl | h
-      · exact Nat.le_refl _
-      · exact nomatch h⟩
-  | x :: y :: ys, _ => by
-      obtain ⟨m, hm, hmin⟩ := exists_min f (y :: ys) (List.cons_ne_nil y ys)
-      by_cases hx : f x ≤ f m
-      · refine ⟨x, List.mem_cons.mpr (Or.inl rfl), fun i hi => ?_⟩
-        rcases List.mem_cons.mp hi with rfl | h
-        · exact Nat.le_refl _
-        · exact Nat.le_trans hx (hmin i h)
-      · refine ⟨m, List.mem_cons.mpr (Or.inr hm), fun i hi => ?_⟩
-        rcases List.mem_cons.mp hi with rfl | h
-        · exact Nat.le_of_lt (Nat.lt_of_not_le hx)
-        · exact hmin i h
-
-theorem length_pos_of_ne_nil : ∀ {L : List ι}, L ≠ [] → 0 < L.length
-  | [], h => absurd rfl h
-  | _ :: _, _ => Nat.succ_pos _
-
-theorem le_sumOver_of_mem (g : ι → Nat) : ∀ {L : List ι} {i : ι}, i ∈ L → g i ≤ sumOver L g
-  | [], _, h => nomatch h
-  | x :: rest, i, h => by
-      rw [sumOver_cons]
-      rcases List.mem_cons.mp h with rfl | h'
-      · exact Nat.le_add_right _ _
-      · have := le_sumOver_of_mem g h'
-        omega
-
-theorem sumOver_le_length (g : ι → Nat) : ∀ L : List ι, (∀ i ∈ L, g i ≤ 1) →
-    sumOver L g ≤ L.length
-  | [], _ => Nat.le_refl 0
-  | x :: rest, hg => by
-      rw [sumOver_cons, List.length_cons]
-      have h1 := hg x (List.mem_cons.mpr (Or.inl rfl))
-      have h2 := sumOver_le_length g rest (fun i hi => hg i (List.mem_cons.mpr (Or.inr hi)))
-      omega
-
-theorem sumOver_lt_length (g : ι → Nat) : ∀ L : List ι, (∀ i ∈ L, g i ≤ 1) →
-    ∀ i0 ∈ L, g i0 = 0 → sumOver L g < L.length
-  | [], _, _, h, _ => nomatch h
-  | x :: rest, hg, i0, hi0, h0 => by
-      rw [sumOver_cons, List.length_cons]
-      have hrest : ∀ i ∈ rest, g i ≤ 1 := fun i hi => hg i (List.mem_cons.mpr (Or.inr hi))
-      rcases List.mem_cons.mp hi0 with rfl | h'
-      · have := sumOver_le_length g rest hrest
-        omega
-      · have := sumOver_lt_length g rest hrest i0 h' h0
-        have := hg x (List.mem_cons.mpr (Or.inl rfl))
-        omega
-
-/-- **Profile.** If the values on a nonempty `L` are pairwise within one unit, every value is
-    `S / n` or `S / n + 1`, and the total excess over `S / n` is `S % n`. -/
-theorem profile_of_close (f : ι → Nat) (L : List ι) (hne : L ≠ [])
-    (hclose : ∀ i ∈ L, ∀ j ∈ L, f i ≤ f j + 1) :
+theorem profile_of_close (f : ι → Nat) : ∀ L : List ι,
+    (∀ i ∈ L, ∀ j ∈ L, f i ≤ f j + 1) →
     (∀ i ∈ L, f i = sumOver L f / L.length ∨ f i = sumOver L f / L.length + 1) ∧
-      sumOver L (fun i => f i - sumOver L f / L.length) = sumOver L f % L.length := by
-  obtain ⟨i0, hi0, hmin⟩ := exists_min f L hne
-  have hn := length_pos_of_ne_nil hne
-  have hS : sumOver L f = L.length * f i0 + sumOver L (fun i => f i - f i0) := by
-    have h : sumOver L f = sumOver L (fun i => f i0 + (f i - f i0)) :=
-      sumOver_congr L (fun i hi => by have := hmin i hi; omega)
-    rw [h, sumOver_add, sumOver_const]
-  have hr : sumOver L (fun i => f i - f i0) < L.length :=
-    sumOver_lt_length _ L (fun i hi => by have := hclose i hi i0 hi0; omega) i0 hi0
-      (Nat.sub_self _)
-  have hq : sumOver L f / L.length = f i0 := by
-    rw [hS, Nat.add_comm, Nat.add_mul_div_left _ _ hn, Nat.div_eq_of_lt hr, Nat.zero_add]
-  have hrem : sumOver L f % L.length = sumOver L (fun i => f i - f i0) := by
-    rw [hS, Nat.add_comm, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hr]
-  rw [hq, hrem]
-  refine ⟨fun i hi => ?_, rfl⟩
-  have h1 := hmin i hi
-  have h2 := hclose i hi i0 hi0
-  rcases Nat.lt_or_ge (f i0) (f i) with h | h
-  · exact Or.inr (by omega)
-  · exact Or.inl (by omega)
+      sumOver L (fun i => f i - sumOver L f / L.length) = sumOver L f % L.length
+  | [], _ => ⟨fun _ hi => (nomatch hi), rfl⟩
+  | x :: rest, hclose => by
+      obtain ⟨i0, hi0, hmin⟩ := exists_min f (x :: rest) (List.cons_ne_nil x rest)
+      generalize hM : x :: rest = L at *
+      have hn : 0 < L.length := length_pos_of_mem hi0
+      have hS : sumOver L f = L.length * f i0 + sumOver L (fun i => f i - f i0) := by
+        rw [← sumOver_const, ← sumOver_add]
+        exact sumOver_congr L (fun i hi => by
+          have := hmin i hi
+          omega)
+      have hr : sumOver L (fun i => f i - f i0) < L.length := by
+        have h := sumOver_lt_length_mul (g := fun i => f i - f i0) (B := 1)
+          (fun i hi => by
+            have := hclose i hi i0 hi0
+            show f i - f i0 ≤ 1
+            omega) hi0 (by
+            show f i0 - f i0 < 1
+            omega)
+        rwa [Nat.mul_one] at h
+      have hq : sumOver L f / L.length = f i0 := by
+        rw [hS, Nat.add_comm, Nat.add_mul_div_left _ _ hn, Nat.div_eq_of_lt hr, Nat.zero_add]
+      have hrem : sumOver L f % L.length = sumOver L (fun i => f i - f i0) := by
+        rw [hS, Nat.add_comm, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hr]
+      rw [hq, hrem]
+      refine ⟨fun i hi => ?_, rfl⟩
+      have h1 := hmin i hi
+      have h2 := hclose i hi i0 hi0
+      rcases Nat.lt_or_ge (f i0) (f i) with h | h
+      · exact Or.inr (by omega)
+      · exact Or.inl (by omega)
 
-/-- **Counts.** If every value is `q` or `q + 1` and the total excess over `q` is `r`, then
-    exactly `r` indices hold `q + 1`, exactly `n - r` hold `q`, and none holds anything else. -/
 theorem countVal_eq (f : ι → Nat) (L : List ι) (q : Nat)
     (hvals : ∀ i ∈ L, f i = q ∨ f i = q + 1) (v : Nat) :
     countVal L f v =
@@ -2186,7 +2661,19 @@ theorem countVal_eq (f : ι → Nat) (L : List ι) (q : Nat)
         rcases hvals i hi with h | h <;> (rw [h]; split <;> omega)
       rw [h, sumOver_zero]
 
-/-- Summed bracket inequality: `(2q+1) Σ g ≤ Σ g² + n q(q+1)` for every `g`. -/
+/-- **Counts.** If the amounts of the `n` accounts of `L` are pairwise within one unit and `S` is
+    their total, then exactly `S % n` accounts hold `S / n + 1`, the other `n - S % n` hold `S / n`,
+    and none holds anything else. -/
+theorem countVal_of_close (f : ι → Nat) (L : List ι)
+    (hclose : ∀ i ∈ L, ∀ j ∈ L, f i ≤ f j + 1) (v : Nat) :
+    countVal L f v =
+      if v = sumOver L f / L.length + 1 then sumOver L f % L.length
+      else if v = sumOver L f / L.length then L.length - sumOver L f % L.length
+      else 0 := by
+  obtain ⟨hv, hr⟩ := profile_of_close f L hclose
+  rw [countVal_eq f L _ hv v, hr]
+
+-- Summed bracket inequality: `(2q+1) Σ g ≤ Σ g² + n q(q+1)` for every `g` ...
 theorem bracket_sumOver_le (q : Nat) (g : ι → Nat) : ∀ L : List ι,
     (2 * q + 1) * sumOver L g ≤ sqSumOver L g + L.length * (q * (q + 1))
   | [] => by
@@ -2199,7 +2686,7 @@ theorem bracket_sumOver_le (q : Nat) (g : ι → Nat) : ∀ L : List ι,
       have hb := bracket_le q (g y)
       omega
 
-/-- ... with equality when every value is `q` or `q + 1`. -/
+-- ... with equality when every value is `q` or `q + 1`.
 theorem bracket_sumOver_eq (q : Nat) (f : ι → Nat) : ∀ L : List ι,
     (∀ i ∈ L, f i = q ∨ f i = q + 1) →
     (2 * q + 1) * sumOver L f = sqSumOver L f + L.length * (q * (q + 1))
@@ -2213,52 +2700,140 @@ theorem bracket_sumOver_eq (q : Nat) (f : ι → Nat) : ∀ L : List ι,
       have hb := bracket_eq q (f y) (hvals y (List.mem_cons.mpr (Or.inl rfl)))
       omega
 
-/-- **Minimality.** A state with values in `{q, q + 1}` has the least `Σ f²` among all states
-    with the same total. -/
-theorem sqSumOver_le_of_profile (q : Nat) (f g : ι → Nat) (L : List ι)
-    (hvals : ∀ i ∈ L, f i = q ∨ f i = q + 1) (hsum : sumOver L g = sumOver L f) :
-    sqSumOver L f ≤ sqSumOver L g := by
-  have h1 := bracket_sumOver_eq q f L hvals
-  have h2 := bracket_sumOver_le q g L
-  rw [hsum] at h2
-  omega
-
 variable [DecidableEq ι]
 
-theorem close_of_complete {L : List ι} {pairs : List (ι × ι)} (hC : Complete L pairs)
-    {f : ι → Nat} (hb : ∀ e ∈ pairs, f e.1 ≤ f e.2 + 1) :
-    ∀ i ∈ L, ∀ j ∈ L, f i ≤ f j + 1 := by
-  intro i hi j hj
-  by_cases hij : i = j
-  · rw [hij]
-    exact Nat.le_succ _
-  · exact hb (i, j) (hC i hi j hj hij)
+/-- **Least sum of squares.** Among all states with the same total on `L`, `f` has the least `Σ f²`
+    exactly when its amounts on `L` are pairwise within one unit. -/
+theorem sqSumOver_minimal_iff {L : List ι} (hL : L.Nodup) (f : ι → Nat) :
+    (∀ g : ι → Nat, sumOver L g = sumOver L f → sqSumOver L f ≤ sqSumOver L g) ↔
+      ∀ i ∈ L, ∀ j ∈ L, f i ≤ f j + 1 := by
+  constructor
+  · -- If `i` is two or more ahead of `j`, a move from `i` to `j` lowers the sum of squares.
+    intro hmin i hi j hj
+    rcases Nat.lt_or_ge (f j + 1) (f i) with hlt | hge
+    · exfalso
+      have hm := hmin (guardedShift 0 f i j) (sumOver_guardedShift hL 0 f hi hj)
+      rcases guardedShift_drop_or_eq hL 0 f hi hj with h | h
+      · omega
+      · have h0 := (guardedShift_eq_self_iff 0 f i j).1 h
+        have := (shiftAmount_eq_zero_iff 0 f i j (Nat.zero_le _)).1 h0
+        omega
+    · exact hge
+  · intro hclose g hg
+    have h1 := bracket_sumOver_eq _ f L (profile_of_close f L hclose).1
+    have h2 := bracket_sumOver_le (sumOver L f / L.length) g L
+    rw [hg] at h2
+    omega
 
-/-- **Outcome profile.** Iterated sweeps over a complete schedule reach, within half the excess
-    potential, a state that takes only the values `S / n` and `S / n + 1` (exactly `S % n`
-    indices at the upper value) and minimises `Σ f²` among states with the same total. The
-    values `S = Σ f` and `n = |L|` do not depend on the order of the schedule or on the
-    labelling of indices, so neither does this profile. -/
-theorem sweep_reaches_profile {L : List ι} (hL : L.Nodup) (hne : L ≠ []) (c : Nat)
-    (pairs : List (ι × ι)) (hS : Supported L pairs) (hC : Complete L pairs) (f : ι → Nat)
-    (hf : ∀ i, c ≤ f i) :
-    ∃ k, k ≤ excessPotential L f / 2 ∧
-      (∀ i ∈ L, iter (sweep c pairs) k f i = sumOver L f / L.length ∨
+/-! ## Settled states of a complete schedule -/
+
+theorem walks_of_complete {L : List ι} {pairs : List (ι × ι)} (hC : Complete L pairs) :
+    ∀ i ∈ L, ∀ k ∈ L, ∃ n, n ≤ 1 ∧ Walk pairs i k n := by
+  intro i hi k hk
+  by_cases hik : i = k
+  · rw [hik]
+    exact ⟨0, Nat.zero_le _, Walk.refl k⟩
+  · exact ⟨1, Nat.le_refl _, Walk.step (hC i hi k hk hik) (Walk.refl k)⟩
+
+-- With `n · c ≤ S`, the amounts in a settled state are pairwise within one unit ...
+theorem close_of_complete {L : List ι} {pairs : List (ι × ι)} (hC : Complete L pairs) {c : Nat}
+    {f : ι → Nat} (hb : ∀ e ∈ pairs, f e.1 ≤ c ∨ f e.1 ≤ f e.2 + 1)
+    (hT : L.length * c ≤ sumOver L f) : ∀ i ∈ L, ∀ j ∈ L, f i ≤ f j + 1 :=
+  spread_le_of_walks hb (floor_of_walks (D := 1) hb (walks_of_complete hC) hT)
+    (walks_of_complete hC)
+
+-- ... and with `S < n · c` nobody holds more than `c`.
+theorem le_floor_of_complete {L : List ι} {pairs : List (ι × ι)} (hC : Complete L pairs) {c : Nat}
+    {f : ι → Nat} (hb : ∀ e ∈ pairs, f e.1 ≤ c ∨ f e.1 ≤ f e.2 + 1)
+    (hT : sumOver L f < L.length * c) : ∀ i ∈ L, f i ≤ c := by
+  rcases forall_mem_or_exists (fun i => c ≤ f i) L with h | ⟨k, hk, hlt⟩
+  · have := length_mul_le_sumOver h
+    exact absurd hT (by omega)
+  · intro i hi
+    obtain ⟨n, hn, w⟩ := walks_of_complete hC i hi k hk
+    rcases w.spread hb with h | h <;> omega
+
+/-! ## Repeated sweeps of a complete schedule -/
+
+theorem sweep_reaches_close {L : List ι} (hL : L.Nodup) (c : Nat) (pairs : List (ι × ι))
+    (hS : Supported L pairs) (hC : Complete L pairs) (f : ι → Nat)
+    (hT : L.length * c ≤ sumOver L f) {k : Nat} (hk : excessPotential L f / 2 ≤ k) :
+    ∀ i ∈ L, ∀ j ∈ L, iter (sweep c pairs) k f i ≤ iter (sweep c pairs) k f j + 1 :=
+  close_of_complete hC
+    ((sweep_eq_self_iff_stuck_or_close c pairs _).1 (sweep_settled_from hL c pairs hS f hk))
+    (by rwa [iter_sweep_sumOver hL c pairs hS])
+
+/-- **Outcome on a complete schedule.** Let the total `S` on the `n` accounts of `L` be at least
+    `n · c`; the start is otherwise arbitrary, and accounts may begin below the floor. After `E / 2`
+    sweeps or more, each account holds `S / n` or `S / n + 1`, and exactly `S % n` of them hold the
+    larger amount. (By `sweep_settled_from` the state itself no longer changes.) -/
+theorem sweep_reaches_profile {L : List ι} (hL : L.Nodup) (c : Nat) (pairs : List (ι × ι))
+    (hS : Supported L pairs) (hC : Complete L pairs) (f : ι → Nat)
+    (hT : L.length * c ≤ sumOver L f) {k : Nat} (hk : excessPotential L f / 2 ≤ k) :
+    (∀ i ∈ L, iter (sweep c pairs) k f i = sumOver L f / L.length ∨
         iter (sweep c pairs) k f i = sumOver L f / L.length + 1) ∧
-      sumOver L (fun i => iter (sweep c pairs) k f i - sumOver L f / L.length) =
-        sumOver L f % L.length ∧
-      ∀ g : ι → Nat, sumOver L g = sumOver L f →
-        sqSumOver L (iter (sweep c pairs) k f) ≤ sqSumOver L g := by
-  obtain ⟨k, hk, hfix⟩ := sweep_stabilises_excess hL c pairs hS f
-  have hfk := iter_preserves (sweep c pairs) (fun g => ∀ i, c ≤ g i)
-    (sweep_lower_bound c pairs) k f hf
-  have hsumk : sumOver L (iter (sweep c pairs) k f) = sumOver L f :=
-    iter_conserves (sweep c pairs) (sumOver L) (sweep_sumOver hL c pairs hS) k f
-  have hbal := (sweep_eq_self_iff_balanced hL c pairs hS _ hfk).1 hfix
-  have hprof := profile_of_close _ L hne (close_of_complete hC hbal)
-  rw [hsumk] at hprof
-  refine ⟨k, hk, hprof.1, hprof.2, fun g hg => ?_⟩
-  exact sqSumOver_le_of_profile _ _ g L hprof.1 (hg.trans hsumk.symm)
+      countVal L (iter (sweep c pairs) k f) (sumOver L f / L.length + 1) =
+        sumOver L f % L.length := by
+  have hclose := sweep_reaches_close hL c pairs hS hC f hT hk
+  have hv := (profile_of_close _ L hclose).1
+  have hn := countVal_of_close _ L hclose (sumOver L f / L.length + 1)
+  rw [iter_sweep_sumOver hL c pairs hS] at hv hn
+  rw [if_pos' rfl] at hn
+  exact ⟨hv, hn⟩
+
+/-- **Sharing alone brings everyone to the floor exactly when there is enough.** On a complete
+    schedule, from any start, some number of sweeps brings every account of `L` to at least `c` if
+    and only if the total is at least `n · c`. (Then `E / 2` sweeps do, and by `sweep_floor`
+    everyone stays there.) -/
+theorem sweep_reaches_floor_iff {L : List ι} (hL : L.Nodup) (c : Nat) (pairs : List (ι × ι))
+    (hS : Supported L pairs) (hC : Complete L pairs) (f : ι → Nat) :
+    (∃ k, ∀ i ∈ L, c ≤ iter (sweep c pairs) k f i) ↔ L.length * c ≤ sumOver L f := by
+  constructor
+  · rintro ⟨k, hk⟩
+    have h := length_mul_le_sumOver hk
+    rwa [iter_sweep_sumOver hL c pairs hS] at h
+  · intro hT
+    exact ⟨excessPotential L f / 2, (sweep_reaches_floor_of_total hL c pairs hS f 1
+      (walks_of_complete hC) hT (Nat.le_refl _)).1⟩
+
+/-- **When there is not enough, nobody ends above the floor.** On a complete schedule, if the total
+    on the `n` accounts of `L` is less than `n · c`, each of them holds at most `c` after `E / 2`
+    sweeps or more. -/
+theorem sweep_short_total {L : List ι} (hL : L.Nodup) (c : Nat) (pairs : List (ι × ι))
+    (hS : Supported L pairs) (hC : Complete L pairs) (f : ι → Nat)
+    (hT : sumOver L f < L.length * c) {k : Nat} (hk : excessPotential L f / 2 ≤ k) :
+    ∀ i ∈ L, iter (sweep c pairs) k f i ≤ c :=
+  le_floor_of_complete hC
+    ((sweep_eq_self_iff_stuck_or_close c pairs _).1 (sweep_settled_from hL c pairs hS f hk))
+    (by rwa [iter_sweep_sumOver hL c pairs hS])
+
+-- Floor 10, accounts (40, 3, 12). The second starts below the floor; the total 55 is at least 30,
+-- and one sweep over the six ordered pairs brings everyone to 18 or 19.
+example : [0, 1, 2].map (sweep 10 [((0 : Nat), 1), (0, 2), (1, 0), (1, 2), (2, 0), (2, 1)]
+    (fun i => if i = 0 then 40 else if i = 1 then 3 else 12)) = [19, 18, 18] := by decide
+
+/-! ## The same outcome in any order -/
+
+/-- **The same counts in any order.** Let every pair of a complete schedule keep coming back, in any
+    order, and let the total `S` on the `n` accounts of `L` be at least `n · c`; the start is
+    otherwise arbitrary. From some time on the state does not change, each account holds `S / n` or
+    `S / n + 1`, and exactly `S % n` of them hold the larger amount. -/
+theorem recurrent_run_reaches_profile {L : List ι} (hL : L.Nodup) (c : Nat) (s : Nat → ι × ι)
+    (hs : RunSupported L s) (f : ι → Nat) (hT : L.length * c ≤ sumOver L f)
+    (pairs : List (ι × ι)) (hC : Complete L pairs)
+    (hrec : ∀ t, ∀ e ∈ pairs, ∃ i, s (t + i) = e) :
+    ∃ T, (∀ t, T ≤ t → run c s f t = run c s f T) ∧
+      (∀ i ∈ L, run c s f T i = sumOver L f / L.length ∨
+        run c s f T i = sumOver L f / L.length + 1) ∧
+      countVal L (run c s f T) (sumOver L f / L.length + 1) = sumOver L f % L.length := by
+  obtain ⟨T, hset, _⟩ := recurrent_run_settles hL c s hs f pairs hrec
+  have hclose := close_of_complete hC hset (by rwa [run_sumOver hL c s hs f T])
+  have hv := (profile_of_close _ L hclose).1
+  have hn := countVal_of_close _ L hclose (sumOver L f / L.length + 1)
+  rw [run_sumOver hL c s hs f T] at hv hn
+  rw [if_pos' rfl] at hn
+  exact ⟨T, run_stays_of_settled c s f T
+    (fun t _ => Or.inr (hclose _ (hs t).1 _ (hs t).2)), hv, hn⟩
 
 end Profile
 
@@ -2269,17 +2844,13 @@ end CosmicCovenant.Abstract
 -- ============================================================================
 
 /-!
-# Distance from the exact mean
+# Distance from the mean
 
-Division-free statements about how far each value lies from the mean `S / n`, where
-`S = Σ f` and `n = |L|`:
-
-* values pairwise within `D` satisfy `n · f i ≤ S + n · D` and `S ≤ n · f i + n · D`;
-* values pairwise within one unit satisfy the strict bounds `n · f i < S + n` and
-  `S < n · f i + n`, i.e. every value is the mean rounded down or up.
-
-Combined with the convergence theorems: complete schedules end within one unit of the exact
-mean, and schedules of walk-diameter `D` end within `D` of it.
+How far each amount lies from the mean `S / n`, stated without division; `S` is the total on `L`
+and `n = |L|`. If the amounts are pairwise within `D`, then `|n · f i - S| ≤ (n - 1) · D`
+(`near_mean_of_spread`). So on a complete schedule with floor `c`, if the total is at least `n · c`,
+every account ends strictly within one unit of the mean (`sweep_within_one_of_mean`). Nobody need
+hold the mean itself, which need not be a whole number.
 -/
 
 
@@ -2289,73 +2860,45 @@ section Mean
 
 variable {ι : Type u}
 
-theorem length_mul_le_sumOver_add (f : ι → Nat) (L : List ι) (D : Nat)
+/-- **Distance from the mean.** If the amounts of the `n` accounts of `L` are pairwise within `D`
+    and `S` is their total, then `|n · f i - S| ≤ (n - 1) · D` for every account `i`. It is stated
+    as `n · f i + D ≤ S + n · D` and `S + D ≤ n · f i + n · D`. -/
+theorem near_mean_of_spread (f : ι → Nat) (L : List ι) (D : Nat)
     (hspread : ∀ i ∈ L, ∀ j ∈ L, f i ≤ f j + D) {i : ι} (hi : i ∈ L) :
-    L.length * f i ≤ sumOver L f + L.length * D := by
-  have h := sumOver_le L (f := fun _ => f i) (g := fun j => f j + D)
-    (fun j hj => hspread i hi j hj)
-  rw [sumOver_const, sumOver_add, sumOver_const] at h
-  exact h
-
-theorem sumOver_le_length_mul_add (f : ι → Nat) (L : List ι) (D : Nat)
-    (hspread : ∀ i ∈ L, ∀ j ∈ L, f i ≤ f j + D) {i : ι} (hi : i ∈ L) :
-    sumOver L f ≤ L.length * f i + L.length * D := by
-  have h := sumOver_le L (f := f) (g := fun _ => f i + D) (fun j hj => hspread j hj i hi)
-  rw [sumOver_const, Nat.mul_add] at h
-  exact h
-
-/-- Values pairwise within one unit lie strictly within one unit of the mean (upper side). -/
-theorem length_mul_lt_sumOver_add (f : ι → Nat) (L : List ι) (hne : L ≠ [])
-    (hclose : ∀ i ∈ L, ∀ j ∈ L, f i ≤ f j + 1) {i : ι} (hi : i ∈ L) :
-    L.length * f i < sumOver L f + L.length := by
-  obtain ⟨hvals, hrem⟩ := profile_of_close f L hne hclose
-  have hn := length_pos_of_ne_nil hne
-  have hdm := Nat.div_add_mod (sumOver L f) L.length
-  have hr := Nat.mod_lt (sumOver L f) hn
-  have hle := le_sumOver_of_mem (fun j => f j - sumOver L f / L.length) hi
-  simp only [hrem] at hle
-  rcases hvals i hi with h | h
-  · rw [h]
+    L.length * f i + D ≤ sumOver L f + L.length * D ∧
+      sumOver L f + D ≤ L.length * f i + L.length * D := by
+  constructor
+  · have h : sumOver L (fun j => f i + (f j + D - f i)) = sumOver L (fun j => f j + D) :=
+      sumOver_congr L (fun j hj => by
+        have := hspread i hi j hj
+        omega)
+    rw [sumOver_add, sumOver_const, sumOver_add, sumOver_const] at h
+    have hm : f i + D - f i ≤ sumOver L (fun j => f j + D - f i) :=
+      le_sumOver_of_mem (fun j => f j + D - f i) hi
     omega
-  · rw [h, Nat.mul_add, Nat.mul_one]
-    rw [h] at hle
-    omega
-
-/-- Values pairwise within one unit lie strictly within one unit of the mean (lower side). -/
-theorem sumOver_lt_length_mul_add (f : ι → Nat) (L : List ι) (hne : L ≠ [])
-    (hclose : ∀ i ∈ L, ∀ j ∈ L, f i ≤ f j + 1) {i : ι} (hi : i ∈ L) :
-    sumOver L f < L.length * f i + L.length := by
-  obtain ⟨hvals, _⟩ := profile_of_close f L hne hclose
-  have hn := length_pos_of_ne_nil hne
-  have hdm := Nat.div_add_mod (sumOver L f) L.length
-  have hr := Nat.mod_lt (sumOver L f) hn
-  rcases hvals i hi with h | h
-  · rw [h]
-    omega
-  · rw [h, Nat.mul_add, Nat.mul_one]
+  · have h : sumOver L (fun j => f j + (f i + D - f j)) = sumOver L (fun _ => f i + D) :=
+      sumOver_congr L (fun j hj => by
+        have := hspread j hj i hi
+        omega)
+    rw [sumOver_add, sumOver_const, Nat.mul_add] at h
+    have hm : f i + D - f i ≤ sumOver L (fun j => f i + D - f j) :=
+      le_sumOver_of_mem (fun j => f i + D - f j) hi
     omega
 
 variable [DecidableEq ι]
 
-/-- On a complete schedule, iterated sweeps end with every value within one unit of the exact
-    mean: `|n · f i − S| < n`. -/
-theorem sweep_reaches_mean {L : List ι} (hL : L.Nodup) (hne : L ≠ []) (c : Nat)
-    (pairs : List (ι × ι)) (hS : Supported L pairs) (hC : Complete L pairs) (f : ι → Nat)
-    (hf : ∀ i, c ≤ f i) :
-    ∃ k, k ≤ excessPotential L f / 2 ∧ ∀ i ∈ L,
-      L.length * iter (sweep c pairs) k f i < sumOver L f + L.length ∧
+/-- On a complete schedule, from any start whose total `S` on the `n` accounts of `L` is at least
+    `n · c`, after `E / 2` sweeps or more each account holds an amount `x` strictly within one unit
+    of the mean: `|n · x - S| < n`. -/
+theorem sweep_within_one_of_mean {L : List ι} (hL : L.Nodup) (c : Nat) (pairs : List (ι × ι))
+    (hS : Supported L pairs) (hC : Complete L pairs) (f : ι → Nat)
+    (hT : L.length * c ≤ sumOver L f) {k : Nat} (hk : excessPotential L f / 2 ≤ k) :
+    ∀ i ∈ L, L.length * iter (sweep c pairs) k f i < sumOver L f + L.length ∧
       sumOver L f < L.length * iter (sweep c pairs) k f i + L.length := by
-  obtain ⟨k, hk, hfix⟩ := sweep_stabilises_excess hL c pairs hS f
-  have hfk := iter_preserves (sweep c pairs) (fun g => ∀ i, c ≤ g i)
-    (sweep_lower_bound c pairs) k f hf
-  have hsumk : sumOver L (iter (sweep c pairs) k f) = sumOver L f :=
-    iter_conserves (sweep c pairs) (sumOver L) (sweep_sumOver hL c pairs hS) k f
-  have hclose := close_of_complete hC ((sweep_eq_self_iff_balanced hL c pairs hS _ hfk).1 hfix)
-  refine ⟨k, hk, fun i hi => ⟨?_, ?_⟩⟩
-  · rw [← hsumk]
-    exact length_mul_lt_sumOver_add _ L hne hclose hi
-  · rw [← hsumk]
-    exact sumOver_lt_length_mul_add _ L hne hclose hi
+  intro i hi
+  have h := near_mean_of_spread _ L 1 (sweep_reaches_close hL c pairs hS hC f hT hk) hi
+  rw [iter_sweep_sumOver hL c pairs hS] at h
+  exact ⟨by omega, by omega⟩
 
 end Mean
 
@@ -2366,19 +2909,21 @@ end CosmicCovenant.Abstract
 -- ============================================================================
 
 /-!
-# Exact pairwise averaging (rational dynamics in integer coordinates)
+# One step of exact pairwise averaging
 
-Replacing two values by their exact average `(x + y) / 2` is the rational-valued version of
-the dynamics. To stay in `ℕ` it is recorded at doubled resolution: `averageStep f u v` holds
-`2 · f k` off `{u, v}` and `f u + f v` at `u` and `v` (each the doubled average).
+Replacing two values by their exact average `(x + y) / 2`, a rational number. To stay in `ℕ` the
+result is recorded at doubled scale: `averageStep f u v` holds `2 · f k` off `{u, v}`, and
+`f u + f v` at `u` and at `v` (each the doubled average).
 
-* The total doubles exactly: the mean is conserved exactly.
-* `Σ new² + 2 · gap(f u, f v)² = 4 · Σ f²` (parallelogram law): at the original resolution the
-  potential drops by exactly half the squared gap.
-* A step changes nothing (beyond the rescaling) exactly when `f u = f v`.
+* The total is conserved: at doubled scale it doubles (`sumOver_averageStep`).
+* `Σ new² + 2 · |f u - f v|² = 4 · Σ f²`, the parallelogram law: at the original scale the sum of
+  squares drops by exactly half the squared gap (`sqSumOver_averageStep`).
+* A guarded move is this step rounded to whole units, up for the giver and down for the receiver,
+  when the giver holds at least as much as the receiver and the receiver is at or above the floor
+  (`guardedShift_eq_rounded_average`). In general the two are different: `averageStep` has neither
+  a direction nor a floor.
 
-Asymptotic convergence of repeated exact averaging to the mean needs limits and is not
-formalized here (core Lean 4.14 has no rational or real numbers).
+This file is about a single step. Convergence of repeated exact averaging is not formalized here.
 -/
 
 
@@ -2410,17 +2955,9 @@ theorem parallelogram (x y : Nat) :
 
 section Averaging
 
-variable {ι : Type u}
+variable {ι : Type u} [DecidableEq ι]
 
-theorem sumOver_mul_left (L : List ι) (a : Nat) (f : ι → Nat) :
-    sumOver L (fun k => a * f k) = a * sumOver L f := by
-  induction L with
-  | nil => exact (Nat.mul_zero a).symm
-  | cons x rest ih => rw [sumOver_cons, sumOver_cons, ih, Nat.mul_add]
-
-variable [DecidableEq ι]
-
-/-- Exact averaging of `u` and `v`, recorded at doubled resolution. -/
+/-- Exact averaging of `u` and `v`, recorded at doubled scale. -/
 def averageStep (f : ι → Nat) (u v : ι) (k : ι) : Nat :=
   if k = u ∨ k = v then f u + f v else 2 * f k
 
@@ -2436,38 +2973,6 @@ theorem averageStep_other (f : ι → Nat) (u v : ι) {k : ι} (hku : k ≠ u) (
     averageStep f u v k = 2 * f k := by
   unfold averageStep
   exact if_neg' (fun h => h.elim hku hkv)
-
-/-- Exact averaging conserves the mean: the total at doubled resolution is twice the total. -/
-theorem sumOver_averageStep {L : List ι} (hL : L.Nodup) (f : ι → Nat) {u v : ι}
-    (hu : u ∈ L) (hv : v ∈ L) (huv : u ≠ v) :
-    sumOver L (averageStep f u v) = 2 * sumOver L f := by
-  have h := sumOver_update_two hL hu hv huv (f := fun k => 2 * f k) (g := averageStep f u v)
-    (fun k hku hkv => averageStep_other f u v hku hkv)
-  simp only [averageStep_source, averageStep_target] at h
-  rw [sumOver_mul_left] at h
-  omega
-
-/-- Exact averaging lowers the potential by exactly half the squared gap:
-    `Σ new² + 2 · gap² = 4 · Σ f²`. -/
-theorem sqSumOver_averageStep {L : List ι} (hL : L.Nodup) (f : ι → Nat) {u v : ι}
-    (hu : u ∈ L) (hv : v ∈ L) (huv : u ≠ v) :
-    sqSumOver L (averageStep f u v) + 2 * (gap (f u) (f v) * gap (f u) (f v)) =
-      4 * sqSumOver L f := by
-  have h := sumOver_update_two hL hu hv huv (f := fun k => (2 * f k) * (2 * f k))
-    (g := fun k => averageStep f u v k * averageStep f u v k)
-    (fun k hku hkv => by
-      show averageStep f u v k * averageStep f u v k = (2 * f k) * (2 * f k)
-      rw [averageStep_other f u v hku hkv])
-  simp only [averageStep_source, averageStep_target] at h
-  have hsq : sumOver L (fun k => (2 * f k) * (2 * f k)) = 4 * sqSumOver L f := by
-    unfold sqSumOver
-    rw [← sumOver_mul_left]
-    apply sumOver_congr
-    intro k _
-    rw [Nat.mul_mul_mul_comm]
-  have hp := parallelogram (f u) (f v)
-  unfold sqSumOver at hsq ⊢
-  omega
 
 /-- An averaging step changes nothing beyond the rescaling exactly when the two values agree. -/
 theorem averageStep_eq_double_iff (f : ι → Nat) (u v : ι) :
@@ -2485,6 +2990,59 @@ theorem averageStep_eq_double_iff (f : ι → Nat) (u v : ι) :
       rcases hk with rfl | rfl <;> omega
     · rfl
 
+/-- Exact averaging conserves the total: at doubled scale the total is twice what it was. -/
+theorem sumOver_averageStep {L : List ι} (hL : L.Nodup) (f : ι → Nat) {u v : ι}
+    (hu : u ∈ L) (hv : v ∈ L) :
+    sumOver L (averageStep f u v) = 2 * sumOver L f := by
+  by_cases huv : u = v
+  · rw [(averageStep_eq_double_iff f u v).2 (by rw [huv])]
+    exact sumOver_mul_left L 2 f
+  · have h := sumOver_update_two hL hu hv huv (f := fun k => 2 * f k) (g := averageStep f u v)
+      (fun k hku hkv => averageStep_other f u v hku hkv)
+    simp only [averageStep_source, averageStep_target] at h
+    rw [sumOver_mul_left] at h
+    omega
+
+/-- Exact averaging lowers the sum of squares by exactly half the squared gap; at doubled scale,
+    `Σ new² + 2 · gap² = 4 · Σ f²`. -/
+theorem sqSumOver_averageStep {L : List ι} (hL : L.Nodup) (f : ι → Nat) {u v : ι}
+    (hu : u ∈ L) (hv : v ∈ L) :
+    sqSumOver L (averageStep f u v) + 2 * (gap (f u) (f v) * gap (f u) (f v)) =
+      4 * sqSumOver L f := by
+  have hsq : sumOver L (fun k => (2 * f k) * (2 * f k)) = 4 * sqSumOver L f := by
+    unfold sqSumOver
+    rw [← sumOver_mul_left]
+    apply sumOver_congr
+    intro k _
+    rw [Nat.mul_mul_mul_comm]
+  by_cases huv : u = v
+  · have hg : gap (f u) (f v) = 0 := by
+      rw [huv]
+      unfold gap
+      omega
+    rw [(averageStep_eq_double_iff f u v).2 (by rw [huv]), hg]
+    exact hsq
+  · have h := sumOver_update_two hL hu hv huv (f := fun k => (2 * f k) * (2 * f k))
+      (g := fun k => averageStep f u v k * averageStep f u v k)
+      (fun k hku hkv => by
+        show averageStep f u v k * averageStep f u v k = (2 * f k) * (2 * f k)
+        rw [averageStep_other f u v hku hkv])
+    simp only [averageStep_source, averageStep_target] at h
+    have hp := parallelogram (f u) (f v)
+    unfold sqSumOver at hsq ⊢
+    omega
+
+/-- **A guarded move is a rounded average.** If the giver `u` holds at least as much as the receiver
+    `v`, and `v` is at or above the floor, the move leaves the exact average of the two, rounded up
+    for `u` and down for `v`. -/
+theorem guardedShift_eq_rounded_average (c : Nat) (f : ι → Nat) {u v : ι} (huv : u ≠ v)
+    (hv : c ≤ f v) (hge : f v ≤ f u) :
+    guardedShift c f u v u = (averageStep f u v u + 1) / 2 ∧
+      guardedShift c f u v v = averageStep f u v v / 2 := by
+  rw [guardedShift_source, guardedShift_target c f huv, averageStep_source, averageStep_target,
+    shiftAmount_eq_halfGap c f u v hv, halfGap_eq]
+  exact ⟨by omega, by omega⟩
+
 end Averaging
 
 end CosmicCovenant.Abstract
@@ -2496,13 +3054,15 @@ end CosmicCovenant.Abstract
 /-!
 # Integer-valued states
 
-The bounded half-gap dynamics make sense for states `F : ι → ℤ` with no lower bound at all:
-`intShift F u v` moves `(F u − F v) / 2` from `u` to `v` when the gap is at least `2`.
-For any `m` below every value, translating by `m` turns the integer dynamics into the
-natural-number dynamics with lower bound `0` (`intSweep_eq`). Every `ℕ` result therefore
-transfers: integer sweeps conserve the integer total, their fixed points are exactly the
-balanced states, and repeated integer sweeps stabilise within half the excess potential of
-the translated state.
+The half-gap rule makes sense for states `F : ι → ℤ`, where amounts may be negative and there is no
+floor: `intShift F u v` moves `(F u - F v) / 2` from `u` to `v` when the gap is at least `2`.
+
+Take any `m` that is at most every listed amount and count each amount from `m` (`lift m F`). This
+turns integer sweeps into natural-number sweeps with floor `0` (`lift_intSweep`, `intSweep_eq`).
+Three results are carried over in this way, for every integer state: sweeps conserve the total
+(`intSum_intSweep`), they fix exactly the states with `F u ≤ F v + 1` on every scheduled pair
+(`intSweep_eq_self_iff`), and every sweep after the first `E / 2` changes nothing, where
+`E = Σ F² - ⌊(Σ F)² / n⌋` (`intSweep_settled_from`).
 -/
 
 
@@ -2515,161 +3075,995 @@ section Integers
 
 variable {ι : Type u}
 
-/-- Translate a state bounded below by `m` to a natural-valued state. -/
+/-- The amounts of `F` counted from `m`, as natural numbers; `0` for an amount below `m`. -/
 def lift (m : Int) (F : ι → Int) (i : ι) : Nat := (F i - m).toNat
 
-theorem lift_spec {m : Int} {F : ι → Int} (hm : ∀ i, m ≤ F i) (i : ι) :
+theorem lift_spec {m : Int} {F : ι → Int} {i : ι} (h : m ≤ F i) :
     m + ((lift m F i : Nat) : Int) = F i := by
   unfold lift
-  have := hm i
   omega
 
-theorem lift_translate (m : Int) (g : ι → Nat) :
-    lift m (fun i => m + ((g i : Nat) : Int)) = g := by
-  funext i
-  unfold lift
-  dsimp only
-  omega
+theorem exists_lower (F : ι → Int) : ∀ L : List ι, ∃ m : Int, ∀ i ∈ L, m ≤ F i
+  | [] => ⟨0, fun _ h => nomatch h⟩
+  | x :: rest => by
+      obtain ⟨m, hm⟩ := exists_lower F rest
+      by_cases h : m ≤ F x
+      · refine ⟨m, fun i hi => ?_⟩
+        rcases List.mem_cons.mp hi with rfl | hi'
+        · exact h
+        · exact hm i hi'
+      · refine ⟨F x, fun i hi => ?_⟩
+        rcases List.mem_cons.mp hi with rfl | hi'
+        · exact Int.le_refl _
+        · have := hm i hi'
+          omega
 
 /-- Integer sum over a list. -/
 def intSum (L : List ι) (F : ι → Int) : Int := (L.map F).foldr (· + ·) 0
 
-theorem intSum_translate (m : Int) (g : ι → Nat) : ∀ L : List ι,
-    intSum L (fun i => m + ((g i : Nat) : Int)) =
-      intSum L (fun _ => m) + ((sumOver L g : Nat) : Int)
-  | [] => by
-      show (0 : Int) = 0 + ((sumOver [] g : Nat) : Int)
+theorem intSum_cons (x : ι) (L : List ι) (F : ι → Int) :
+    intSum (x :: L) F = F x + intSum L F := rfl
+
+theorem intSum_lift {m : Int} {F : ι → Int} : ∀ L : List ι, (∀ i ∈ L, m ≤ F i) →
+    intSum L F = (L.length : Int) * m + ((sumOver L (lift m F) : Nat) : Int)
+  | [], _ => by
       rw [sumOver_nil]
-      rfl
-  | x :: rest => by
-      have ih := intSum_translate m g rest
-      show (m + ((g x : Nat) : Int)) + intSum rest (fun i => m + ((g i : Nat) : Int)) =
-        (m + intSum rest (fun _ => m)) + ((sumOver (x :: rest) g : Nat) : Int)
-      rw [sumOver_cons, ih]
+      show (0 : Int) = ((0 : Nat) : Int) * m + ((0 : Nat) : Int)
+      omega
+  | x :: rest, h => by
+      have ih := intSum_lift rest (fun i hi => h i (List.mem_cons.mpr (Or.inr hi)))
+      have hx := lift_spec (h x (List.mem_cons.mpr (Or.inl rfl)))
+      have hn : ((rest.length + 1 : Nat) : Int) = (rest.length : Int) + 1 := by omega
+      rw [intSum_cons, sumOver_cons, List.length_cons, ih, hn, Int.add_mul, Int.one_mul]
       omega
 
 variable [DecidableEq ι]
 
-/-- Integer bounded half-gap shift from `u` to `v`. -/
+/-- Integer half-gap move from `u` to `v`. -/
 def intShift (F : ι → Int) (u v : ι) (k : ι) : Int :=
   if k = u then F u - intHalfGap (F u) (F v)
   else if k = v then F v + intHalfGap (F u) (F v)
   else F k
 
-/-- Apply `intShift` along a list of index pairs. -/
+/-- Apply `intShift` along a list of index pairs, left to right. -/
 def intSweep : List (ι × ι) → (ι → Int) → (ι → Int)
   | [], F => F
   | (u, v) :: rest, F => intSweep rest (intShift F u v)
 
-/-- **Translation.** Above any lower bound `m`, one integer shift is the natural-number guarded
-    shift (lower bound `0`) of the translated state, translated back. -/
-theorem intShift_eq {m : Int} {F : ι → Int} (hm : ∀ i, m ≤ F i) (u v : ι) :
-    intShift F u v = fun k => m + ((guardedShift 0 (lift m F) u v k : Nat) : Int) := by
-  funext k
-  have hu := hm u
-  have hv := hm v
-  have hk := hm k
-  unfold intShift guardedShift shift shiftAmount halfGap intHalfGap lift
-  by_cases hku : k = u
-  · subst hku
-    simp only [↓reduceIte]
-    split <;> split <;> omega
-  · by_cases hkv : k = v
-    · subst hkv
-      simp only [hku, ↓reduceIte]
-      split <;> split <;> omega
-    · simp only [hku, hkv, ↓reduceIte]
-      omega
-
-theorem intShift_lower_bound {m : Int} {F : ι → Int} (hm : ∀ i, m ≤ F i) (u v : ι) :
-    ∀ k, m ≤ intShift F u v k := by
-  intro k
-  rw [intShift_eq hm u v]
-  dsimp only
-  omega
-
-theorem lift_intShift {m : Int} {F : ι → Int} (hm : ∀ i, m ≤ F i) (u v : ι) :
+theorem lift_intShift {m : Int} {F : ι → Int} {u v : ι} (hu : m ≤ F u) (hv : m ≤ F v) :
     lift m (intShift F u v) = guardedShift 0 (lift m F) u v := by
-  rw [intShift_eq hm u v, lift_translate]
+  funext k
+  unfold guardedShift shift shiftAmount halfGap lift intShift intHalfGap
+  by_cases hku : k = u
+  · rw [if_pos' hku, if_pos' hku]
+    split <;> split <;> omega
+  · rw [if_neg' hku, if_neg' hku]
+    by_cases hkv : k = v
+    · rw [if_pos' hkv, if_pos' hkv]
+      split <;> split <;> omega
+    · rw [if_neg' hkv, if_neg' hkv]
 
-/-- **Translation for sweeps.** -/
-theorem intSweep_eq (m : Int) : ∀ (pairs : List (ι × ι)) (F : ι → Int), (∀ i, m ≤ F i) →
-    intSweep pairs F = fun k => m + ((sweep 0 pairs (lift m F) k : Nat) : Int)
-  | [], F, hm => funext fun k => (lift_spec hm k).symm
-  | (u, v) :: rest, F, hm => by
-      show intSweep rest (intShift F u v) =
-        fun k => m + ((sweep 0 rest (guardedShift 0 (lift m F) u v) k : Nat) : Int)
-      rw [intSweep_eq m rest _ (intShift_lower_bound hm u v), lift_intShift hm u v]
+theorem intShift_ge {m : Int} {F : ι → Int} {u v k : ι} (hu : m ≤ F u) (hv : m ≤ F v)
+    (hk : m ≤ F k) : m ≤ intShift F u v k := by
+  unfold intShift intHalfGap
+  by_cases hku : k = u
+  · rw [if_pos' hku]
+    split <;> omega
+  · rw [if_neg' hku]
+    by_cases hkv : k = v
+    · rw [if_pos' hkv]
+      split <;> omega
+    · rw [if_neg' hkv]
+      exact hk
 
-theorem intSweep_lower_bound {m : Int} {F : ι → Int} (hm : ∀ i, m ≤ F i)
-    (pairs : List (ι × ι)) : ∀ k, m ≤ intSweep pairs F k := by
-  intro k
-  rw [intSweep_eq m pairs F hm]
-  dsimp only
-  omega
+theorem intSweep_ge {L : List ι} {m : Int} : ∀ (pairs : List (ι × ι)), Supported L pairs →
+    ∀ F : ι → Int, (∀ i ∈ L, m ≤ F i) → ∀ i ∈ L, m ≤ intSweep pairs F i
+  | [], _, _, h => h
+  | (u, v) :: rest, hS, F, h => by
+      obtain ⟨⟨hu, hv⟩, hRest⟩ := supported_cons hS
+      exact intSweep_ge rest hRest _ (fun i hi => intShift_ge (h u hu) (h v hv) (h i hi))
 
-/-- **Translation for iterates.** -/
-theorem iter_intSweep_eq (m : Int) (pairs : List (ι × ι)) :
-    ∀ (k : Nat) (F : ι → Int), (∀ i, m ≤ F i) →
-      iter (intSweep pairs) k F = fun i => m + ((iter (sweep 0 pairs) k (lift m F) i : Nat) : Int)
-  | 0, F, hm => funext fun i => (lift_spec hm i).symm
-  | k + 1, F, hm => by
-      show iter (intSweep pairs) k (intSweep pairs F) =
-        fun i => m + ((iter (sweep 0 pairs) k (sweep 0 pairs (lift m F)) i : Nat) : Int)
-      rw [iter_intSweep_eq m pairs k _ (intSweep_lower_bound hm pairs), intSweep_eq m pairs F hm,
-        lift_translate]
+/-- **Translation.** Let `m` be at most every listed amount. Counting from `m` turns an integer
+    sweep into the natural-number sweep with floor `0`. -/
+theorem lift_intSweep {L : List ι} {m : Int} : ∀ (pairs : List (ι × ι)), Supported L pairs →
+    ∀ F : ι → Int, (∀ i ∈ L, m ≤ F i) → lift m (intSweep pairs F) = sweep 0 pairs (lift m F)
+  | [], _, _, _ => rfl
+  | (u, v) :: rest, hS, F, h => by
+      obtain ⟨⟨hu, hv⟩, hRest⟩ := supported_cons hS
+      show lift m (intSweep rest (intShift F u v)) = sweep 0 rest (guardedShift 0 (lift m F) u v)
+      rw [lift_intSweep rest hRest _ (fun i hi => intShift_ge (h u hu) (h v hv) (h i hi)),
+        lift_intShift (h u hu) (h v hv)]
 
-/-- Integer sweeps conserve the integer total. -/
+/-- **Translation, read back.** Let `m` be at most every listed amount. On listed accounts an integer
+    sweep gives `m` plus the natural-number sweep, with floor `0`, of the amounts counted from
+    `m`. -/
+theorem intSweep_eq {L : List ι} (pairs : List (ι × ι)) (hS : Supported L pairs) {m : Int}
+    {F : ι → Int} (hm : ∀ i ∈ L, m ≤ F i) :
+    ∀ i ∈ L, intSweep pairs F i = m + ((sweep 0 pairs (lift m F) i : Nat) : Int) := by
+  intro i hi
+  rw [← lift_intSweep pairs hS F hm]
+  exact (lift_spec (intSweep_ge pairs hS F hm i hi)).symm
+
+/-- Integer sweeps conserve the total, from any integer state. -/
 theorem intSum_intSweep {L : List ι} (hL : L.Nodup) (pairs : List (ι × ι))
-    (hS : Supported L pairs) {m : Int} {F : ι → Int} (hm : ∀ i, m ≤ F i) :
-    intSum L (intSweep pairs F) = intSum L F := by
-  have hF : F = fun i => m + ((lift m F i : Nat) : Int) := funext fun i => (lift_spec hm i).symm
-  rw [intSweep_eq m pairs F hm, intSum_translate, sweep_sumOver hL 0 pairs hS]
-  conv => rhs; rw [hF]
-  rw [intSum_translate]
+    (hS : Supported L pairs) (F : ι → Int) : intSum L (intSweep pairs F) = intSum L F := by
+  obtain ⟨m, hm⟩ := exists_lower F L
+  rw [intSum_lift L hm, intSum_lift L (intSweep_ge pairs hS F hm), lift_intSweep pairs hS F hm,
+    sweep_sumOver hL 0 pairs hS]
 
-/-- Fixed points of integer sweeps are exactly the states with `F u ≤ F v + 1` on every pair. -/
-theorem intSweep_eq_self_iff {L : List ι} (hL : L.Nodup) (pairs : List (ι × ι))
-    (hS : Supported L pairs) {m : Int} {F : ι → Int} (hm : ∀ i, m ≤ F i) :
+theorem intSweep_other {L : List ι} {k : ι} (hk : k ∉ L) : ∀ (pairs : List (ι × ι)),
+    Supported L pairs → ∀ F : ι → Int, intSweep pairs F k = F k
+  | [], _, _ => rfl
+  | (u, v) :: rest, hS, F => by
+      obtain ⟨⟨hu, hv⟩, hRest⟩ := supported_cons hS
+      show intSweep rest (intShift F u v) k = F k
+      rw [intSweep_other hk rest hRest]
+      unfold intShift
+      rw [if_neg' (fun h : k = u => hk (h ▸ hu)), if_neg' (fun h : k = v => hk (h ▸ hv))]
+
+-- An integer sweep fixes a state when the sweep of its amounts counted from `m` fixes them.
+theorem intSweep_fixed_iff_lift {L : List ι} (pairs : List (ι × ι)) (hS : Supported L pairs)
+    {m : Int} {F : ι → Int} (hm : ∀ i ∈ L, m ≤ F i) :
+    intSweep pairs F = F ↔ sweep 0 pairs (lift m F) = lift m F := by
+  constructor
+  · intro h
+    rw [← lift_intSweep pairs hS F hm, h]
+  · intro h
+    funext i
+    by_cases hi : i ∈ L
+    · rw [intSweep_eq pairs hS hm i hi, h]
+      exact lift_spec (hm i hi)
+    · exact intSweep_other hi pairs hS F
+
+/-- An integer sweep leaves `F` unchanged exactly when `F u ≤ F v + 1` on every scheduled pair
+    `(u, v)`. -/
+theorem intSweep_eq_self_iff (pairs : List (ι × ι)) (F : ι → Int) :
     intSweep pairs F = F ↔ ∀ e ∈ pairs, F e.1 ≤ F e.2 + 1 := by
-  have hbal := sweep_eq_self_iff_balanced hL 0 pairs hS (lift m F) (fun _ => Nat.zero_le _)
-  rw [intSweep_eq m pairs F hm]
+  obtain ⟨L, _, hS⟩ := exists_support pairs
+  obtain ⟨m, hm⟩ := exists_lower F L
+  rw [intSweep_fixed_iff_lift pairs hS hm,
+    sweep_eq_self_iff_balanced 0 pairs (lift m F) (fun _ _ => Nat.zero_le _)]
   constructor
   · intro h e he
-    have hfix : sweep 0 pairs (lift m F) = lift m F := by
-      funext i
-      have := congrFun h i
-      have := lift_spec hm i
-      omega
-    have := hbal.1 hfix e he
-    have h1 := lift_spec hm e.1
-    have h2 := lift_spec hm e.2
+    have h1 := lift_spec (hm e.1 (hS e he).1)
+    have h2 := lift_spec (hm e.2 (hS e he).2)
+    have h3 := h e he
     omega
-  · intro h
-    have hfix := hbal.2 (fun e he => by
-      have := h e he
-      have h1 := lift_spec hm e.1
-      have h2 := lift_spec hm e.2
-      omega)
-    funext i
-    rw [hfix]
-    exact lift_spec hm i
+  · intro h e he
+    have h1 := lift_spec (hm e.1 (hS e he).1)
+    have h2 := lift_spec (hm e.2 (hS e he).2)
+    have h3 := h e he
+    omega
 
-/-- Repeated integer sweeps stabilise within half the excess potential of the translated state. -/
-theorem intSweep_stabilises {L : List ι} (hL : L.Nodup) (pairs : List (ι × ι))
-    (hS : Supported L pairs) {m : Int} {F : ι → Int} (hm : ∀ i, m ≤ F i) :
-    ∃ k, k ≤ excessPotential L (lift m F) / 2 ∧
-      intSweep pairs (iter (intSweep pairs) k F) = iter (intSweep pairs) k F := by
-  obtain ⟨k, hk, hfix⟩ := sweep_stabilises_excess hL 0 pairs hS (lift m F)
-  refine ⟨k, hk, ?_⟩
-  have hmk : ∀ i, m ≤ iter (intSweep pairs) k F i := by
-    intro i
-    rw [iter_intSweep_eq m pairs k F hm]
-    dsimp only
-    omega
-  rw [intSweep_eq m pairs _ hmk, iter_intSweep_eq m pairs k F hm, lift_translate, hfix]
+/-! ### The excess of an integer state -/
+
+omit [DecidableEq ι] in
+theorem intSum_sq_lift {m : Int} {F : ι → Int} : ∀ L : List ι, (∀ i ∈ L, m ≤ F i) →
+    intSum L (fun i => F i * F i) = (L.length : Int) * (m * m) +
+      2 * (m * ((sumOver L (lift m F) : Nat) : Int)) + ((sqSumOver L (lift m F) : Nat) : Int)
+  | [], _ => by
+      show (0 : Int) = ((0 : Nat) : Int) * (m * m) + 2 * (m * ((0 : Nat) : Int)) + ((0 : Nat) : Int)
+      rw [show ((0 : Nat) : Int) = 0 from rfl, Int.zero_mul, Int.mul_zero]
+      rfl
+  | x :: rest, h => by
+      have ih := intSum_sq_lift rest (fun i hi => h i (List.mem_cons.mpr (Or.inr hi)))
+      have hx := lift_spec (h x (List.mem_cons.mpr (Or.inl rfl)))
+      have hn : ((rest.length + 1 : Nat) : Int) = (rest.length : Int) + 1 := by omega
+      rw [intSum_cons, sumOver_cons, sqSumOver_cons, List.length_cons, ih]
+      generalize lift m F x = y at *
+      have hsq : ((y * y : Nat) : Int) = (y : Int) * (y : Int) := rfl
+      have hsum : ((y + sumOver rest (lift m F) : Nat) : Int) =
+          (y : Int) + ((sumOver rest (lift m F) : Nat) : Int) := rfl
+      have hq : ((y * y + sqSumOver rest (lift m F) : Nat) : Int) =
+          (y : Int) * (y : Int) + ((sqSumOver rest (lift m F) : Nat) : Int) := rfl
+      rw [hsum, hq, hn, ← hx]
+      simp only [Int.add_mul, Int.mul_add, Int.one_mul, Int.mul_comm (y : Int) m]
+      omega
+
+/-- The excess `Σ F² - ⌊(Σ F)² / |L|⌋` of an integer state. -/
+def intExcess (L : List ι) (F : ι → Int) : Int :=
+  intSum L (fun i => F i * F i) - intSum L F * intSum L F / (L.length : Int)
+
+omit [DecidableEq ι] in
+-- Counting from another level does not change the excess.
+theorem excess_lift {m : Int} {F : ι → Int} : ∀ {L : List ι}, (∀ i ∈ L, m ≤ F i) →
+    ((excessPotential L (lift m F) : Nat) : Int) = intExcess L F
+  | [], _ => by
+      rw [(excessPotential_eq_zero_iff [] (lift m F)).2 (fun _ hi => nomatch hi)]
+      show ((0 : Nat) : Int) = 0 - 0 * 0 / ((0 : Nat) : Int)
+      decide
+  | x :: rest, hm => by
+      have hle := sq_sumOver_div_le (lift m F) (x :: rest)
+      have hn : ((x :: rest).length : Int) ≠ 0 := by
+        rw [List.length_cons]
+        omega
+      unfold intExcess
+      rw [intSum_sq_lift _ hm, intSum_lift _ hm]
+      unfold excessPotential
+      generalize sumOver (x :: rest) (lift m F) = S at *
+      generalize sqSumOver (x :: rest) (lift m F) = Q at *
+      generalize (x :: rest).length = n at *
+      have hcast : ((S * S / n : Nat) : Int) = (S : Int) * (S : Int) / (n : Int) := rfl
+      have a1 : (n : Int) * m * ((n : Int) * m) = (n : Int) * ((n : Int) * (m * m)) := by
+        rw [Int.mul_assoc, Int.mul_left_comm m (n : Int) m]
+      have a2 : (n : Int) * m * (S : Int) = (n : Int) * (m * (S : Int)) := Int.mul_assoc _ _ _
+      have a3 : (S : Int) * ((n : Int) * m) = (n : Int) * (m * (S : Int)) := by
+        rw [Int.mul_comm (S : Int), Int.mul_assoc]
+      have a4 : (n : Int) * (2 * (m * (S : Int))) = 2 * ((n : Int) * (m * (S : Int))) :=
+        Int.mul_left_comm _ _ _
+      have hexp : ((n : Int) * m + (S : Int)) * ((n : Int) * m + (S : Int)) =
+          (S : Int) * (S : Int) + (n : Int) * ((n : Int) * (m * m) + 2 * (m * (S : Int))) := by
+        rw [Int.add_mul, Int.mul_add, Int.mul_add (S : Int), Int.mul_add (n : Int), a1, a2, a3, a4]
+        omega
+      rw [hexp, Int.add_mul_ediv_left _ _ hn, ← hcast]
+      omega
+
+theorem iter_intSweep_ge {L : List ι} {m : Int} (pairs : List (ι × ι)) (hS : Supported L pairs)
+    (k : Nat) (F : ι → Int) (hm : ∀ i ∈ L, m ≤ F i) : ∀ i ∈ L, m ≤ iter (intSweep pairs) k F i :=
+  iter_preserves (intSweep pairs) (fun G => ∀ i ∈ L, m ≤ G i) (intSweep_ge pairs hS) k F hm
+
+theorem lift_iter_intSweep {L : List ι} {m : Int} (pairs : List (ι × ι)) (hS : Supported L pairs) :
+    ∀ (k : Nat) (F : ι → Int), (∀ i ∈ L, m ≤ F i) →
+      lift m (iter (intSweep pairs) k F) = iter (sweep 0 pairs) k (lift m F)
+  | 0, _, _ => rfl
+  | k + 1, F, hm => by
+      show lift m (iter (intSweep pairs) k (intSweep pairs F)) =
+        iter (sweep 0 pairs) k (sweep 0 pairs (lift m F))
+      rw [lift_iter_intSweep pairs hS k _ (intSweep_ge pairs hS F hm), lift_intSweep pairs hS F hm]
+
+/-- **Integer sweeps settle, and stay settled.** With `E` the excess of the starting state, every
+    sweep after the first `E / 2` changes nothing, from any integer state. -/
+theorem intSweep_settled_from {L : List ι} (hL : L.Nodup) (pairs : List (ι × ι))
+    (hS : Supported L pairs) (F : ι → Int) {k : Nat} (hk : intExcess L F / 2 ≤ (k : Int)) :
+    intSweep pairs (iter (intSweep pairs) k F) = iter (intSweep pairs) k F := by
+  obtain ⟨m, hm⟩ := exists_lower F L
+  rw [← excess_lift hm] at hk
+  rw [intSweep_fixed_iff_lift pairs hS (iter_intSweep_ge pairs hS k F hm),
+    lift_iter_intSweep pairs hS k F hm]
+  exact sweep_settled_from hL 0 pairs hS (lift m F) (by omega)
+
+-- Amounts (−7, 5, 0) with the pairs 1 → 0 and 1 → 2: one sweep gives (−1, −1, 0), total −2.
+example : [0, 1, 2].map (intSweep [((1 : Nat), 0), (1, 2)]
+    (fun i => if i = 0 then -7 else if i = 1 then 5 else 0)) = [-1, -1, 0] := by decide
 
 end Integers
+
+end CosmicCovenant.Abstract
+
+-- ============================================================================
+-- Module CosmicCovenant.Abstract.LogClock
+-- ============================================================================
+
+/-!
+# A settling bound that is linear in the number of bits
+
+The bound `E / 2` on the number of sweeps, `E` being the starting excess (`sweep_settled_from`),
+grows with the square of the amounts. Here is one that grows with the number of their binary
+digits. Take `n` accounts, any two of them joined by a walk of at most `D` scheduled steps, and
+any start with `Σ f² < 2 ^ b`.
+
+* `m` scheduled pairs, swept again and again, change nothing after `18 · n · D² · m · b` sweeps
+  (`sweep_settled_log`). For `n ≤ 2 ^ j` amounts below `2 ^ w`, `b = 2w + j` will do
+  (`sweep_settled_bits`). On a complete schedule `D = 1` (`walks_of_complete`).
+* In any order in which every pair comes back within `W` steps, the state is settled after at most
+  `18 · n · D² · W · b` windows of `W` steps (`windowed_run_settles_log`). Repeated sweeps are the
+  case where the pairs come back in a fixed cycle (`iter_sweep_eq_run`).
+
+The constant is crude: for small amounts `E / 2` is the smaller bound. Neither bound uses the
+spectral gap of the network.
+
+**Why.** Let one window move `T > 0` units in all. Every pair has its turn in the window, so at its
+start the gap of each pair, counted from the floor, is at most `2T + 1 ≤ 3T`. Along walks the
+amounts above the floor therefore lie within `3DT` of each other, and the potential defined below
+is at most `n · (3DT)²`. By the Cauchy–Schwarz inequality `T² ≤ W · Σ d²` for the amounts `d`
+moved, and the potential falls by at least `Σ d²`. So every window that moves something removes at
+least one part in `9 · n · D² · W` of the potential.
+
+**Credits.** Bounds of this kind are known. Dinitz, Dolev and Kumar (2020, arXiv:2010.02486v1,
+Theorem 2) move half the gap, rounded down, on an undirected graph of diameter `D` in synchronous
+rounds, each node offering to its neighbour with the least load; from a starting spread `K` they
+reach a settled state in time `O(n D log(n K / D) + n D²)`, again without the spectral gap. Their
+Lemma 1 is the drop of the potential by at least `2 d²` when `d` units cross a gap of at least `2d`.
+For real amounts, and undirected graphs that connect all nodes in every block of `B` steps, Nedić,
+Olshevsky, Ozdaglar and Tsitsiklis (IEEE Trans. Automat. Control 54, 2506, 2009; arXiv:0711.4179,
+Theorem 2) bring the variance down to a fraction `ε` in `O(n² B log(1/ε))` steps. The setting here
+is different: one pair at a time, pairs used in one direction, any order with a window `W`, and a
+floor. We did not find this statement elsewhere. The proof is of the same kind as theirs, and the
+count is cruder.
+-/
+
+
+namespace CosmicCovenant.Abstract
+
+/-! ## A potential that works from any start
+
+Once every account of `L` is at or above the floor the potential is the excess. Before that it is
+the sum of the squares of what the accounts hold above the floor. -/
+
+section Potential
+
+variable {ι : Type u}
+
+/-- The excess if every account of `L` is at or above the floor `c`; otherwise the sum of the
+    squares of what the accounts hold above `c`. -/
+def floorPotential (L : List ι) (c : Nat) (f : ι → Nat) : Nat :=
+  if ∀ i ∈ L, c ≤ f i then excessPotential L f else sqSumOver L (fun i => f i - c)
+
+-- The excess is at most the sum of squares counted from any level below all the amounts.
+theorem excessPotential_le_sub {L : List ι} {f : ι → Nat} {a : Nat} (h : ∀ i ∈ L, a ≤ f i) :
+    excessPotential L f ≤ sqSumOver L (fun i => f i - a) := by
+  have hS : sumOver L f = L.length * a + sumOver L (fun i => f i - a) := by
+    rw [← sumOver_const, ← sumOver_add]
+    exact sumOver_congr L (fun i hi => by
+      have := h i hi
+      omega)
+  have hQ : sqSumOver L f = L.length * (a * a) + 2 * a * sumOver L (fun i => f i - a) +
+      sqSumOver L (fun i => f i - a) := by
+    unfold sqSumOver
+    rw [← sumOver_const, ← sumOver_mul_left, ← sumOver_add, ← sumOver_add]
+    exact sumOver_congr L (fun i hi => by
+      obtain ⟨t, ht⟩ := Nat.exists_eq_add_of_le (h i hi)
+      have e : f i - a = t := by omega
+      show f i * f i = a * a + 2 * a * (f i - a) + (f i - a) * (f i - a)
+      rw [e, ht, Nat.mul_assoc 2]
+      simp only [Nat.add_mul, Nat.mul_add, Nat.mul_comm t a]
+      omega)
+  unfold excessPotential
+  rcases Nat.eq_zero_or_pos L.length with h0 | hn
+  · rw [hQ, List.eq_nil_of_length_eq_zero h0]
+    exact Nat.le_trans (Nat.sub_le _ _) (Nat.le_of_eq (by
+      show 0 * (a * a) + 2 * a * 0 + 0 = 0
+      omega))
+  · have hdiv : L.length * (a * a) + 2 * a * sumOver L (fun i => f i - a) ≤
+        sumOver L f * sumOver L f / L.length := by
+      rw [Nat.le_div_iff_mul_le hn, hS]
+      generalize sumOver L (fun i => f i - a) = d
+      generalize L.length = n
+      have e1 : (n * a + d) * (n * a + d) = n * a * (n * a) + 2 * (n * a * d) + d * d := by
+        simp only [Nat.add_mul, Nat.mul_add, Nat.mul_comm d (n * a)]
+        omega
+      have e2 : (n * (a * a) + 2 * a * d) * n = n * a * (n * a) + 2 * (n * a * d) := by
+        rw [Nat.add_mul, Nat.mul_mul_mul_comm n a n a, Nat.mul_right_comm n (a * a) n,
+          Nat.mul_assoc 2 a d, Nat.mul_assoc 2 (a * d) n, Nat.mul_comm (a * d) n,
+          ← Nat.mul_assoc n a d]
+      rw [e1, e2]
+      exact Nat.le_add_right _ _
+    omega
+
+theorem floorPotential_le_sub (L : List ι) (c : Nat) (f : ι → Nat) :
+    floorPotential L c f ≤ sqSumOver L (fun i => f i - c) := by
+  unfold floorPotential
+  by_cases h : ∀ i ∈ L, c ≤ f i
+  · rw [if_pos' h]
+    exact excessPotential_le_sub h
+  · rw [if_neg' h]
+    exact Nat.le_refl _
+
+theorem floorPotential_le_sqSumOver (L : List ι) (c : Nat) (f : ι → Nat) :
+    floorPotential L c f ≤ sqSumOver L f :=
+  Nat.le_trans (floorPotential_le_sub L c f)
+    (sumOver_le L (fun _ _ => Nat.mul_le_mul (Nat.sub_le _ _) (Nat.sub_le _ _)))
+
+theorem sqSumOver_le_length_mul {L : List ι} {g : ι → Nat} {B : Nat} (h : ∀ i ∈ L, g i ≤ B) :
+    sqSumOver L g ≤ L.length * (B * B) := by
+  rw [← sumOver_const]
+  exact sumOver_le L (fun i hi => Nat.mul_le_mul (h i hi) (h i hi))
+
+end Potential
+
+/-! ## What one window does to it -/
+
+section Window
+
+variable {ι : Type u}
+
+-- One guarded move, counted from the floor: the sum of squares falls by at least `t²`.
+theorem sq_surplus_step {x y c t : Nat} (h1 : t ≤ x - c) (h2 : 2 * t ≤ x - y) :
+    (x - t - c) * (x - t - c) + (y + t - c) * (y + t - c) + t * t ≤
+      (x - c) * (x - c) + (y - c) * (y - c) := by
+  rcases Nat.eq_zero_or_pos t with rfl | ht
+  · simp only [Nat.sub_zero, Nat.add_zero, Nat.mul_zero]
+    exact Nat.le_refl _
+  · -- `p` is what the giver keeps above `c`, `r` what the receiver gains above `c`.
+    obtain ⟨p, hp⟩ : ∃ p, x - c = p + t := ⟨x - c - t, by omega⟩
+    obtain ⟨r, hr⟩ : ∃ r, y + t - c = (y - c) + r := ⟨(y + t - c) - (y - c), by omega⟩
+    have e1 : x - t - c = p := by omega
+    have hm : r * ((y - c) + ((y - c) + r)) ≤ t * (p + p) :=
+      Nat.mul_le_mul (by omega) (by omega)
+    rw [e1, hr, hp]
+    generalize y - c = q at *
+    simp only [Nat.add_mul, Nat.mul_add] at hm ⊢
+    simp only [Nat.mul_comm r q, Nat.mul_comm t p] at hm ⊢
+    omega
+
+variable [DecidableEq ι]
+
+theorem surplus_guardedShift_add_sq {L : List ι} (hL : L.Nodup) (c : Nat) (f : ι → Nat)
+    {u v : ι} (hu : u ∈ L) (hv : v ∈ L) :
+    sqSumOver L (fun k => guardedShift c f u v k - c) +
+        shiftAmount c f u v * shiftAmount c f u v ≤ sqSumOver L (fun k => f k - c) := by
+  by_cases huv : u = v
+  · subst huv
+    rw [guardedShift_self, shiftAmount_self]
+    exact Nat.le_refl _
+  · have h := sumOver_update_two hL hu hv huv (f := fun k => (f k - c) * (f k - c))
+      (g := fun k => (guardedShift c f u v k - c) * (guardedShift c f u v k - c))
+      (fun k hku hkv => by
+        show (guardedShift c f u v k - c) * (guardedShift c f u v k - c) = (f k - c) * (f k - c)
+        rw [guardedShift_other c f u v hku hkv])
+    simp only [guardedShift_source, guardedShift_target c f huv] at h
+    have hs := sq_surplus_step (shiftAmount_le_surplus c f u v) (two_shiftAmount_le_gap c f u v)
+    show sumOver L (fun k => (guardedShift c f u v k - c) * (guardedShift c f u v k - c)) + _ ≤
+      sumOver L (fun k => (f k - c) * (f k - c))
+    omega
+
+theorem surplus_run_add_runSqVolume {L : List ι} (hL : L.Nodup) (c : Nat) (s : Nat → ι × ι)
+    (hs : RunSupported L s) (f : ι → Nat) : ∀ t,
+    sqSumOver L (fun k => run c s f t k - c) + runSqVolume c s f t ≤ sqSumOver L (fun k => f k - c)
+  | 0 => Nat.le_refl _
+  | t + 1 => by
+      have ih := surplus_run_add_runSqVolume hL c s hs f t
+      have hstep : sqSumOver L (fun k => run c s f (t + 1) k - c) +
+          stepAmount c s f t * stepAmount c s f t ≤ sqSumOver L (fun k => run c s f t k - c) :=
+        surplus_guardedShift_add_sq hL c (run c s f t) (hs t).1 (hs t).2
+      show sqSumOver L (fun k => run c s f (t + 1) k - c) +
+        (runSqVolume c s f t + stepAmount c s f t * stepAmount c s f t) ≤ _
+      omega
+
+theorem guardedShift_change_le (c : Nat) (f : ι → Nat) (u v k : ι) :
+    f k ≤ guardedShift c f u v k + shiftAmount c f u v ∧
+      guardedShift c f u v k ≤ f k + shiftAmount c f u v := by
+  by_cases hku : k = u
+  · rw [hku, guardedShift_source]
+    exact ⟨by omega, by omega⟩
+  · by_cases hkv : k = v
+    · rw [hkv, guardedShift_target c f (fun h => hku (hkv.trans h.symm))]
+      exact ⟨by omega, by omega⟩
+    · rw [guardedShift_other c f u v hku hkv]
+      exact ⟨by omega, by omega⟩
+
+theorem run_change_le (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) (k : ι) : ∀ t,
+    f k ≤ run c s f t k + runVolume c s f t ∧ run c s f t k ≤ f k + runVolume c s f t
+  | 0 => ⟨Nat.le_refl _, Nat.le_refl _⟩
+  | t + 1 => by
+      have ih := run_change_le c s f k t
+      have h : run c s f t k ≤ run c s f (t + 1) k + stepAmount c s f t ∧
+          run c s f (t + 1) k ≤ run c s f t k + stepAmount c s f t :=
+        guardedShift_change_le c (run c s f t) (s t).1 (s t).2 k
+      show f k ≤ run c s f (t + 1) k + (runVolume c s f t + stepAmount c s f t) ∧
+        run c s f (t + 1) k ≤ f k + (runVolume c s f t + stepAmount c s f t)
+      exact ⟨by omega, by omega⟩
+
+theorem runVolume_mono (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) (t : Nat) :
+    ∀ i, runVolume c s f t ≤ runVolume c s f (t + i)
+  | 0 => Nat.le_refl _
+  | i + 1 => Nat.le_trans (runVolume_mono c s f t i) (Nat.le_add_right _ _)
+
+-- A pair used within the first `t` steps has a starting gap, counted from the floor, of at most
+-- twice the volume of those steps plus one.
+theorem pair_gap_le (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) {i t : Nat} (hi : i < t) :
+    f (s i).1 - c ≤ (f (s i).2 - c) + (2 * runVolume c s f t + 1) := by
+  have h1 := (run_change_le c s f (s i).1 i).1
+  have h2 := (run_change_le c s f (s i).2 i).2
+  have h3 : runVolume c s f i + stepAmount c s f i ≤ runVolume c s f t := by
+    have h := runVolume_mono c s f (i + 1) (t - (i + 1))
+    rw [Nat.add_sub_cancel' hi] at h
+    exact h
+  have h4 : run c s f i (s i).1 - c ≤ (run c s f i (s i).2 - c) + (2 * stepAmount c s f i + 1) := by
+    unfold stepAmount shiftAmount
+    rw [halfGap_eq]
+    omega
+  omega
+
+omit [DecidableEq ι] in
+theorem walk_gap_le {pairs : List (ι × ι)} {g : ι → Nat} {G : Nat}
+    (hg : ∀ e ∈ pairs, g e.1 ≤ g e.2 + G) {i k : ι} {n : Nat} (w : Walk pairs i k n) :
+    g i ≤ g k + n * G := by
+  induction w with
+  | refl _ => exact Nat.le_add_right _ _
+  | @step i j k n hij _ ih =>
+      have h : g i ≤ g j + G := hg _ hij
+      rw [Nat.succ_mul]
+      omega
+
+theorem productiveCount_le_time (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) : ∀ t,
+    productiveCount c s f t ≤ t
+  | 0 => Nat.le_refl _
+  | t + 1 => by
+      have ih := productiveCount_le_time c s f t
+      show productiveCount c s f t + (if 0 < stepAmount c s f t then 1 else 0) ≤ t + 1
+      split <;> omega
+
+-- What a window moves lowers the potential by at least the sum of the squares moved ...
+theorem floorPotential_run_add {L : List ι} (hL : L.Nodup) (c : Nat) (s : Nat → ι × ι)
+    (hs : RunSupported L s) (f : ι → Nat) (t : Nat) :
+    floorPotential L c (run c s f t) + runSqVolume c s f t ≤ floorPotential L c f := by
+  by_cases h : ∀ i ∈ L, c ≤ f i
+  · have h' : ∀ i ∈ L, c ≤ run c s f t i := by
+      intro i hi
+      have h1 := run_floor c s f i t
+      have h2 := h i hi
+      omega
+    have hE := excessPotential_run_add_runSqVolume hL c s hs f t
+    unfold floorPotential
+    rw [if_pos' h, if_pos' h']
+    omega
+  · have hG := surplus_run_add_runSqVolume hL c s hs f t
+    have hle := floorPotential_le_sub L c (run c s f t)
+    have e : floorPotential L c f = sqSumOver L (fun i => f i - c) := if_neg' h
+    rw [e]
+    omega
+
+-- ... and the potential is at most `9 · n · D² · W` times that sum.
+theorem floorPotential_le_runSqVolume {L : List ι} (c : Nat) (s : Nat → ι × ι) (f : ι → Nat)
+    {pairs : List (ι × ι)} {W : Nat} (hW : ∀ e ∈ pairs, ∃ i, i < W ∧ s i = e) {D : Nat}
+    (hconn : ∀ i ∈ L, ∀ k ∈ L, ∃ n, n ≤ D ∧ Walk pairs i k n) (hpos : 0 < runVolume c s f W) :
+    floorPotential L c f ≤ 9 * L.length * (D * D) * W * runSqVolume c s f W := by
+  have hcs : runVolume c s f W * runVolume c s f W ≤ W * runSqVolume c s f W :=
+    Nat.le_trans (runVolume_sq_le c s f W)
+      (Nat.mul_le_mul_right _ (productiveCount_le_time c s f W))
+  have hpair : ∀ e ∈ pairs, f e.1 - c ≤ (f e.2 - c) + 3 * runVolume c s f W := by
+    intro e he
+    obtain ⟨i, hi, hsi⟩ := hW e he
+    have h := pair_gap_le c s f hi
+    rw [hsi] at h
+    omega
+  have hwalk : ∀ i ∈ L, ∀ k ∈ L, f i - c ≤ (f k - c) + D * (3 * runVolume c s f W) := by
+    intro i hi k hk
+    obtain ⟨n, hn, w⟩ := hconn i hi k hk
+    have h1 := walk_gap_le (g := fun x => f x - c) hpair w
+    have h2 := Nat.mul_le_mul_right (3 * runVolume c s f W) hn
+    exact Nat.le_trans h1 (Nat.add_le_add_left h2 _)
+  have hB : floorPotential L c f ≤
+      L.length * (D * (3 * runVolume c s f W) * (D * (3 * runVolume c s f W))) := by
+    rcases forall_mem_or_exists (fun i => c ≤ f i) L with h | ⟨k, hk, hlt⟩
+    · rcases Nat.eq_zero_or_pos (floorPotential L c f) with h0 | hp
+      · rw [h0]
+        exact Nat.zero_le _
+      · have hne : L ≠ [] := by
+          intro hL
+          subst hL
+          have h0 : floorPotential [] c f ≤ 0 := floorPotential_le_sub [] c f
+          omega
+        obtain ⟨k, hk, hmin⟩ := exists_min f L hne
+        have e : floorPotential L c f = excessPotential L f := if_pos' h
+        rw [e]
+        refine Nat.le_trans (excessPotential_le_sub hmin) (sqSumOver_le_length_mul ?_)
+        intro i hi
+        have h1 := hwalk i hi k hk
+        have h2 := h k hk
+        show f i - f k ≤ _
+        omega
+    · refine Nat.le_trans (floorPotential_le_sub L c f) (sqSumOver_le_length_mul ?_)
+      intro i hi
+      have h1 := hwalk i hi k hk
+      show f i - c ≤ _
+      omega
+  have e : L.length * (D * (3 * runVolume c s f W) * (D * (3 * runVolume c s f W))) =
+      9 * L.length * (D * D) * (runVolume c s f W * runVolume c s f W) := by
+    have a : D * (3 * runVolume c s f W) * (D * (3 * runVolume c s f W)) =
+        9 * ((D * D) * (runVolume c s f W * runVolume c s f W)) := by
+      rw [Nat.mul_mul_mul_comm D _ D _, Nat.mul_mul_mul_comm 3 _ 3 _, Nat.mul_left_comm]
+    rw [a, Nat.mul_left_comm L.length 9, Nat.mul_assoc 9 L.length, Nat.mul_assoc 9,
+      Nat.mul_assoc L.length]
+  rw [e] at hB
+  refine Nat.le_trans hB ?_
+  rw [Nat.mul_assoc (9 * L.length * (D * D))]
+  exact Nat.mul_le_mul_left _ hcs
+
+end Window
+
+/-! ## The bound for windows, in any order -/
+
+section Settling
+
+-- If at every time either `P` holds or a positive `φ` loses at least one part in `K`, then `P`
+-- holds at some time at most `2 · K · b`, where `φ` starts below `2 ^ b`.
+theorem exists_idle (K : Nat) (φ : Nat → Nat) (P : Nat → Prop)
+    (h : ∀ j, P j ∨ (0 < φ j ∧ K * φ (j + 1) + φ j ≤ K * φ j)) :
+    ∀ b j0, φ j0 < 2 ^ b → ∃ j, j ≤ j0 + 2 * K * b ∧ P j
+  | 0, j0, hj => by
+      rcases h j0 with hP | ⟨hpos, _⟩
+      · exact ⟨j0, Nat.le_add_right _ _, hP⟩
+      · rw [Nat.pow_zero] at hj
+        exact absurd hj (by omega)
+  | b + 1, j0, hj => by
+      have hpow : 2 ^ (b + 1) = 2 ^ b * 2 := by rw [Nat.pow_succ]
+      -- After `i` steps: done, or below `2 ^ b`, or `K · φ` has lost `i · 2 ^ b`.
+      have walk : ∀ i, (∃ j, j ≤ j0 + i ∧ (P j ∨ φ j < 2 ^ b)) ∨
+          K * φ (j0 + i) + i * 2 ^ b ≤ K * φ j0 := by
+        intro i
+        induction i with
+        | zero =>
+            refine Or.inr ?_
+            rw [Nat.zero_mul]
+            exact Nat.le_refl _
+        | succ i ih =>
+            rcases ih with ⟨j, hle, hor⟩ | hsum
+            · exact Or.inl ⟨j, Nat.le_succ_of_le hle, hor⟩
+            · rcases h (j0 + i) with hP | ⟨_, hd⟩
+              · exact Or.inl ⟨j0 + i, Nat.le_succ _, Or.inl hP⟩
+              · rcases Nat.lt_or_ge (φ (j0 + i)) (2 ^ b) with hlt | hge
+                · exact Or.inl ⟨j0 + i, Nat.le_succ _, Or.inr hlt⟩
+                · refine Or.inr ?_
+                  rw [Nat.succ_mul]
+                  show K * φ (j0 + i + 1) + (i * 2 ^ b + 2 ^ b) ≤ _
+                  omega
+      rcases walk (2 * K) with ⟨j, hle, hP | hlt⟩ | hsum
+      · refine ⟨j, Nat.le_trans hle (Nat.add_le_add_left ?_ _), hP⟩
+        exact Nat.le_mul_of_pos_right _ (Nat.succ_pos b)
+      · obtain ⟨j', hle', hP⟩ := exists_idle K φ P h b j hlt
+        refine ⟨j', ?_, hP⟩
+        have e : 2 * K * (b + 1) = 2 * K * b + 2 * K := Nat.mul_succ _ _
+        omega
+      · rcases h j0 with hP | ⟨hpos, hd⟩
+        · exact ⟨j0, Nat.le_add_right _ _, hP⟩
+        · exfalso
+          rcases Nat.eq_zero_or_pos K with hK | hK
+          · rw [hK, Nat.zero_mul, Nat.zero_mul] at hd
+            omega
+          · have h1 := Nat.mul_lt_mul_of_pos_left hj hK
+            have h2 : K * 2 ^ (b + 1) = 2 * K * 2 ^ b := by
+              rw [hpow, Nat.mul_comm (2 ^ b) 2, ← Nat.mul_assoc, Nat.mul_comm K 2]
+            omega
+
+variable {ι : Type u} [DecidableEq ι]
+
+theorem run_add (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) (a : Nat) : ∀ t,
+    run c s f (a + t) = run c (fun i => s (a + i)) (run c s f a) t
+  | 0 => rfl
+  | t + 1 => by
+      show guardedShift c (run c s f (a + t)) (s (a + t)).1 (s (a + t)).2 =
+        guardedShift c (run c (fun i => s (a + i)) (run c s f a) t) (s (a + t)).1 (s (a + t)).2
+      rw [run_add c s f a t]
+
+theorem run_eq_of_volume_eq_zero (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) : ∀ t,
+    runVolume c s f t = 0 → run c s f t = f
+  | 0, _ => rfl
+  | t + 1, h => by
+      have h' : runVolume c s f t + stepAmount c s f t = 0 := h
+      rw [run_succ_of_unproductive c s f t (by omega)]
+      exact run_eq_of_volume_eq_zero c s f t (by omega)
+
+theorem settled_of_volume_eq_zero (c : Nat) (s : Nat → ι × ι) (f : ι → Nat)
+    {pairs : List (ι × ι)} {W : Nat} (hW : ∀ e ∈ pairs, ∃ i, i < W ∧ s i = e)
+    (h : runVolume c s f W = 0) : ∀ e ∈ pairs, f e.1 ≤ c ∨ f e.1 ≤ f e.2 + 1 := by
+  intro e he
+  obtain ⟨i, hi, hsi⟩ := hW e he
+  have h1 := runVolume_mono c s f (i + 1) (W - (i + 1))
+  rw [Nat.add_sub_cancel' hi, h] at h1
+  have h2 : runVolume c s f i + stepAmount c s f i ≤ 0 := h1
+  have h3 : stepAmount c s f i = 0 := by omega
+  unfold stepAmount at h3
+  rw [run_eq_of_volume_eq_zero c s f i (by omega), hsi] at h3
+  exact (shiftAmount_eq_zero_iff_stuck_or_close c f e.1 e.2).1 h3
+
+/-- **Settling in any order, linear in the number of bits.** Let any two of the `n` accounts of `L`
+    be joined by a walk of at most `D` steps along `pairs`, let every pair of `pairs` occur in every
+    `W` consecutive steps, and start anywhere with `Σ f² < 2 ^ b`. At some time
+    `T ≤ (18 · n · D² · W · b) · W` every pair `(u, v)` of `pairs` is settled: `u` holds at most `c`,
+    or at most one unit more than `v`. If no other pair is ever used, the state does not change
+    after `T`. -/
+theorem windowed_run_settles_log {L : List ι} (hL : L.Nodup) (c : Nat) (s : Nat → ι × ι)
+    (hs : RunSupported L s) (f : ι → Nat) (pairs : List (ι × ι)) (W : Nat)
+    (hW : ∀ t, ∀ e ∈ pairs, ∃ i, i < W ∧ s (t + i) = e) (D : Nat)
+    (hconn : ∀ i ∈ L, ∀ k ∈ L, ∃ n, n ≤ D ∧ Walk pairs i k n) (b : Nat)
+    (hb : sqSumOver L f < 2 ^ b) :
+    ∃ T, T ≤ 18 * L.length * (D * D) * W * b * W ∧
+      (∀ e ∈ pairs, run c s f T e.1 ≤ c ∨ run c s f T e.1 ≤ run c s f T e.2 + 1) ∧
+      ((∀ t, s t ∈ pairs) → ∀ t, T ≤ t → run c s f t = run c s f T) := by
+  obtain ⟨j, hj, hidle⟩ := exists_idle (9 * L.length * (D * D) * W)
+    (fun j => floorPotential L c (run c s f (j * W)))
+    (fun j => runVolume c (fun i => s (j * W + i)) (run c s f (j * W)) W = 0)
+    (fun j => by
+      rcases Nat.eq_zero_or_pos (runVolume c (fun i => s (j * W + i)) (run c s f (j * W)) W)
+        with h0 | hpos
+      · exact Or.inl h0
+      · refine Or.inr ?_
+        have hdrop := floorPotential_run_add hL c (fun i => s (j * W + i))
+          (fun i => hs (j * W + i)) (run c s f (j * W)) W
+        have hbig := floorPotential_le_runSqVolume (L := L) c (fun i => s (j * W + i))
+          (run c s f (j * W)) (hW (j * W)) hconn hpos
+        rw [← run_add, ← Nat.succ_mul] at hdrop
+        have hsq : 0 < runSqVolume c (fun i => s (j * W + i)) (run c s f (j * W)) W := by
+          have hcs := runVolume_sq_le c (fun i => s (j * W + i)) (run c s f (j * W)) W
+          rcases Nat.eq_zero_or_pos
+            (runSqVolume c (fun i => s (j * W + i)) (run c s f (j * W)) W) with h0 | hp
+          · rw [h0, Nat.mul_zero] at hcs
+            exact absurd (Nat.mul_pos hpos hpos) (by omega)
+          · exact hp
+        have hmul := Nat.mul_le_mul_left (9 * L.length * (D * D) * W) hdrop
+        rw [Nat.mul_add] at hmul
+        show 0 < floorPotential L c (run c s f (j * W)) ∧
+          9 * L.length * (D * D) * W * floorPotential L c (run c s f ((j + 1) * W)) +
+            floorPotential L c (run c s f (j * W)) ≤
+          9 * L.length * (D * D) * W * floorPotential L c (run c s f (j * W))
+        have hdrop' : floorPotential L c (run c s f ((j + 1) * W)) +
+          runSqVolume c (fun i => s (j * W + i)) (run c s f (j * W)) W ≤
+            floorPotential L c (run c s f (j * W)) := hdrop
+        have hmul' : 9 * L.length * (D * D) * W * floorPotential L c (run c s f ((j + 1) * W)) +
+            9 * L.length * (D * D) * W *
+              runSqVolume c (fun i => s (j * W + i)) (run c s f (j * W)) W ≤
+            9 * L.length * (D * D) * W * floorPotential L c (run c s f (j * W)) := hmul
+        exact ⟨by omega, by omega⟩)
+    b 0 (by
+      show floorPotential L c (run c s f (0 * W)) < 2 ^ b
+      rw [Nat.zero_mul]
+      exact Nat.lt_of_le_of_lt (floorPotential_le_sqSumOver L c f) hb)
+  have e : 2 * (9 * L.length * (D * D) * W) * b = 18 * L.length * (D * D) * W * b := by
+    rw [← Nat.mul_assoc 2, ← Nat.mul_assoc 2, ← Nat.mul_assoc 2]
+  rw [Nat.zero_add, e] at hj
+  have hset := settled_of_volume_eq_zero c (fun i => s (j * W + i)) (run c s f (j * W))
+    (hW (j * W)) hidle
+  exact ⟨j * W, Nat.mul_le_mul_right W hj, hset,
+    fun hsp => run_stays_of_settled c s f _ (fun t _ => hset _ (hsp t))⟩
+
+end Settling
+
+/-! ## Repeated sweeps are a run in a fixed cycle -/
+
+section Cycle
+
+/-- The entry at position `i` of a list, or `a` beyond its end. -/
+def entry {α : Type u} (a : α) : List α → Nat → α
+  | [], _ => a
+  | x :: _, 0 => x
+  | _ :: l, i + 1 => entry a l i
+
+theorem entry_mem {α : Type u} (a : α) : ∀ (l : List α) (i : Nat), i < l.length → entry a l i ∈ l
+  | [], i, h => absurd h (Nat.not_lt_zero i)
+  | _ :: _, 0, _ => List.mem_cons.mpr (Or.inl rfl)
+  | _ :: l, i + 1, h => List.mem_cons.mpr (Or.inr (entry_mem a l i (Nat.lt_of_succ_lt_succ h)))
+
+theorem exists_entry {α : Type u} (a : α) {x : α} : ∀ {l : List α}, x ∈ l →
+    ∃ i, i < l.length ∧ entry a l i = x
+  | [], h => nomatch h
+  | y :: l, h => by
+      rcases List.mem_cons.mp h with rfl | h'
+      · exact ⟨0, Nat.succ_pos _, rfl⟩
+      · obtain ⟨i, hi, he⟩ := exists_entry a h'
+        exact ⟨i + 1, Nat.succ_lt_succ hi, he⟩
+
+variable {ι : Type u} [DecidableEq ι]
+
+theorem run_eq_sweep (c : Nat) (a : ι × ι) : ∀ (pairs : List (ι × ι)) (s : Nat → ι × ι)
+    (f : ι → Nat), (∀ i, i < pairs.length → s i = entry a pairs i) →
+      run c s f pairs.length = sweep c pairs f
+  | [], _, _, _ => rfl
+  | (u, v) :: rest, s, f, h => by
+      have h0 : s 0 = (u, v) := h 0 (Nat.succ_pos _)
+      have h1 : run c s f 1 = guardedShift c f u v := by
+        show guardedShift c f (s 0).1 (s 0).2 = _
+        rw [h0]
+      rw [List.length_cons, Nat.add_comm, run_add, h1]
+      exact run_eq_sweep c a rest _ _ (fun i hi => by
+        show s (1 + i) = entry a rest i
+        rw [Nat.add_comm]
+        exact h (i + 1) (Nat.succ_lt_succ hi))
+
+/-- Repeated sweeps over `m` pairs are the run that goes through the pairs in a fixed cycle: `k`
+    sweeps are its first `k · m` steps. (`a` is a filler for the entry of an empty list.) -/
+theorem iter_sweep_eq_run (c : Nat) (a : ι × ι) (pairs : List (ι × ι)) (f : ι → Nat) : ∀ k,
+    iter (sweep c pairs) k f =
+      run c (fun t => entry a pairs (t % pairs.length)) f (k * pairs.length)
+  | 0 => by
+      rw [Nat.zero_mul]
+      rfl
+  | k + 1 => by
+      rw [iter_succ', iter_sweep_eq_run c a pairs f k, Nat.succ_mul, run_add]
+      exact (run_eq_sweep c a pairs _ _ (fun i hi => by
+        show entry a pairs ((k * pairs.length + i) % pairs.length) = entry a pairs i
+        rw [Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hi])).symm
+
+omit [DecidableEq ι] in
+theorem cycle_window (a : ι × ι) {pairs : List (ι × ι)} (hp : 0 < pairs.length) (t : Nat)
+    {e : ι × ι} (he : e ∈ pairs) :
+    ∃ i, i < pairs.length ∧ entry a pairs ((t + i) % pairs.length) = e := by
+  obtain ⟨j, hj, hje⟩ := exists_entry a he
+  have hr := Nat.mod_lt t hp
+  have hdm := Nat.div_add_mod t pairs.length
+  rcases Nat.lt_or_ge j (t % pairs.length) with hlt | hge
+  · refine ⟨j + pairs.length - t % pairs.length, by omega, ?_⟩
+    have e1 : t + (j + pairs.length - t % pairs.length) =
+        pairs.length * (t / pairs.length + 1) + j := by
+      rw [Nat.mul_succ]
+      omega
+    rw [e1, Nat.mul_add_mod, Nat.mod_eq_of_lt hj]
+    exact hje
+  · refine ⟨j - t % pairs.length, by omega, ?_⟩
+    have e1 : t + (j - t % pairs.length) = pairs.length * (t / pairs.length) + j := by omega
+    rw [e1, Nat.mul_add_mod, Nat.mod_eq_of_lt hj]
+    exact hje
+
+/-- **Sweeps settle within a number of sweeps linear in the number of bits.** Let any two of the `n`
+    accounts of `L` be joined by a walk of at most `D` scheduled steps, let `m` pairs be scheduled,
+    and start anywhere with `Σ f² < 2 ^ b`. Every sweep after the first `18 · n · D² · m · b`
+    changes nothing. -/
+theorem sweep_settled_log {L : List ι} (hL : L.Nodup) (c : Nat) (pairs : List (ι × ι))
+    (hS : Supported L pairs) (f : ι → Nat) (D : Nat)
+    (hconn : ∀ i ∈ L, ∀ k ∈ L, ∃ n, n ≤ D ∧ Walk pairs i k n) (b : Nat)
+    (hb : sqSumOver L f < 2 ^ b) {k : Nat}
+    (hk : 18 * L.length * (D * D) * pairs.length * b ≤ k) :
+    sweep c pairs (iter (sweep c pairs) k f) = iter (sweep c pairs) k f := by
+  match pairs, hS, hconn, hk with
+  | [], _, _, _ => rfl
+  | a :: rest, hS, hconn, hk =>
+      generalize hp : a :: rest = pairs at *
+      have hpos : 0 < pairs.length := by
+        rw [← hp]
+        exact Nat.succ_pos _
+      have hsp : ∀ t, entry a pairs (t % pairs.length) ∈ pairs :=
+        fun t => entry_mem a pairs _ (Nat.mod_lt t hpos)
+      obtain ⟨T, hT, _, hstay⟩ := windowed_run_settles_log hL c
+        (fun t => entry a pairs (t % pairs.length)) (fun t => hS _ (hsp t)) f pairs pairs.length
+        (fun t e he => cycle_window a hpos t he) D hconn b hb
+      have h1 := Nat.mul_le_mul_right pairs.length hk
+      have h2 := Nat.mul_le_mul_right pairs.length (Nat.le_succ k)
+      rw [← iter_succ' (sweep c pairs) k f, iter_sweep_eq_run c a pairs f (k + 1),
+        iter_sweep_eq_run c a pairs f k,
+        hstay hsp _ (Nat.le_trans hT (Nat.le_trans h1 h2)), hstay hsp _ (Nat.le_trans hT h1)]
+
+omit [DecidableEq ι] in
+theorem sqSumOver_lt_two_pow {L : List ι} {f : ι → Nat} {w j : Nat} (hf : ∀ i ∈ L, f i < 2 ^ w)
+    (hn : L.length ≤ 2 ^ j) : sqSumOver L f < 2 ^ (2 * w + j) := by
+  have hw : 0 < 2 ^ w := Nat.two_pow_pos w
+  have hB : sqSumOver L f ≤ L.length * ((2 ^ w - 1) * (2 ^ w - 1)) :=
+    sqSumOver_le_length_mul (fun i hi => Nat.le_sub_one_of_lt (hf i hi))
+  have h1 : L.length * ((2 ^ w - 1) * (2 ^ w - 1)) ≤ 2 ^ j * ((2 ^ w - 1) * (2 ^ w - 1)) :=
+    Nat.mul_le_mul_right _ hn
+  have h2 : (2 ^ w - 1) * (2 ^ w - 1) < 2 ^ w * 2 ^ w :=
+    Nat.mul_lt_mul_of_lt_of_le (by omega) (by omega) hw
+  have h3 := Nat.mul_lt_mul_of_pos_left h2 (Nat.two_pow_pos j)
+  have e : 2 ^ (2 * w + j) = 2 ^ j * (2 ^ w * 2 ^ w) := by
+    rw [Nat.pow_add, Nat.two_mul, Nat.pow_add, Nat.mul_comm]
+  omega
+
+/-- **The same in terms of the amounts.** Let any two of the `n ≤ 2 ^ j` accounts of `L` be joined
+    by a walk of at most `D` scheduled steps, let `m` pairs be scheduled, and let every amount start
+    below `2 ^ w`. Every sweep after the first `18 · n · D² · m · (2w + j)` changes nothing. -/
+theorem sweep_settled_bits {L : List ι} (hL : L.Nodup) (c : Nat) (pairs : List (ι × ι))
+    (hS : Supported L pairs) (f : ι → Nat) (D : Nat)
+    (hconn : ∀ i ∈ L, ∀ k ∈ L, ∃ n, n ≤ D ∧ Walk pairs i k n) (w j : Nat)
+    (hf : ∀ i ∈ L, f i < 2 ^ w) (hn : L.length ≤ 2 ^ j) {k : Nat}
+    (hk : 18 * L.length * (D * D) * pairs.length * (2 * w + j) ≤ k) :
+    sweep c pairs (iter (sweep c pairs) k f) = iter (sweep c pairs) k f :=
+  sweep_settled_log hL c pairs hS f D hconn _ (sqSumOver_lt_two_pow hf hn) hk
+
+end Cycle
+
+-- Three accounts, all six ordered pairs scheduled, one account holding `2 ^ 64 - 1` and the others
+-- nothing: `E / 2` allows more than `10 ^ 38` sweeps, the bound above (`D = 1`, `w = 64`, `j = 2`)
+-- 42,120.
+example : 10 ^ 38 < excessPotential [0, 1, 2] (fun i => if i = 0 then 2 ^ 64 - 1 else 0) / 2 ∧
+    18 * 3 * (1 * 1) * 6 * (2 * 64 + 2) = 42120 := by decide
+
+end CosmicCovenant.Abstract
+
+-- ============================================================================
+-- Module CosmicCovenant.Abstract.Radix
+-- ============================================================================
+
+/-!
+# The cheapest base
+
+Count the cost of `d` digits in base `b` as `b · d`: each digit has to tell `b` symbols apart. If
+there are more than 65,536 different numbers to write, no base costs less than base 3
+(`base_three_is_cheapest`), and 65,536 is the last exception: base 2 writes that many at cost 32,
+and base 3 needs 33 (`last_exception`). For some smaller sizes base 2, 4 or 5 is cheaper than 3.
+
+**The proof in short.** `b ^ 3 ≤ 3 ^ b` for every `b`, so three more digits never cost more in
+base 3. For each base from 2 to 5 it is then enough to check three lengths in a row; for `b ≥ 6`
+already `b ≤ 3 ^ ⌊b / 3⌋`.
+
+**Credits.** The most economical radix (often called radix economy) is discussed in High-Speed
+Computing Devices (Engineering Research Associates, 1950, Section 6-7). Hayes ("Third Base",
+American Scientist 89(6), 490, 2001, Figure 2) states, without proof, that base 3 is best for all
+but finitely many sizes. The measure does not describe the cost of circuits: see Etiemble (2019,
+arXiv:1908.06841).
+-/
+
+namespace CosmicCovenant.Abstract
+
+theorem cube_step (x : Nat) (hx : 3 ≤ x) : (x + 1) ^ 3 ≤ 3 * x ^ 3 := by
+  have e : ∀ y : Nat, y ^ 3 = y * y * y := fun y => by
+    rw [Nat.pow_succ, Nat.pow_succ, Nat.pow_succ, Nat.pow_zero, Nat.one_mul]
+  have h2 : 3 * x ≤ x * x := Nat.mul_le_mul_right x hx
+  have h3 : 3 * (x * x) ≤ x * x * x := by
+    rw [Nat.mul_comm (x * x) x]; exact Nat.mul_le_mul_right (x * x) hx
+  have s : (x + 1) * (x + 1) = x * x + 2 * x + 1 := by rw [Nat.succ_mul, Nat.mul_succ]; omega
+  have t : (x * x + 2 * x + 1) * (x + 1) = x * x * x + 3 * (x * x) + 3 * x + 1 := by
+    rw [Nat.mul_succ, Nat.add_mul, Nat.add_mul, Nat.mul_assoc 2 x x, Nat.one_mul]; omega
+  rw [e, e, s, t]; omega
+
+/-- `b ^ 3 ≤ 3 ^ b` for every natural number `b`. -/
+theorem cube_le_three_pow : ∀ b : Nat, b ^ 3 ≤ 3 ^ b
+  | 0 => by decide
+  | 1 => by decide
+  | 2 => by decide
+  | 3 => by decide
+  | n+4 => Nat.le_trans (cube_step (n+3) (by omega)) (by
+      rw [Nat.pow_succ 3 (n+3), Nat.mul_comm (3 ^ (n+3)) 3]
+      exact Nat.mul_le_mul_left 3 (cube_le_three_pow (n+3)))
+
+theorem radix_by_threes (b n : Nat) (h0 : b ^ n ≤ 3 ^ (b * n / 3))
+    (h1 : b ^ (n + 1) ≤ 3 ^ (b * (n + 1) / 3))
+    (h2 : b ^ (n + 2) ≤ 3 ^ (b * (n + 2) / 3)) : ∀ k, b ^ (n + k) ≤ 3 ^ (b * (n + k) / 3)
+  | 0 => h0
+  | 1 => h1
+  | 2 => h2
+  | k + 3 => by
+    have ih := radix_by_threes b n h0 h1 h2 k
+    have e : b * (n + (k + 3)) / 3 = b * (n + k) / 3 + b := by
+      have : b * (n + (k + 3)) = b * (n + k) + 3 * b := by
+        rw [← Nat.add_assoc, Nat.mul_add b (n + k) 3, Nat.mul_comm b 3]
+      rw [this]; omega
+    rw [e, ← Nat.add_assoc, Nat.pow_add b (n + k) 3, Nat.pow_add 3 _ b]
+    exact Nat.mul_le_mul ih (cube_le_three_pow b)
+
+theorem two_pow_le_three_pow (d : Nat) (h : 17 ≤ d) : 2 ^ d ≤ 3 ^ (2 * d / 3) := by
+  have := radix_by_threes 2 17 (by decide) (by decide) (by decide) (d - 17)
+  rw [Nat.add_sub_cancel' h] at this; exact this
+
+theorem lt_of_radix_pow_lt (b d n : Nat) (h : b ^ n < b ^ d) (hb : 0 < b) : n < d :=
+  Nat.lt_of_not_le (fun g => absurd h (Nat.not_lt_of_le (Nat.pow_le_pow_right hb g)))
+
+theorem le_three_pow_div : ∀ b, 6 ≤ b → b ≤ 3 ^ (b / 3)
+  | 6, _ => by decide
+  | 7, _ => by decide
+  | 8, _ => by decide
+  | b + 9, _ => by
+    have ih := le_three_pow_div (b + 6) (by omega)
+    have e : (b + 9) / 3 = (b + 6) / 3 + 1 := by omega
+    rw [e, Nat.pow_succ]; omega
+  | 0, h => absurd h (by decide)
+  | 1, h => absurd h (by decide)
+  | 2, h => absurd h (by decide)
+  | 3, h => absurd h (by decide)
+  | 4, h => absurd h (by decide)
+  | 5, h => absurd h (by decide)
+
+theorem no_base_is_cheaper (b d : Nat) (h : 65536 < b ^ d) : b ^ d ≤ 3 ^ (b * d / 3) := by
+  match b, h with
+  | 0, h =>
+    cases d with
+    | zero => exact absurd h (by decide)
+    | succ d => rw [Nat.pow_succ, Nat.mul_zero] at h; exact absurd h (Nat.not_lt_zero _)
+  | 1, h => rw [Nat.one_pow] at h; exact absurd h (by decide)
+  | 2, h => exact two_pow_le_three_pow d (lt_of_radix_pow_lt 2 d 16 h (by decide))
+  | 3, _ => rw [Nat.mul_div_cancel_left d (by decide : 0 < 3)]; exact Nat.le_refl _
+  | 4, h =>
+    have e : (4 : Nat) ^ d = 2 ^ (2 * d) := by rw [Nat.pow_mul]
+    have g : 4 * d = 2 * (2 * d) := by omega
+    rw [e] at h ⊢
+    rw [g]; exact two_pow_le_three_pow (2 * d) (lt_of_radix_pow_lt 2 (2 * d) 16 h (by decide))
+  | 5, h =>
+    have g : 1 < d := lt_of_radix_pow_lt 5 d 1 (Nat.lt_trans (by decide) h) (by decide)
+    have := radix_by_threes 5 2 (by decide) (by decide) (by decide) (d - 2)
+    rw [Nat.add_sub_cancel' g] at this; exact this
+  | b + 6, _ =>
+    refine Nat.le_trans (Nat.pow_le_pow_left (le_three_pow_div (b + 6) (Nat.le_add_left 6 b)) d) ?_
+    rw [← Nat.pow_mul]
+    refine Nat.pow_le_pow_right (by decide) ?_
+    rw [Nat.le_div_iff_mul_le (by decide), Nat.mul_right_comm]
+    exact Nat.mul_le_mul_right d (Nat.div_mul_le_self (b + 6) 3)
+
+/-- **Above 65,536 no base is cheaper than base 3.** If more than 65,536 different numbers can be
+    written with `d` digits in base `b`, then base 3 can write as many at cost at most `b · d`. Another
+    base may cost the same: `2 ^ 27` numbers cost 54 in base 2 and in base 3. -/
+theorem base_three_is_cheapest (M b d : Nat) (hM : 65536 < M) (h : M ≤ b ^ d) :
+    ∃ t, M ≤ 3 ^ t ∧ 3 * t ≤ b * d :=
+  ⟨b * d / 3, Nat.le_trans h (no_base_is_cheaper b d (Nat.lt_of_lt_of_le hM h)),
+    Nat.mul_div_le (b * d) 3⟩
+
+example : 2 ^ 27 ≤ 3 ^ 18 ∧ ¬2 ^ 27 ≤ 3 ^ 17 ∧ 2 * 27 = 3 * 18 := by decide
+
+/-- **65,536 is an exception**, the last by `base_three_is_cheapest`: base 2 writes that many
+    different numbers at cost 32, and base 3 costs more. -/
+theorem last_exception : 65536 ≤ 2 ^ 16 ∧ ∀ t, 65536 ≤ 3 ^ t → 2 * 16 < 3 * t := by
+  refine ⟨by decide, fun t h => ?_⟩
+  have : 10 < t := Nat.lt_of_not_le (fun g =>
+    absurd (Nat.le_trans h (Nat.pow_le_pow_right (by decide) g)) (by decide))
+  omega
 
 end CosmicCovenant.Abstract
 
@@ -2678,18 +4072,34 @@ end CosmicCovenant.Abstract
 -- ============================================================================
 
 /-!
-# Stage game and pairwise potential (protocol vocabulary)
+# A two-player game, and the energy of a pair
 
-The two-strategy stage game `payoff` over any truncated ordered monoid, its equilibrium
-facts, and the pairwise potential `pairEnergy`. Every proof reduces to `Algebra` or
-`Abstract.Quadratic`:
+Each of two players chooses Care or Defect. If both care, each gets `B`. Who defects against a carer
+gets `(B + S) - P`, cut off at `0`: `S` is the gain from defecting and `P` the penalty. In every other
+case a player gets `0`.
 
-* deviation from mutual Care is unprofitable when the penalty covers the surplus
-  (`s ≤ p → (b + s) - p ≤ b`);
-* with a cancellation axiom, mutual Care is the **unique strict** symmetric equilibrium,
-  while mutual Defect is only a weak one;
-* in the repeated game against a grim-trigger opponent, defecting with `r` rounds left is
-  unprofitable exactly when `S ≤ P + r·B`.
+Being let down costs nothing in this table: a carer whose partner defects gets `0`, as if both had
+defected. Two things follow. Mutual Defect is always an equilibrium but never a strict one; and if
+`S ≤ P`, Care pays at least as much as Defect whatever the other player does (at `S = P` the two pay
+the same). If being let down cost something, as it does in a prisoner's dilemma, both would fail.
+
+* **One round.** All the equilibria in pure strategies, for payoffs in `ℕ` with `0 < B` (`isNash_iff`);
+  the only profile that can be a strict one is mutual Care, and it is one exactly when `0 < B` and
+  `S < P` (`strict_nash_profile_iff`). Mixed strategies are not modelled.
+* **Several rounds against grim trigger**, a partner who cares until I defect and defects ever after.
+  A first defection with `r` rounds left pays exactly when `P + r·B < S`. But over a known number of
+  rounds I can wait for the last one, so always caring is a best reply exactly when `S ≤ P`, as in one
+  round (`care_best_reply_to_grim_iff`).
+* **Care for the other's payoff.** If each counts the other's payoff `w` times for every `q` times
+  their own, nobody gains by leaving mutual Care exactly when `q·S ≤ q·P + w·B` (`partial_care_exact`).
+
+The results are known. The trigger strategy is named after Friedman (1971); that a known last round
+undoes it is the end-game effect of finitely repeated games (see Luce and Raiffa 1957). The threshold
+for care is condition (5.2) of Taylor and Nowak (2007), who also give one for repeated play against
+tit-for-tat, (3.2). That care can weaken a threat (`care_forgives`) was observed by Bernheim and
+Stark (1988).
+
+The game is not connected to the sharing rule by any theorem in this library.
 -/
 
 
@@ -2697,13 +4107,14 @@ namespace CosmicCovenant
 
 open CosmicCovenant.Algebra
 
-/-- Two-element strategy set. -/
+/-- The two moves. -/
 inductive Strategy
   | Care
   | Defect
   deriving Repr, BEq, DecidableEq
 
-/-- Stage-game payoff with benefit `B`, surplus `S`, penalty `P`. -/
+/-- What I get in one round: `B` is the benefit of mutual Care, `S` the gain from defecting, `P` the
+    penalty. -/
 def payoff {α : Type u} [OrderedTruncMonoid α] (mine theirs : Strategy) (B S P : α) : α :=
   match mine, theirs with
   | .Care,   .Care   => B
@@ -2711,130 +4122,137 @@ def payoff {α : Type u} [OrderedTruncMonoid α] (mine theirs : Strategy) (B S P
   | .Defect, .Care   => (B + S) - P
   | .Defect, .Defect => 0
 
-/-- Instance of `s ≤ p → (b + s) - p ≤ b`. -/
-theorem care_nash_equilibrium {α : Type u} [OrderedTruncMonoid α] {B S P : α}
-    (hPenalty : S ≤ P) :
-    payoff .Defect .Care B S P ≤ payoff .Care .Care B S P :=
-  OrderedTruncMonoid.sub_le_self_of_le hPenalty
+/-! ### One round -/
 
-theorem care_pareto_optimal {α : Type u} [OrderedTruncMonoid α] {B S P : α}
-    (hBenefit : (0 : α) < B) :
-    payoff .Defect .Defect B S P < payoff .Care .Care B S P ∧
-      payoff .Care .Defect B S P < payoff .Care .Care B S P :=
-  ⟨hBenefit, hBenefit⟩
+/-- `(a, b)` is a Nash equilibrium: neither player gains by changing only their own move. -/
+def IsNash {α : Type u} [OrderedTruncMonoid α] (B S P : α) (a b : Strategy) : Prop :=
+  (∀ a', payoff a' b B S P ≤ payoff a b B S P) ∧ (∀ b', payoff b' a B S P ≤ payoff b a B S P)
 
+/-- `(a, b)` is a strict Nash equilibrium: a player who changes only their own move loses. -/
+def IsStrictNash {α : Type u} [OrderedTruncMonoid α] (B S P : α) (a b : Strategy) : Prop :=
+  (∀ a', a' ≠ a → payoff a' b B S P < payoff a b B S P) ∧
+    (∀ b', b' ≠ b → payoff b' a B S P < payoff b a B S P)
+
+theorem care_payoff_ge {α : Type u} [OrderedTruncMonoid α] {B S P : α} (h : S ≤ P)
+    (theirs : Strategy) : payoff .Defect theirs B S P ≤ payoff .Care theirs B S P := by
+  cases theirs
+  · exact OrderedTruncMonoid.sub_le_self_of_le h
+  · exact OrderedCommMonoid.le_refl 0
+
+/-- If the penalty covers the gain, `S ≤ P`, mutual Care is a Nash equilibrium. -/
+theorem care_nash_equilibrium {α : Type u} [OrderedTruncMonoid α] {B S P : α} (h : S ≤ P) :
+    IsNash B S P .Care .Care := by
+  have hd : ∀ a', payoff a' .Care B S P ≤ payoff .Care .Care B S P := by
+    intro a'; cases a'
+    · exact OrderedCommMonoid.le_refl _
+    · exact care_payoff_ge h .Care
+  exact ⟨hd, hd⟩
+
+theorem care_care_isNash_iff (B S P : Nat) : IsNash B S P .Care .Care ↔ S ≤ P := by
+  constructor
+  · intro ⟨h, _⟩
+    have h1 : (B + S) - P ≤ B := h .Defect
+    omega
+  · exact care_nash_equilibrium
+
+/-- **All equilibria in pure strategies**, for payoffs in `ℕ` with `0 < B`: mutual Defect
+    always, mutual Care exactly when `S ≤ P`, and one of each exactly when `P ≤ S`. -/
+theorem isNash_iff (B S P : Nat) (hB : 0 < B) (a b : Strategy) :
+    IsNash B S P a b ↔
+      (a = .Care ∧ b = .Care ∧ S ≤ P) ∨ (a = .Defect ∧ b = .Defect) ∨ (a ≠ b ∧ P ≤ S) := by
+  cases a <;> cases b
+  · constructor
+    · intro h; exact Or.inl ⟨rfl, rfl, (care_care_isNash_iff B S P).1 h⟩
+    · intro h
+      rcases h with ⟨_, _, h⟩ | ⟨h, _⟩ | ⟨h, _⟩
+      · exact (care_care_isNash_iff B S P).2 h
+      · exact nomatch h
+      · exact absurd rfl h
+  · constructor
+    · intro ⟨_, h⟩
+      have h1 : B ≤ (B + S) - P := h .Care
+      exact Or.inr (Or.inr ⟨by decide, by omega⟩)
+    · intro h
+      rcases h with ⟨_, h, _⟩ | ⟨h, _⟩ | ⟨_, h⟩
+      · exact nomatch h
+      · exact nomatch h
+      · refine ⟨fun a' => ?_, fun b' => ?_⟩
+        · cases a' <;> exact Nat.le_refl 0
+        · cases b'
+          · show B ≤ (B + S) - P; omega
+          · exact Nat.le_refl _
+  · constructor
+    · intro ⟨h, _⟩
+      have h1 : B ≤ (B + S) - P := h .Care
+      exact Or.inr (Or.inr ⟨by decide, by omega⟩)
+    · intro h
+      rcases h with ⟨h, _⟩ | ⟨_, h⟩ | ⟨_, h⟩
+      · exact nomatch h
+      · exact nomatch h
+      · refine ⟨fun a' => ?_, fun b' => ?_⟩
+        · cases a'
+          · show B ≤ (B + S) - P; omega
+          · exact Nat.le_refl _
+        · cases b' <;> exact Nat.le_refl 0
+  · constructor
+    · intro _; exact Or.inr (Or.inl ⟨rfl, rfl⟩)
+    · intro _
+      exact ⟨fun a' => by cases a' <;> exact Nat.le_refl 0,
+             fun b' => by cases b' <;> exact Nat.le_refl 0⟩
+
+/-- **Strict equilibria**, for payoffs in `ℕ`: a profile is one exactly when it is mutual Care, with
+    `0 < B` and `S < P`. -/
+theorem strict_nash_profile_iff (B S P : Nat) (a b : Strategy) :
+    IsStrictNash B S P a b ↔ (a = .Care ∧ b = .Care) ∧ 0 < B ∧ S < P := by
+  constructor
+  · intro ⟨h1, h2⟩
+    cases a <;> cases b
+    · have h : (B + S) - P < B := h1 .Defect (by decide)
+      exact ⟨⟨rfl, rfl⟩, by omega, by omega⟩
+    · exact absurd (h1 .Defect (by decide)) (Nat.lt_irrefl 0)
+    · exact absurd (h2 .Defect (by decide)) (Nat.lt_irrefl 0)
+    · exact absurd (h1 .Care (by decide)) (Nat.lt_irrefl 0)
+  · intro ⟨⟨ha, hb⟩, hB, hSP⟩
+    subst ha; subst hb
+    have hd : ∀ a', a' ≠ .Care → payoff a' .Care B S P < payoff .Care .Care B S P := by
+      intro a' ha'
+      cases a'
+      · exact absurd rfl ha'
+      · show (B + S) - P < B
+        omega
+    exact ⟨hd, hd⟩
+
+/-- **Mutual Care is Pareto optimal** if `0 < B`, whatever `S` and `P` are: if both players get at
+    least what mutual Care gives them, the outcome is mutual Care. -/
+theorem care_care_pareto {α : Type u} [OrderedTruncMonoid α] {B S P : α} (hB : 0 < B)
+    (a b : Strategy) (h1 : payoff .Care .Care B S P ≤ payoff a b B S P)
+    (h2 : payoff .Care .Care B S P ≤ payoff b a B S P) : a = .Care ∧ b = .Care := by
+  have hn : ¬ (B ≤ (0 : α)) := ((OrderedTruncMonoid.lt_iff_le_not_le _ _).1 hB).2
+  cases a <;> cases b
+  · exact ⟨rfl, rfl⟩
+  · exact absurd h1 hn
+  · exact absurd h2 hn
+  · exact absurd h1 hn
+
+/-! ### Several rounds -/
+
+/-- The sum of my payoffs over the rounds. -/
 def iteratedPayoff {α : Type u} [OrderedTruncMonoid α]
     (hist : List (Strategy × Strategy)) (B S P : α) : α :=
   foldSum (hist.map (fun p => payoff p.1 p.2 B S P))
 
-/-- Pointwise inequality lifted to finite sums. -/
-theorem iterated_care_dominates_unilateral_deviation {α : Type u} [OrderedTruncMonoid α]
-    {B S P : α} (hPenalty : S ≤ P) (hist : List (Strategy × Strategy)) :
-    iteratedPayoff (hist.map (fun p => (.Defect, p.2))) B S P ≤
-      iteratedPayoff (hist.map (fun p => (.Care, p.2))) B S P := by
+/-- If `S ≤ P`, then against moves fixed in advance no sequence of my own moves earns more than
+    always caring. The other player does not react to what I do. -/
+theorem iterated_any_moves_le {α : Type u} [OrderedTruncMonoid α] {B S P : α} (h : S ≤ P)
+    (hist : List (Strategy × Strategy)) :
+    iteratedPayoff hist B S P ≤ iteratedPayoff (hist.map (fun p => (.Care, p.2))) B S P := by
   unfold iteratedPayoff
-  rw [List.map_map, List.map_map]
+  rw [List.map_map]
   apply foldSum_pointwise_le
-  intro ⟨_, theirs⟩ _
-  cases theirs
-  · exact care_nash_equilibrium hPenalty
-  · exact OrderedCommMonoid.le_refl 0
-
-theorem sanctuary_shock_healing {α : Type u} [OrderedTruncMonoid α]
-    {harm shock xi_max eta gamma : α}
-    (hHarm : harm ≤ eta) (hShock : shock ≤ xi_max) (hResilience : xi_max + eta ≤ gamma) :
-    (harm + shock) - gamma = 0 := by
-  apply OrderedTruncMonoid.sub_eq_zero_of_le
-  have h1 : harm + shock ≤ eta + xi_max := add_le_add hHarm hShock
-  rw [OrderedCommMonoid.add_comm eta xi_max] at h1
-  exact OrderedCommMonoid.le_trans h1 hResilience
-
-def pairEnergy (a b : Nat) : Nat := a * a + b * b
-
-def optimalDelta (a b : Nat) : Nat := (a - b) / 2
-
-theorem conservation_of_flourishing {a b : Nat} (hLe : b ≤ a) :
-    let δ := optimalDelta a b
-    (a - δ) + (b + δ) = a + b := by
-  dsimp [optimalDelta]
-  omega
-
-theorem pairEnergy_drop_exact (a b d : Nat) (hBound : 2 * d ≤ a - b) :
-    pairEnergy (a - d) (b + d) + 2 * d * ((a - b) - 2 * d) + 2 * d * d = pairEnergy a b :=
-  Abstract.sq_shift_identity a b d hBound
-
-theorem lyapunov_arbitrary_transfer_descent {a b d : Nat} (hd_pos : 0 < d)
-    (hd_bound : 2 * d ≤ a - b) :
-    pairEnergy (a - d) (b + d) < pairEnergy a b :=
-  Abstract.sq_shift_lt hd_pos hd_bound
-
-theorem lyapunov_strict_descent {a b : Nat} (hGap : b + 2 ≤ a) :
-    let δ := optimalDelta a b
-    pairEnergy (a - δ) (b + δ) < pairEnergy a b :=
-  Abstract.sq_shift_lt (by unfold optimalDelta; omega) (Nat.mul_div_le (a - b) 2)
-
-theorem dignity_floor_preserved {a b f_min : Nat} (ha : f_min ≤ a) (hb : f_min ≤ b) :
-    let δ := optimalDelta a b
-    f_min ≤ a - δ ∧ f_min ≤ b + δ := by
-  dsimp [optimalDelta]
-  exact ⟨by omega, by omega⟩
-
-/-- Mutual Defect is also a (weak) symmetric equilibrium: switching to Care against a
-    defector pays `0` either way. -/
-theorem defect_defect_nash {α : Type u} [OrderedTruncMonoid α] (B S P : α) :
-    payoff .Care .Defect B S P ≤ payoff .Defect .Defect B S P :=
-  OrderedCommMonoid.le_refl 0
-
--- ------------------------------------------------------------------------------
--- Strict equilibria
--- ------------------------------------------------------------------------------
-
-/-- `<` is irreflexive in any truncated ordered monoid (from `lt_iff_le_not_le`). -/
-theorem OrderedTruncMonoid.lt_irrefl {α : Type u} [OrderedTruncMonoid α] (a : α) : ¬a < a :=
-  fun h => ((OrderedTruncMonoid.lt_iff_le_not_le a a).1 h).2 (OrderedCommMonoid.le_refl a)
-
-/-- Truncated ordered monoid in which a positive base strictly loses when the penalty exceeds
-    the surplus. -/
-class StrictTruncMonoid (α : Type u) extends OrderedTruncMonoid α where
-  sub_lt_self_of_lt : ∀ {b s p : α}, 0 < b → s < p → (b + s) - p < b
-
-instance : StrictTruncMonoid Nat where
-  sub_lt_self_of_lt := fun _ _ => by omega
-
-/-- `s` is a strict symmetric equilibrium: every other reply to `s` pays strictly less. -/
-def IsStrictSymmetricNash {α : Type u} [OrderedTruncMonoid α] (B S P : α) (s : Strategy) :
-    Prop :=
-  ∀ s', s' ≠ s → payoff s' s B S P < payoff s s B S P
-
-/-- With positive benefit and penalty strictly above surplus, mutual Care is strict. -/
-theorem care_strict_nash {α : Type u} [StrictTruncMonoid α] {B S P : α}
-    (hB : 0 < B) (hSP : S < P) : IsStrictSymmetricNash B S P .Care := by
-  intro s' hs'
-  cases s'
-  · exact absurd rfl hs'
-  · exact StrictTruncMonoid.sub_lt_self_of_lt hB hSP
-
-/-- Mutual Defect is never strict. -/
-theorem defect_not_strict_nash {α : Type u} [OrderedTruncMonoid α] (B S P : α) :
-    ¬IsStrictSymmetricNash B S P .Defect :=
-  fun h => OrderedTruncMonoid.lt_irrefl _ (h .Care (by decide))
-
-/-- Mutual Care is the unique strict symmetric equilibrium. -/
-theorem strict_nash_iff_care {α : Type u} [StrictTruncMonoid α] {B S P : α}
-    (hB : 0 < B) (hSP : S < P) (s : Strategy) :
-    IsStrictSymmetricNash B S P s ↔ s = .Care := by
-  constructor
-  · intro h
-    cases s
-    · rfl
-    · exact absurd h (defect_not_strict_nash B S P)
-  · intro h
-    rw [h]
-    exact care_strict_nash hB hSP
-
--- ------------------------------------------------------------------------------
--- Repeated game against grim trigger (natural-number payoffs)
--- ------------------------------------------------------------------------------
+  intro ⟨mine, theirs⟩ _
+  cases mine
+  · exact OrderedCommMonoid.le_refl _
+  · exact care_payoff_ge h theirs
 
 theorem iteratedPayoff_append (xs ys : List (Strategy × Strategy)) (B S P : Nat) :
     iteratedPayoff (xs ++ ys) B S P = iteratedPayoff xs B S P + iteratedPayoff ys B S P := by
@@ -2849,8 +4267,7 @@ theorem iteratedPayoff_replicate (k : Nat) (p : Strategy × Strategy) (B S P : N
       unfold iteratedPayoff at ih ⊢
       rw [List.replicate_succ, List.map_cons, foldSum_cons, ih, Nat.succ_mul, Nat.add_comm]
 
-/-- Row player cares for `t` rounds, defects once, then (punished by grim trigger) both
-    defect for the remaining `r` rounds. The horizon is `t + 1 + r` rounds. -/
+/-- I care for `t` rounds and defect in the next; then both defect for the last `r` rounds. -/
 def grimDeviation (t r : Nat) : List (Strategy × Strategy) :=
   List.replicate t (.Care, .Care) ++ ((.Defect, .Care) :: List.replicate r (.Defect, .Defect))
 
@@ -2868,19 +4285,196 @@ theorem alwaysCare_payoff (n B S P : Nat) :
     iteratedPayoff (List.replicate n (.Care, .Care)) B S P = n * B :=
   iteratedPayoff_replicate n _ B S P
 
-/-- Defecting with `r` rounds still to play is unprofitable when `S ≤ P + r·B`. -/
+/-- A first defection with `r` rounds left does not pay if `S ≤ P + r·B` ... -/
 theorem grim_deviation_unprofitable {t r B S P : Nat} (h : S ≤ P + r * B) :
     iteratedPayoff (grimDeviation t r) B S P ≤
       iteratedPayoff (List.replicate (t + 1 + r) (.Care, .Care)) B S P := by
   rw [grimDeviation_payoff, alwaysCare_payoff, Nat.add_mul, Nat.add_mul, Nat.one_mul]
   omega
 
-/-- ... and strictly profitable when `P + r·B < S`, so the condition is exact. -/
+/-- ... and it pays if `P + r·B < S`. -/
 theorem grim_deviation_profitable {t r B S P : Nat} (h : P + r * B < S) :
     iteratedPayoff (List.replicate (t + 1 + r) (.Care, .Care)) B S P <
       iteratedPayoff (grimDeviation t r) B S P := by
   rw [grimDeviation_payoff, alwaysCare_payoff, Nat.add_mul, Nat.add_mul, Nat.one_mul]
   omega
+
+/-- The rounds that result when I play `ms` against grim trigger. The flag says whether I have
+    already defected; from the round after my first Defect on, the other player defects. -/
+def againstGrim : Bool → List Strategy → List (Strategy × Strategy)
+  | _, [] => []
+  | true, m :: ms => (m, .Defect) :: againstGrim true ms
+  | false, .Care :: ms => (.Care, .Care) :: againstGrim false ms
+  | false, .Defect :: ms => (.Defect, .Care) :: againstGrim true ms
+
+theorem againstGrim_true_defect : ∀ r,
+    againstGrim true (List.replicate r .Defect) = List.replicate r (.Defect, .Defect)
+  | 0 => rfl
+  | r + 1 => by
+      show (Strategy.Defect, Strategy.Defect) :: againstGrim true (List.replicate r .Defect) = _
+      rw [againstGrim_true_defect r]; rfl
+
+/-- `grimDeviation t r` is what happens when I play `t` Cares and then `r + 1` Defects against grim
+    trigger. -/
+theorem againstGrim_eq_grimDeviation (r : Nat) : ∀ t,
+    againstGrim false (List.replicate t .Care ++ .Defect :: List.replicate r .Defect) =
+      grimDeviation t r
+  | 0 => by
+      show (Strategy.Defect, Strategy.Care) :: againstGrim true (List.replicate r .Defect) = _
+      rw [againstGrim_true_defect r]; rfl
+  | t + 1 => by
+      show (Strategy.Care, Strategy.Care) ::
+        againstGrim false (List.replicate t .Care ++ .Defect :: List.replicate r .Defect) = _
+      rw [againstGrim_eq_grimDeviation r t]; rfl
+
+theorem payoff_cons (p : Strategy × Strategy) (h : List (Strategy × Strategy)) (B S P : Nat) :
+    iteratedPayoff (p :: h) B S P = payoff p.1 p.2 B S P + iteratedPayoff h B S P := by
+  unfold iteratedPayoff
+  rw [List.map_cons, foldSum_cons]
+
+theorem againstGrim_true_payoff (B S P : Nat) : ∀ ms,
+    iteratedPayoff (againstGrim true ms) B S P = 0
+  | [] => rfl
+  | m :: ms => by
+      show iteratedPayoff ((m, .Defect) :: againstGrim true ms) B S P = 0
+      rw [payoff_cons, againstGrim_true_payoff B S P ms]
+      cases m <;> rfl
+
+theorem againstGrim_le (B S P : Nat) (h : S ≤ P) : ∀ ms,
+    iteratedPayoff (againstGrim false ms) B S P ≤ ms.length * B
+  | [] => Nat.zero_le _
+  | .Care :: ms => by
+      show iteratedPayoff ((.Care, .Care) :: againstGrim false ms) B S P ≤ _
+      have ih := againstGrim_le B S P h ms
+      rw [payoff_cons, List.length_cons, Nat.succ_mul]
+      show B + _ ≤ _
+      omega
+  | .Defect :: ms => by
+      show iteratedPayoff ((.Defect, .Care) :: againstGrim true ms) B S P ≤ _
+      rw [payoff_cons, againstGrim_true_payoff, List.length_cons, Nat.succ_mul]
+      show (B + S - P) + 0 ≤ _
+      omega
+
+/-- **Best reply to grim trigger.** Over a known number `n + 1` of rounds, no sequence of moves earns
+    more than always caring exactly when `S ≤ P`, the same condition as in one round. The term `r·B`
+    does not help, because I can wait for the last round. -/
+theorem care_best_reply_to_grim_iff (n B S P : Nat) :
+    (∀ ms : List Strategy, ms.length = n + 1 →
+      iteratedPayoff (againstGrim false ms) B S P ≤
+        iteratedPayoff (List.replicate (n + 1) (.Care, .Care)) B S P) ↔ S ≤ P := by
+  constructor
+  · intro h
+    have h1 := h (List.replicate n .Care ++ .Defect :: List.replicate 0 .Defect)
+      (by rw [List.length_append, List.length_replicate]; rfl)
+    rw [againstGrim_eq_grimDeviation, grimDeviation_payoff, alwaysCare_payoff, Nat.succ_mul] at h1
+    omega
+  · intro h ms hms
+    rw [alwaysCare_payoff, ← hms]
+    exact againstGrim_le B S P h ms
+
+/-! ### Care for the other's payoff -/
+
+/-- What a round is worth to me if I count my own payoff `q` times and the other's `w` times. -/
+def caring (q w : Nat) (mine theirs : Strategy) (B S P : Nat) : Nat :=
+  q * payoff mine theirs B S P + w * payoff theirs mine B S P
+
+/-- **Some care.** If I count my own payoff `q` times and the other's `w` times, defecting against a
+    carer is worth no more to me than mutual Care exactly when `q·S ≤ q·P + w·B`. -/
+theorem partial_care_exact (q w B S P : Nat) :
+    caring q w .Defect .Care B S P ≤ caring q w .Care .Care B S P ↔ q * S ≤ q * P + w * B := by
+  show q * (B + S - P) + w * 0 ≤ q * B + w * B ↔ q * S ≤ q * P + w * B
+  rw [Nat.mul_zero, Nat.add_zero]
+  cases Nat.le_total P (B + S) with
+  | inl hP =>
+    let ⟨d, hd⟩ := Nat.le.dest hP
+    have e1 : B + S - P = d := by omega
+    have e2 : q * P + q * d = q * B + q * S := by rw [← Nat.mul_add, ← Nat.mul_add, hd]
+    rw [e1]
+    constructor <;> intro h <;> omega
+  | inr hP =>
+    have e1 : B + S - P = 0 := by omega
+    have e2 : q * S ≤ q * P := Nat.mul_le_mul_left q (by omega)
+    rw [e1, Nat.mul_zero]
+    constructor <;> intro _ <;> omega
+
+/-- If I count the other's payoff at all, and defecting against a carer pays anything (`P < B + S`),
+    then against a defector Care is worth more to me than Defect in that round. So "I will never care
+    again" is not a threat I would want to carry out. -/
+theorem care_forgives (q w B S P : Nat) (hw : 0 < w) (h : P < B + S) :
+    caring q w .Defect .Defect B S P < caring q w .Care .Defect B S P := by
+  show q * 0 + w * 0 < q * 0 + w * (B + S - P)
+  rw [Nat.mul_zero, Nat.mul_zero, Nat.zero_add, Nat.zero_add]
+  exact Nat.mul_pos hw (Nat.sub_pos_of_lt h)
+
+/-! ### The energy of a pair -/
+
+/-- The sum of squares of two amounts. -/
+def pairEnergy (a b : Nat) : Nat := a * a + b * b
+
+/-- Half the gap from `a` down to `b`, rounded down. It is `0` if `a ≤ b`. -/
+def optimalDelta (a b : Nat) : Nat := (a - b) / 2
+
+/-- A transfer of `d ≤ a` lowers the sum of squares exactly when it is positive and smaller than the
+    gap. Such transfers are the Pigou-Dalton transfers of economics (Dalton 1920). -/
+theorem pairEnergy_lt_iff (a b d : Nat) (hd : d ≤ a) :
+    pairEnergy (a - d) (b + d) < pairEnergy a b ↔ 0 < d ∧ b + d < a := by
+  obtain ⟨r, rfl⟩ := Nat.exists_eq_add_of_le hd
+  have h1 : d + r - d = r := by omega
+  unfold pairEnergy
+  rw [h1]
+  have key : (d + r) * (d + r) + b * b + (d * b + d * b + d * d) + 0 =
+      r * r + (b + d) * (b + d) + (d * r + d * r + d * d) - d * d + d * d := by
+    simp only [Nat.add_mul, Nat.mul_add, Nat.mul_comm r d, Nat.mul_comm b d]
+    omega
+  constructor
+  · intro h
+    rcases Nat.eq_zero_or_pos d with h0 | h0
+    · subst h0
+      simp only [Nat.zero_add, Nat.add_zero] at h
+      exact absurd h (Nat.lt_irrefl _)
+    · refine ⟨h0, ?_⟩
+      rcases Nat.lt_or_ge b r with hbr | hbr
+      · omega
+      · have := Nat.mul_le_mul_left d hbr
+        simp only [Nat.add_mul, Nat.mul_add, Nat.mul_comm r d, Nat.mul_comm b d] at h
+        omega
+  · intro ⟨h0, h2⟩
+    have hbr : b + 1 ≤ r := by omega
+    have := Nat.mul_le_mul_left d hbr
+    simp only [Nat.mul_add, Nat.mul_one] at this
+    simp only [Nat.add_mul, Nat.mul_add, Nat.mul_comm r d, Nat.mul_comm b d]
+    omega
+
+private theorem optimalDelta_optimal_of_le (a b d : Nat) (hd : d ≤ a) (hba : b ≤ a) :
+    pairEnergy (a - optimalDelta a b) (b + optimalDelta a b) ≤ pairEnergy (a - d) (b + d) := by
+  have hv1 : a - optimalDelta a b = (a + b) / 2 ∨ a - optimalDelta a b = (a + b) / 2 + 1 := by
+    unfold optimalDelta; omega
+  have hv2 : b + optimalDelta a b = (a + b) / 2 ∨ b + optimalDelta a b = (a + b) / 2 + 1 := by
+    unfold optimalDelta; omega
+  have e1 := Abstract.bracket_eq _ _ hv1
+  have e2 := Abstract.bracket_eq _ _ hv2
+  have l1 := Abstract.bracket_le ((a + b) / 2) (a - d)
+  have l2 := Abstract.bracket_le ((a + b) / 2) (b + d)
+  have hs : (2 * ((a + b) / 2) + 1) * (a - optimalDelta a b) +
+      (2 * ((a + b) / 2) + 1) * (b + optimalDelta a b) =
+      (2 * ((a + b) / 2) + 1) * (a - d) + (2 * ((a + b) / 2) + 1) * (b + d) := by
+    rw [← Nat.mul_add, ← Nat.mul_add]
+    congr 1
+    unfold optimalDelta; omega
+  unfold pairEnergy
+  omega
+
+/-- No transfer `d ≤ a` from `a` to `b` leaves a smaller sum of squares than half the gap, rounded
+    down. -/
+theorem optimalDelta_optimal (a b d : Nat) (hd : d ≤ a) :
+    pairEnergy (a - optimalDelta a b) (b + optimalDelta a b) ≤ pairEnergy (a - d) (b + d) := by
+  rcases Nat.le_total b a with h | h
+  · exact optimalDelta_optimal_of_le a b d hd h
+  · have h0 : optimalDelta a b = 0 := by unfold optimalDelta; omega
+    rw [h0, Nat.sub_zero, Nat.add_zero]
+    exact Nat.le_of_not_lt (fun hlt => by
+      have := ((pairEnergy_lt_iff a b d hd).1 hlt).2
+      omega)
 
 end CosmicCovenant
 
@@ -2889,12 +4483,27 @@ end CosmicCovenant
 -- ============================================================================
 
 /-!
-# Network: populations, mutual aid, schedules and shocks (protocol vocabulary)
+# Network: populations, mutual aid, schedules and shocks
 
-Every definition is an abbreviation of an `Abstract` object and every theorem a short
-corollary. Naming convention: `<operation>_<property>`, one fact per lemma
-(`_totalMass`, `_floor`, `_systemEnergy_le`, …). Former names are kept as deprecated aliases
-in `CosmicCovenant.Compat`.
+The results of Part I on sharing, in the words of a group of agents who help each other. Apart from
+populations and shock streams, the definitions are other names for objects of Part I, and the
+theorems are short corollaries. Theorems are named `<operation>_<property>` (`_totalMass`, `_floor`,
+`_systemEnergy_le`, ...). Former names are in `CosmicCovenant.Compat`.
+
+* **Mutual aid.** The giver hands over half the gap, rounded down, but never so much that it falls
+  below `f_min`. The total is kept, an agent at or above `f_min` stays there, and repeated passes
+  over a schedule settle (`iteratedScheduleStep_settled`).
+* **Shocks.** After the move the receiver loses what the buffer `gamma` does not cover of the shock,
+  but the step never leaves it below `f_min`: the rest of the loss is cut off by definition, so the
+  floor under shocks is a property of the definition and not a result about large shocks. For the
+  same reason a receiver that is still below `f_min` after the move is lifted to it, by units that
+  nobody gives; `Abstract.sumOver_perturbedShift` is the full account.
+* **A buffer is not a reserve.** In `shockStreamStep` each event brings its own buffer, full again
+  whatever came before. When every receiver starts at or above the floor, a single reserve that is
+  used up as it pays (`drainStream`) hides the shocks if it covers their sum
+  (`drainStream_eq_scheduleStep`); to cover the largest is not enough. If
+  every receiver starts above the floor it hides them only then
+  (`drainStream_eq_scheduleStep_iff`). A receiver at the floor has nothing to lose.
 -/
 
 
@@ -2944,7 +4553,7 @@ section Theorems
 
 variable {ι : Type u} [DecidableEq ι]
 
-/-! ### Observer independence of aggregates -/
+/-! ### The order in which agents are listed does not matter -/
 
 theorem totalMass_perm (P Q : Population ι) (hPerm : P.agents.Perm Q.agents) (F : ι → Nat) :
     totalMass P F = totalMass Q F :=
@@ -2965,20 +4574,23 @@ theorem transfer_totalMass (P : Population ι) (F : ι → Nat) {u v : ι} (hu :
     totalMass P (transfer F u v δ) = totalMass P F :=
   sumOver_shift P.nodup F hu hv hNe hLe
 
-theorem transfer_floor (F : ι → Nat) (f_min : Nat) (hFloor : ∀ i, f_min ≤ F i)
-    (u v : ι) {δ : Nat} (hSafe : δ ≤ F u - f_min) :
-    ∀ k, f_min ≤ transfer F u v δ k :=
-  shift_lower_bound F f_min hFloor u v hSafe
+theorem transfer_floor (F : ι → Nat) (f_min : Nat) (u v : ι) {δ : Nat} (hSafe : δ ≤ F u - f_min)
+    (k : ι) : min f_min (F k) ≤ transfer F u v δ k :=
+  shift_floor F f_min u v hSafe k
 
+/-- A positive transfer smaller than the gap lowers the energy (a Pigou-Dalton transfer). -/
 theorem transfer_systemEnergy_lt (P : Population ι) (F : ι → Nat) {u v : ι}
-    (hu : u ∈ P.agents) (hv : v ∈ P.agents) (hNe : u ≠ v) {δ : Nat} (hPos : 0 < δ)
-    (hBound : 2 * δ ≤ F u - F v) :
-    systemEnergy P (transfer F u v δ) < systemEnergy P F :=
-  sqSumOver_shift_lt P.nodup F hu hv hNe hPos hBound
+    (hu : u ∈ P.agents) (hv : v ∈ P.agents) {δ : Nat} (hPos : 0 < δ) (hBound : δ < F u - F v) :
+    systemEnergy P (transfer F u v δ) < systemEnergy P F := by
+  have h := sqSumOver_shift_drop P.nodup F hu hv hPos hBound
+  show sqSumOver P.agents (shift F u v δ) < sqSumOver P.agents F
+  omega
 
 /-! ### Mutual aid -/
 
-/-- The mutual-aid step agrees exactly with the guarded form stated in RFC-0001. -/
+/-- The mutual-aid step written out: if `u ≠ v` and `u` holds at least two more than `v`, move half
+    the gap, rounded down, or `u`'s surplus above the floor if that is less; otherwise change
+    nothing. -/
 theorem mutualAidStep_spec (f_min : Nat) (F : ι → Nat) (u v : ι) :
     mutualAidStep f_min F u v =
       if u ≠ v ∧ F v + 2 ≤ F u then transfer F u v (min (F u - f_min) ((F u - F v) / 2))
@@ -2998,35 +4610,33 @@ theorem mutualAidStep_totalMass (P : Population ι) (f_min : Nat) (F : ι → Na
     totalMass P (mutualAidStep f_min F u v) = totalMass P F :=
   sumOver_guardedShift P.nodup f_min F hu hv
 
-theorem mutualAidStep_floor (f_min : Nat) (F : ι → Nat) (hFloor : ∀ i, f_min ≤ F i)
-    (u v : ι) : ∀ i, f_min ≤ mutualAidStep f_min F u v i :=
-  guardedShift_lower_bound f_min F hFloor u v
+theorem mutualAidStep_floor (f_min : Nat) (F : ι → Nat) (u v k : ι) :
+    min f_min (F k) ≤ mutualAidStep f_min F u v k :=
+  guardedShift_floor f_min F u v k
 
 theorem mutualAidStep_systemEnergy_le (P : Population ι) (f_min : Nat) (F : ι → Nat)
     {u v : ι} (hu : u ∈ P.agents) (hv : v ∈ P.agents) :
     systemEnergy P (mutualAidStep f_min F u v) ≤ systemEnergy P F :=
   sqSumOver_guardedShift_le P.nodup f_min F hu hv
 
-theorem mutualAidShockStep_floor (f_min shock gamma : Nat) (F : ι → Nat)
-    (hFloor : ∀ i, f_min ≤ F i) (u v : ι) :
-    ∀ i, f_min ≤ mutualAidShockStep f_min shock gamma F u v i :=
-  perturbedShift_lower_bound f_min shock gamma F hFloor u v
+theorem mutualAidShockStep_floor (f_min shock gamma : Nat) (F : ι → Nat) (u v k : ι) :
+    min f_min (F k) ≤ mutualAidShockStep f_min shock gamma F u v k :=
+  perturbedShift_floor f_min shock gamma F u v k
 
-/-- A shock no larger than the sanctuary buffer leaves pure mutual aid. -/
-theorem mutualAidShockStep_eq_of_healed (f_min shock gamma : Nat) (F : ι → Nat)
-    (hFloor : ∀ i, f_min ≤ F i) (u v : ι) (hHeal : shock ≤ gamma) :
+/-- If the buffer of this step covers the shock, and the receiver is at or above the floor, the step
+    is the plain mutual-aid step. -/
+theorem mutualAidShockStep_eq_of_healed (f_min shock gamma : Nat) (F : ι → Nat) (u v : ι)
+    (hv : f_min ≤ F v) (hHeal : shock ≤ gamma) :
     mutualAidShockStep f_min shock gamma F u v = mutualAidStep f_min F u v :=
-  perturbedShift_eq_of_le f_min shock gamma F hFloor u v hHeal
+  perturbedShift_eq_of_le f_min shock gamma F u v hv hHeal
 
-/-- **Sanctuary resilience.** If harm and shock are within their bounds `eta`, `xi_max` and the
-    buffer covers both (`xi_max + eta ≤ gamma`), then the combined disturbance `harm + shock`
-    leaves pure mutual aid. This connects `sanctuary_shock_healing` to the dynamics. -/
-theorem mutualAidShockStep_eq_of_resilience (f_min : Nat) (F : ι → Nat)
-    (hFloor : ∀ i, f_min ≤ F i) (u v : ι) {harm shock xi_max eta gamma : Nat}
+/-- The same for a disturbance `harm + shock`, when `harm ≤ eta`, `shock ≤ xi_max` and the buffer of
+    this step covers both bounds, `xi_max + eta ≤ gamma`. -/
+theorem mutualAidShockStep_eq_of_resilience (f_min : Nat) (F : ι → Nat) (u v : ι)
+    (hv : f_min ≤ F v) {harm shock xi_max eta gamma : Nat}
     (hHarm : harm ≤ eta) (hShock : shock ≤ xi_max) (hResilience : xi_max + eta ≤ gamma) :
     mutualAidShockStep f_min (harm + shock) gamma F u v = mutualAidStep f_min F u v :=
-  mutualAidShockStep_eq_of_healed f_min (harm + shock) gamma F hFloor u v
-    (Nat.le_of_sub_eq_zero (sanctuary_shock_healing hHarm hShock hResilience))
+  mutualAidShockStep_eq_of_healed f_min (harm + shock) gamma F u v hv (by omega)
 
 /-! ### Schedules -/
 
@@ -3035,9 +4645,9 @@ theorem scheduleStep_totalMass (P : Population ι) (f_min : Nat) (sched : List (
     totalMass P (scheduleStep f_min sched F) = totalMass P F :=
   sweep_sumOver P.nodup f_min sched hValid F
 
-theorem scheduleStep_floor (f_min : Nat) (sched : List (ι × ι)) (F : ι → Nat)
-    (hFloor : ∀ i, f_min ≤ F i) : ∀ i, f_min ≤ scheduleStep f_min sched F i :=
-  sweep_lower_bound f_min sched F hFloor
+theorem scheduleStep_floor (f_min : Nat) (sched : List (ι × ι)) (F : ι → Nat) (k : ι) :
+    min f_min (F k) ≤ scheduleStep f_min sched F k :=
+  sweep_floor f_min sched F k
 
 theorem scheduleStep_systemEnergy_le (P : Population ι) (f_min : Nat) (sched : List (ι × ι))
     (hValid : ValidSchedule P sched) (F : ι → Nat) :
@@ -3049,10 +4659,12 @@ theorem iteratedScheduleStep_totalMass (P : Population ι) (f_min : Nat) (sched 
     totalMass P (iteratedScheduleStep f_min sched epochs F) = totalMass P F :=
   iter_conserves _ (sumOver P.agents) (sweep_sumOver P.nodup f_min sched hValid) epochs F
 
+/-- **The floor holds agent by agent**: after any number of passes agent `k` holds at least
+    `min f_min (F k)`, whatever the others hold. So one that starts at or above the floor stays
+    there, and one that starts below it never loses. -/
 theorem iteratedScheduleStep_floor (f_min : Nat) (sched : List (ι × ι)) (epochs : Nat)
-    (F : ι → Nat) (hFloor : ∀ i, f_min ≤ F i) :
-    ∀ i, f_min ≤ iteratedScheduleStep f_min sched epochs F i :=
-  iter_preserves _ (fun G => ∀ i, f_min ≤ G i) (sweep_lower_bound f_min sched) epochs F hFloor
+    (F : ι → Nat) (k : ι) : min f_min (F k) ≤ iteratedScheduleStep f_min sched epochs F k :=
+  iter_sweep_floor f_min sched epochs F k
 
 theorem iteratedScheduleStep_systemEnergy_le (P : Population ι) (f_min : Nat)
     (sched : List (ι × ι)) (hValid : ValidSchedule P sched) (epochs : Nat) (F : ι → Nat) :
@@ -3076,63 +4688,53 @@ theorem iteratedScheduleStep_of_fixed (f_min : Nat) (sched : List (ι × ι)) (F
     iteratedScheduleStep f_min sched k F = F :=
   iter_fixed _ hFix k
 
-/-- Fixed points are exactly the floor-respecting states with `F u ≤ F v + 1` on every route. -/
-theorem scheduleStep_fixed_iff_balanced (P : Population ι) (f_min : Nat)
-    (sched : List (ι × ι)) (hValid : ValidSchedule P sched) (F : ι → Nat)
-    (hFloor : ∀ i, f_min ≤ F i) :
+/-- If every scheduled receiver is at or above the floor, a pass changes nothing exactly when every
+    scheduled giver holds at most one unit more than its receiver. -/
+theorem scheduleStep_fixed_iff_balanced (f_min : Nat) (sched : List (ι × ι)) (F : ι → Nat)
+    (hFloor : ∀ e ∈ sched, f_min ≤ F e.2) :
     IsScheduleFixedPoint f_min sched F ↔ ∀ e ∈ sched, F e.1 ≤ F e.2 + 1 :=
-  sweep_eq_self_iff_balanced P.nodup f_min sched hValid F hFloor
+  sweep_eq_self_iff_balanced f_min sched F hFloor
 
-/-- Convergence within `systemEnergy P F` epochs. -/
-theorem iteratedScheduleStep_converges (P : Population ι) (f_min : Nat) (sched : List (ι × ι))
-    (hValid : ValidSchedule P sched) (bound : Nat) (F : ι → Nat)
-    (hBound : systemEnergy P F ≤ bound) :
-    ∃ k ≤ bound, IsScheduleFixedPoint f_min sched (iteratedScheduleStep f_min sched k F) :=
-  sweep_stabilises P.nodup f_min sched hValid bound F hBound
+/-- **Settling.** With `E = excessPotential`, every pass after the first `E / 2` changes nothing. No
+    floor is assumed. -/
+theorem iteratedScheduleStep_settled (P : Population ι) (f_min : Nat) (sched : List (ι × ι))
+    (hValid : ValidSchedule P sched) (F : ι → Nat) {k : Nat}
+    (hk : excessPotential P.agents F / 2 ≤ k) :
+    IsScheduleFixedPoint f_min sched (iteratedScheduleStep f_min sched k F) :=
+  sweep_settled_from P.nodup f_min sched hValid F hk
 
-/-- Convergence within `systemEnergy P F / 2` epochs. -/
-theorem iteratedScheduleStep_converges_half (P : Population ι) (f_min : Nat)
-    (sched : List (ι × ι)) (hValid : ValidSchedule P sched) (F : ι → Nat) :
-    ∃ k ≤ systemEnergy P F / 2,
-      IsScheduleFixedPoint f_min sched (iteratedScheduleStep f_min sched k F) :=
-  sweep_stabilises_half P.nodup f_min sched hValid F
-
-/-- Convergence within half the excess energy `(Σ F² − (Σ F)² / |P|) / 2` epochs. -/
-theorem iteratedScheduleStep_converges_excess (P : Population ι) (f_min : Nat)
-    (sched : List (ι × ι)) (hValid : ValidSchedule P sched) (F : ι → Nat) :
-    ∃ k ≤ excessPotential P.agents F / 2,
-      IsScheduleFixedPoint f_min sched (iteratedScheduleStep f_min sched k F) :=
-  sweep_stabilises_excess P.nodup f_min sched hValid F
-
-/-- Within `systemEnergy P F / 2` epochs every route is balanced to within one unit. -/
+/-- If every agent starts at or above the floor, then from pass `E / 2` on every scheduled giver
+    holds at most one unit more than its receiver. -/
 theorem iteratedScheduleStep_reaches_balanced (P : Population ι) (f_min : Nat)
     (sched : List (ι × ι)) (hValid : ValidSchedule P sched) (F : ι → Nat)
-    (hFloor : ∀ i, f_min ≤ F i) :
-    ∃ k ≤ systemEnergy P F / 2, ∀ e ∈ sched,
+    (hFloor : ∀ i ∈ P.agents, f_min ≤ F i) {k : Nat} (hk : excessPotential P.agents F / 2 ≤ k) :
+    ∀ e ∈ sched,
       iteratedScheduleStep f_min sched k F e.1 ≤ iteratedScheduleStep f_min sched k F e.2 + 1 :=
-  sweep_reaches_balanced P.nodup f_min sched hValid F hFloor
+  sweep_reaches_balanced P.nodup f_min sched hValid F hFloor hk
 
-/-- If any two agents are joined by a two-way route walk of length `≤ D`, then within
-    `systemEnergy P F / 2` epochs all agents are within `D` of each other. -/
+/-- If also any two agents are joined by a walk of at most `D` routes that the schedule has in both
+    directions, then from pass `E / 2` on any two agents are within `D` of each other. -/
 theorem iteratedScheduleStep_reaches_spread_le (P : Population ι) (f_min : Nat)
     (sched : List (ι × ι)) (hValid : ValidSchedule P sched) (F : ι → Nat)
-    (hFloor : ∀ i, f_min ≤ F i) (D : Nat)
-    (hconn : ∀ i ∈ P.agents, ∀ k ∈ P.agents, ∃ n, n ≤ D ∧ Walk sched i k n) :
-    ∃ k ≤ systemEnergy P F / 2, ∀ i ∈ P.agents, ∀ j ∈ P.agents,
+    (hFloor : ∀ i ∈ P.agents, f_min ≤ F i) (D : Nat)
+    (hconn : ∀ i ∈ P.agents, ∀ k ∈ P.agents, ∃ n, n ≤ D ∧ Walk sched i k n) {k : Nat}
+    (hk : excessPotential P.agents F / 2 ≤ k) :
+    ∀ i ∈ P.agents, ∀ j ∈ P.agents,
       iteratedScheduleStep f_min sched k F i ≤ iteratedScheduleStep f_min sched k F j + D :=
-  sweep_reaches_spread_le P.nodup f_min sched hValid F hFloor D hconn
+  sweep_reaches_spread_le P.nodup f_min sched hValid F hFloor D hconn hk
 
 end Theorems
 
 /-! ### Shock streams -/
 
-/-- Shock event paired with a mutual-aid route. -/
+/-- A move along one route, with a shock to the receiver and the buffer of this step. -/
 structure ShockEvent (ι : Type u) where
   donor     : ι
   recipient : ι
   shock     : Nat
   gamma     : Nat
 
+/-- The events one after another. Every event has a buffer of its own. -/
 def shockStreamStep {ι : Type u} [DecidableEq ι] (f_min : Nat) :
     List (ShockEvent ι) → (ι → Nat) → (ι → Nat)
   | [], F => F
@@ -3146,76 +4748,196 @@ def totalNetShock {ι : Type u} : List (ShockEvent ι) → Nat
   | ev :: rest => (ev.shock - ev.gamma) + totalNetShock rest
 
 theorem shockStreamStep_floor {ι : Type u} [DecidableEq ι] (f_min : Nat) :
-    ∀ (events : List (ShockEvent ι)) (F : ι → Nat),
-      (∀ i, f_min ≤ F i) → ∀ i, f_min ≤ shockStreamStep f_min events F i
-  | [], _, hFloor => hFloor
-  | ev :: rest, F, hFloor =>
-      shockStreamStep_floor f_min rest _
-        (perturbedShift_lower_bound f_min ev.shock ev.gamma F hFloor ev.donor ev.recipient)
+    ∀ (events : List (ShockEvent ι)) (F : ι → Nat) (k : ι),
+      min f_min (F k) ≤ shockStreamStep f_min events F k
+  | [], _, _ => Nat.min_le_right _ _
+  | ev :: rest, F, k => by
+      have h1 := perturbedShift_floor f_min ev.shock ev.gamma F ev.donor ev.recipient k
+      have h2 := shockStreamStep_floor f_min rest
+        (perturbedShift f_min ev.shock ev.gamma F ev.donor ev.recipient) k
+      show min f_min (F k) ≤ shockStreamStep f_min rest
+        (perturbedShift f_min ev.shock ev.gamma F ev.donor ev.recipient) k
+      exact Nat.le_trans (Nat.le_min.mpr ⟨Nat.min_le_left _ _, h1⟩) h2
 
+/-- If every shock is covered by the buffer of its own event, and every receiver starts at or above
+    the floor, the stream does what the schedule does without shocks. -/
 theorem shockStreamStep_eq_scheduleStep_of_healed {ι : Type u} [DecidableEq ι] (f_min : Nat) :
     ∀ (events : List (ShockEvent ι)) (F : ι → Nat),
-      (∀ i, f_min ≤ F i) →
+      (∀ ev ∈ events, f_min ≤ F ev.recipient) →
       (∀ ev ∈ events, ev.shock ≤ ev.gamma) →
       shockStreamStep f_min events F =
         scheduleStep f_min (events.map (fun ev => (ev.donor, ev.recipient))) F
   | [], _, _, _ => rfl
   | ev :: rest, F, hFloor, hAllHeal => by
+      have hh := List.mem_cons.mpr (Or.inl rfl : ev = ev ∨ ev ∈ rest)
       show shockStreamStep f_min rest
           (perturbedShift f_min ev.shock ev.gamma F ev.donor ev.recipient) =
         sweep f_min (rest.map (fun ev => (ev.donor, ev.recipient)))
           (guardedShift f_min F ev.donor ev.recipient)
-      rw [perturbedShift_eq_of_le f_min ev.shock ev.gamma F hFloor ev.donor ev.recipient
-        (hAllHeal ev (List.mem_cons.mpr (Or.inl rfl)))]
+      rw [perturbedShift_eq_of_le f_min ev.shock ev.gamma F ev.donor ev.recipient (hFloor ev hh)
+        (hAllHeal ev hh)]
       exact shockStreamStep_eq_scheduleStep_of_healed f_min rest _
-        (guardedShift_lower_bound f_min F hFloor ev.donor ev.recipient)
+        (fun e he => Nat.le_trans
+          (Nat.le_min.mpr ⟨Nat.le_refl _, hFloor e (List.mem_cons.mpr (Or.inr he))⟩)
+          (guardedShift_floor f_min F ev.donor ev.recipient e.recipient))
         (fun e he => hAllHeal e (List.mem_cons.mpr (Or.inr he)))
 
-private theorem shockStreamStep_totalMass_aux {ι : Type u} [DecidableEq ι] (P : Population ι)
+/-- If every agent starts at or above the floor, a shock stream never increases the total. (A
+    receiver below the floor would be lifted to it.) -/
+theorem shockStreamStep_totalMass_le {ι : Type u} [DecidableEq ι] (P : Population ι)
     (f_min : Nat) :
-    ∀ (events : List (ShockEvent ι)) (F : ι → Nat), (∀ i, f_min ≤ F i) →
+    ∀ (events : List (ShockEvent ι)) (F : ι → Nat), (∀ i ∈ P.agents, f_min ≤ F i) →
       (∀ ev ∈ events, ev.donor ∈ P.agents ∧ ev.recipient ∈ P.agents) →
-      totalMass P (shockStreamStep f_min events F) ≤ totalMass P F ∧
-        totalMass P F ≤ totalMass P (shockStreamStep f_min events F) + totalNetShock events
-  | [], _, _, _ => ⟨Nat.le_refl _, Nat.le_add_right _ _⟩
+      totalMass P (shockStreamStep f_min events F) ≤ totalMass P F
+  | [], _, _, _ => Nat.le_refl _
   | ev :: rest, F, hFloor, hRoutes => by
       have hr := hRoutes ev (List.mem_cons.mpr (Or.inl rfl))
-      have h1 := sumOver_perturbedShift_le f_min ev.shock ev.gamma F hFloor P.nodup hr.1 hr.2
-      have h2 := sumOver_le_perturbedShift_add f_min ev.shock ev.gamma F hFloor P.nodup hr.1 hr.2
-      have hRest : sumOver P.agents (shockStreamStep f_min rest
-            (perturbedShift f_min ev.shock ev.gamma F ev.donor ev.recipient)) ≤
-            sumOver P.agents (perturbedShift f_min ev.shock ev.gamma F ev.donor ev.recipient) ∧
-          sumOver P.agents (perturbedShift f_min ev.shock ev.gamma F ev.donor ev.recipient) ≤
-            sumOver P.agents (shockStreamStep f_min rest
-              (perturbedShift f_min ev.shock ev.gamma F ev.donor ev.recipient)) +
-              totalNetShock rest :=
-        shockStreamStep_totalMass_aux P f_min rest _
-          (perturbedShift_lower_bound f_min ev.shock ev.gamma F hFloor ev.donor ev.recipient)
-          (fun e he => hRoutes e (List.mem_cons.mpr (Or.inr he)))
-      obtain ⟨h3, h4⟩ := hRest
-      show sumOver P.agents (shockStreamStep f_min rest
-            (perturbedShift f_min ev.shock ev.gamma F ev.donor ev.recipient)) ≤
-            sumOver P.agents F ∧
-          sumOver P.agents F ≤ sumOver P.agents (shockStreamStep f_min rest
-            (perturbedShift f_min ev.shock ev.gamma F ev.donor ev.recipient)) +
-            ((ev.shock - ev.gamma) + totalNetShock rest)
-      exact ⟨by omega, by omega⟩
+      exact Nat.le_trans
+        (shockStreamStep_totalMass_le P f_min rest
+          (perturbedShift f_min ev.shock ev.gamma F ev.donor ev.recipient)
+          (fun i hi => Nat.le_trans (Nat.le_min.mpr ⟨Nat.le_refl _, hFloor i hi⟩)
+            (perturbedShift_floor f_min ev.shock ev.gamma F ev.donor ev.recipient i))
+          (fun e he => hRoutes e (List.mem_cons.mpr (Or.inr he))))
+        (sumOver_perturbedShift_le f_min ev.shock ev.gamma F P.nodup hr.1 hr.2 (hFloor _ hr.2))
 
-/-- A shock stream never increases total mass. -/
-theorem shockStreamStep_totalMass_le {ι : Type u} [DecidableEq ι] (P : Population ι)
-    (f_min : Nat) (events : List (ShockEvent ι)) (F : ι → Nat) (hFloor : ∀ i, f_min ≤ F i)
-    (hRoutes : ∀ ev ∈ events, ev.donor ∈ P.agents ∧ ev.recipient ∈ P.agents) :
-    totalMass P (shockStreamStep f_min events F) ≤ totalMass P F :=
-  (shockStreamStep_totalMass_aux P f_min events F hFloor hRoutes).1
-
-/-- A shock stream removes at most its total net shock. -/
+/-- From any state, a shock stream lowers the total by at most its total net shock. -/
 theorem totalMass_le_shockStreamStep_add {ι : Type u} [DecidableEq ι] (P : Population ι)
-    (f_min : Nat) (events : List (ShockEvent ι)) (F : ι → Nat) (hFloor : ∀ i, f_min ≤ F i)
-    (hRoutes : ∀ ev ∈ events, ev.donor ∈ P.agents ∧ ev.recipient ∈ P.agents) :
-    totalMass P F ≤ totalMass P (shockStreamStep f_min events F) + totalNetShock events :=
-  (shockStreamStep_totalMass_aux P f_min events F hFloor hRoutes).2
+    (f_min : Nat) :
+    ∀ (events : List (ShockEvent ι)) (F : ι → Nat),
+      (∀ ev ∈ events, ev.donor ∈ P.agents ∧ ev.recipient ∈ P.agents) →
+      totalMass P F ≤ totalMass P (shockStreamStep f_min events F) + totalNetShock events
+  | [], _, _ => Nat.le_add_right _ _
+  | ev :: rest, F, hRoutes => by
+      have hr := hRoutes ev (List.mem_cons.mpr (Or.inl rfl))
+      have h1 := sumOver_le_perturbedShift_add f_min ev.shock ev.gamma F P.nodup hr.1 hr.2
+      have h2 : sumOver P.agents (perturbedShift f_min ev.shock ev.gamma F ev.donor ev.recipient) ≤
+          sumOver P.agents (shockStreamStep f_min rest
+            (perturbedShift f_min ev.shock ev.gamma F ev.donor ev.recipient)) +
+            totalNetShock rest :=
+        totalMass_le_shockStreamStep_add P f_min rest _
+          (fun e he => hRoutes e (List.mem_cons.mpr (Or.inr he)))
+      show sumOver P.agents F ≤ sumOver P.agents (shockStreamStep f_min rest
+          (perturbedShift f_min ev.shock ev.gamma F ev.donor ev.recipient)) +
+          ((ev.shock - ev.gamma) + totalNetShock rest)
+      omega
 
-/-! ### Canonical populations -/
+/-- Moves with shocks, `(giver, receiver, shock)`, against one reserve that is used up as it pays:
+    each step has what the shocks before it have left of `reserve`. -/
+def drainStream {ι : Type u} [DecidableEq ι] (f_min : Nat) :
+    Nat → List (ι × ι × Nat) → (ι → Nat) → (ι → Nat)
+  | _, [], F => F
+  | reserve, (u, v, e) :: rest, F =>
+      drainStream f_min (reserve - e) rest (mutualAidShockStep f_min e reserve F u v)
+
+/-- The sum of the shocks of such a stream. -/
+def totalShock {ι : Type u} : List (ι × ι × Nat) → Nat
+  | [] => 0
+  | (_, _, e) :: rest => e + totalShock rest
+
+/-- **A reserve that covers the sum of the shocks is enough**: if also every receiver starts at or
+    above the floor, the stream does what the schedule does without shocks. Covering the largest
+    shock is not enough; an example follows. -/
+theorem drainStream_eq_scheduleStep {ι : Type u} [DecidableEq ι] (f_min : Nat) :
+    ∀ (events : List (ι × ι × Nat)) (reserve : Nat) (F : ι → Nat),
+      (∀ ev ∈ events, f_min ≤ F ev.2.1) → totalShock events ≤ reserve →
+      drainStream f_min reserve events F =
+        scheduleStep f_min (events.map (fun ev => (ev.1, ev.2.1))) F
+  | [], _, _, _, _ => rfl
+  | (u, v, e) :: rest, reserve, F, hFloor, hr => by
+      have hr' : e + totalShock rest ≤ reserve := hr
+      show drainStream f_min (reserve - e) rest (perturbedShift f_min e reserve F u v) =
+        sweep f_min (rest.map (fun ev => (ev.1, ev.2.1))) (guardedShift f_min F u v)
+      rw [perturbedShift_eq_of_le f_min e reserve F u v
+        (hFloor (u, v, e) (List.mem_cons.mpr (Or.inl rfl))) (by omega)]
+      exact drainStream_eq_scheduleStep f_min rest (reserve - e) _
+        (fun ev he => Nat.le_trans
+          (Nat.le_min.mpr ⟨Nat.le_refl _, hFloor ev (List.mem_cons.mpr (Or.inr he))⟩)
+          (guardedShift_floor f_min F u v ev.2.1)) (by omega)
+
+section Drain
+
+variable {ι : Type u} [DecidableEq ι]
+
+theorem guardedShift_above (c : Nat) (f : ι → Nat) (u v : ι) {k : ι} (hv : c < f v)
+    (hk : c < f k) : c < guardedShift c f u v k := by
+  by_cases huv : u = v
+  · rw [huv, guardedShift_self]; exact hk
+  by_cases hku : k = u
+  · have := two_shiftAmount_le_gap c f u v
+    rw [hku] at hk ⊢
+    rw [guardedShift_source]; omega
+  by_cases hkv : k = v
+  · rw [hkv, guardedShift_target c f huv]; omega
+  · rw [guardedShift_other c f u v hku hkv]; exact hk
+
+theorem drainStream_sumOver_le {L : List ι} (hL : L.Nodup) (c : Nat) :
+    ∀ (events : List (ι × ι × Nat)) (reserve : Nat) (F : ι → Nat),
+      Supported L (events.map (fun ev => (ev.1, ev.2.1))) → (∀ ev ∈ events, c ≤ F ev.2.1) →
+      sumOver L (drainStream c reserve events F) ≤ sumOver L F
+  | [], _, _, _, _ => Nat.le_refl _
+  | (u, v, e) :: rest, reserve, F, hS, hF => by
+      have ⟨⟨hu, hv⟩, hRest⟩ := supported_cons hS
+      have hu : u ∈ L := hu
+      have hv : v ∈ L := hv
+      exact Nat.le_trans
+        (drainStream_sumOver_le hL c rest (reserve - e) (perturbedShift c e reserve F u v) hRest
+          (fun ev he => Nat.le_trans
+            (Nat.le_min.mpr ⟨Nat.le_refl _, hF ev (List.mem_cons.mpr (Or.inr he))⟩)
+            (perturbedShift_floor c e reserve F u v ev.2.1)))
+        (sumOver_perturbedShift_le c e reserve F hL hu hv
+          (hF (u, v, e) (List.mem_cons.mpr (Or.inl rfl))))
+
+theorem drainStream_sumOver_lt {L : List ι} (hL : L.Nodup) (c : Nat) :
+    ∀ (events : List (ι × ι × Nat)) (reserve : Nat) (F : ι → Nat),
+      Supported L (events.map (fun ev => (ev.1, ev.2.1))) → (∀ ev ∈ events, c < F ev.2.1) →
+      reserve < totalShock events → sumOver L (drainStream c reserve events F) < sumOver L F
+  | [], _, _, _, _, h => absurd h (Nat.not_lt_zero _)
+  | (u, v, e) :: rest, reserve, F, hS, hF, h => by
+      have ⟨⟨hu, hv⟩, hRest⟩ := supported_cons hS
+      have hu : u ∈ L := hu
+      have hv : v ∈ L := hv
+      have hFv : c < F v := hF (u, v, e) (List.mem_cons.mpr (Or.inl rfl))
+      have hF' : ∀ ev ∈ rest, c < F ev.2.1 := fun ev he => hF ev (List.mem_cons.mpr (Or.inr he))
+      have h' : reserve < e + totalShock rest := h
+      show sumOver L (drainStream c (reserve - e) rest (perturbedShift c e reserve F u v)) < _
+      rcases Nat.lt_or_ge reserve e with he | he
+      · have h1 := drainStream_sumOver_le hL c rest (reserve - e)
+          (perturbedShift c e reserve F u v) hRest (fun ev hev => Nat.le_trans
+            (Nat.le_min.mpr ⟨Nat.le_refl _, Nat.le_of_lt (hF' ev hev)⟩)
+            (perturbedShift_floor c e reserve F u v ev.2.1))
+        have h2 := sumOver_perturbedShift hL c e reserve F hu hv
+        have h3 : c < guardedShift c F u v v := guardedShift_above c F u v hFv hFv
+        unfold perturbLoss at h2
+        omega
+      · rw [perturbedShift_eq_of_le c e reserve F u v (Nat.le_of_lt hFv) he,
+          ← sumOver_guardedShift hL c F hu hv]
+        exact drainStream_sumOver_lt hL c rest (reserve - e) _ hRest
+          (fun ev hev => guardedShift_above c F u v hFv (hF' ev hev)) (by omega)
+
+/-- **And it is needed, if every receiver starts above the floor**: then the stream does what the
+    schedule does without shocks exactly when the reserve covers the sum of the shocks. -/
+theorem drainStream_eq_scheduleStep_iff (f_min : Nat) (events : List (ι × ι × Nat))
+    (reserve : Nat) (F : ι → Nat) (hAbove : ∀ ev ∈ events, f_min < F ev.2.1) :
+    drainStream f_min reserve events F =
+      scheduleStep f_min (events.map (fun ev => (ev.1, ev.2.1))) F ↔
+    totalShock events ≤ reserve := by
+  constructor
+  · intro h
+    obtain ⟨L, hL, hS⟩ := exists_support (events.map (fun ev => (ev.1, ev.2.1)))
+    refine Nat.le_of_not_lt fun short => ?_
+    have lt := drainStream_sumOver_lt hL f_min events reserve F hS hAbove short
+    rw [h, sweep_sumOver hL f_min _ hS F] at lt
+    exact Nat.lt_irrefl _ lt
+  · exact drainStream_eq_scheduleStep f_min events reserve F
+      (fun ev he => Nat.le_of_lt (hAbove ev he))
+
+end Drain
+
+/-- Two agents hold 20 each. Two shocks of 4 against one reserve of 4 cost the receiver 4. -/
+example : (drainStream 0 4 [(0, 1, 4), (0, 1, 4)] (fun _ : Nat => 20)) 0 = 20 ∧
+    (drainStream 0 4 [(0, 1, 4), (0, 1, 4)] (fun _ : Nat => 20)) 1 = 16 := by decide
+
+/-! ### The population `Fin n` -/
 
 /-- Every element of `Fin n`, in increasing order. -/
 def finList : (n : Nat) → List (Fin n)
@@ -3238,7 +4960,7 @@ theorem mem_finList : (n : Nat) → (i : Fin n) → i ∈ finList n
       · exact List.mem_cons.mpr (Or.inl rfl)
       · exact List.mem_cons.mpr (Or.inr (List.mem_map.mpr ⟨j, mem_finList n j, rfl⟩))
 
-/-- Canonical population on `Fin n`: every index exactly once. -/
+/-- The population of all of `Fin n`: every index once. -/
 def finPopulation (n : Nat) : Population (Fin n) where
   agents := finList n
   nodup  := finList_nodup n
@@ -3250,15 +4972,24 @@ end CosmicCovenant.Network
 -- ============================================================================
 
 /-!
-# Outcomes of mutual aid (protocol vocabulary)
+# Where mutual aid ends
 
-Corollaries of `Abstract.Schedules`, `Abstract.Profile` and `Abstract.Mean`:
+Corollaries of `Abstract.Schedules`, `Abstract.Profile` and `Abstract.Mean` in the words of
+`Protocol.Network`. Here `n` is the number of agents, `S` their total and `E = excessPotential` the
+excess energy at the start.
 
-* in any order of mutual-aid steps, at most half the excess energy of them move anything;
-* fair route streams reach balance and stay there;
-* complete schedules end with every agent holding `⌊S/n⌋` or `⌈S/n⌉`, exactly `S mod n` of
-  them the larger, at minimal system energy — independent of schedule order and labelling;
-* every agent then holds within one unit of the exact mean.
+* **Any order.** Whatever order the steps are taken in, at most `E / 2` of them move anything.
+* **Every route again and again.** If every agent starts at or above the floor and every scheduled
+  route comes up in every `W` successive steps, the state is balanced on these routes at some time up
+  to `(E / 2)·W`. If no other routes are used, nothing moves after that time; other routes could
+  break the balance again.
+* **Everyone meets everyone.** If every ordered pair of agents is scheduled and `n · f_min ≤ S`, then
+  from pass `E / 2` on every agent holds `⌊S/n⌋` or one more, exactly `S mod n` of them one more, and
+  no way to share the same total has a smaller sum of squares. Who holds the extra units depends on
+  the order of the schedule; how many do does not. Each agent is within one unit of the mean `S/n`.
+
+Such an end state is the quantized consensus distribution of Kashyap, Başar and Srikant (2007,
+equation (1)).
 -/
 
 
@@ -3268,47 +4999,66 @@ open CosmicCovenant.Abstract
 
 variable {ι : Type u} [DecidableEq ι]
 
-/-- **Any order.** Whatever order mutual-aid steps are taken in, at most
-    `excessPotential / 2` of them move a positive amount. -/
+/-- **Any order.** Whatever order mutual-aid steps are taken in, at most `E / 2` of them move
+    anything. No floor is assumed. -/
 theorem mutualAid_productive_steps_le (P : Population ι) (f_min : Nat) (s : Nat → ι × ι)
     (hs : RunSupported P.agents s) (F : ι → Nat) (t : Nat) :
     productiveCount f_min s F t ≤ excessPotential P.agents F / 2 :=
   productiveCount_le P.nodup f_min s hs F t
 
-/-- **Fair streams.** If every route of `sched` recurs in every window of `W` steps, the state
-    is balanced on `sched` by time `(excessPotential / 2) · W`. -/
+/-- **Every route again and again.** Suppose every agent starts at or above the floor and every route
+    of `sched` comes up in every `W` successive steps. Then at some time `T ≤ (E / 2)·W` every giver
+    in `sched` holds at most one unit more than its receiver. If the steps use only routes of `sched`,
+    nothing moves after `T`. -/
 theorem mutualAid_fair_reaches_balanced (P : Population ι) (f_min : Nat) (s : Nat → ι × ι)
-    (hs : RunSupported P.agents s) (F : ι → Nat) (hFloor : ∀ i, f_min ≤ F i)
+    (hs : RunSupported P.agents s) (F : ι → Nat) (hFloor : ∀ i ∈ P.agents, f_min ≤ F i)
     (sched : List (ι × ι)) (W : Nat) (hfair : ∀ t, ∀ e ∈ sched, ∃ i, i < W ∧ s (t + i) = e) :
     ∃ T, T ≤ excessPotential P.agents F / 2 * W ∧
-      ∀ e ∈ sched, run f_min s F T e.1 ≤ run f_min s F T e.2 + 1 :=
-  fair_run_reaches_balanced P.nodup f_min s hs F hFloor sched W hfair
+      (∀ e ∈ sched, run f_min s F T e.1 ≤ run f_min s F T e.2 + 1) ∧
+      ((∀ t, s t ∈ sched) → ∀ t, T ≤ t → run f_min s F t = run f_min s F T) := by
+  obtain ⟨T, hT, hb, hstay⟩ := windowed_run_settles P.nodup f_min s hs F sched W hfair
+  refine ⟨T, hT, fun e he => ?_, hstay⟩
+  obtain ⟨i, _, hi⟩ := hfair 0 e he
+  have hv : e.2 ∈ P.agents := hi ▸ (hs (0 + i)).2
+  have h1 := run_floor f_min s F e.2 T
+  have h2 := hFloor e.2 hv
+  rcases hb e he with h | h
+  · omega
+  · exact h
 
-/-- **Outcome profile.** On a complete schedule, iterated epochs reach a state where every agent
-    holds `S / n` or `S / n + 1` (exactly `S % n` agents the larger) at minimal system energy. -/
-theorem iteratedScheduleStep_reaches_profile (P : Population ι) (hne : P.agents ≠ [])
+/-- **Outcome profile.** If every ordered pair of agents is scheduled and the total is at least
+    `n · f_min`, then from pass `E / 2` on every agent holds `S / n` or `S / n + 1`, exactly `S % n`
+    agents hold `S / n + 1`, and no state with the same total has a smaller sum of squares. -/
+theorem iteratedScheduleStep_reaches_profile (P : Population ι)
     (f_min : Nat) (sched : List (ι × ι)) (hValid : ValidSchedule P sched)
-    (hC : Complete P.agents sched) (F : ι → Nat) (hFloor : ∀ i, f_min ≤ F i) :
-    ∃ k ≤ excessPotential P.agents F / 2,
-      (∀ i ∈ P.agents, iteratedScheduleStep f_min sched k F i = totalMass P F / P.agents.length ∨
-        iteratedScheduleStep f_min sched k F i = totalMass P F / P.agents.length + 1) ∧
-      sumOver P.agents (fun i => iteratedScheduleStep f_min sched k F i -
-        totalMass P F / P.agents.length) = totalMass P F % P.agents.length ∧
-      ∀ G : ι → Nat, totalMass P G = totalMass P F →
-        systemEnergy P (iteratedScheduleStep f_min sched k F) ≤ systemEnergy P G :=
-  sweep_reaches_profile P.nodup hne f_min sched hValid hC F hFloor
+    (hC : Complete P.agents sched) (F : ι → Nat)
+    (hTotal : P.agents.length * f_min ≤ totalMass P F) {k : Nat}
+    (hk : excessPotential P.agents F / 2 ≤ k) :
+    (∀ i ∈ P.agents, iteratedScheduleStep f_min sched k F i = totalMass P F / P.agents.length ∨
+      iteratedScheduleStep f_min sched k F i = totalMass P F / P.agents.length + 1) ∧
+    countVal P.agents (iteratedScheduleStep f_min sched k F)
+      (totalMass P F / P.agents.length + 1) = totalMass P F % P.agents.length ∧
+    ∀ G : ι → Nat, totalMass P G = totalMass P F →
+      systemEnergy P (iteratedScheduleStep f_min sched k F) ≤ systemEnergy P G := by
+  have hprof := sweep_reaches_profile P.nodup f_min sched hValid hC F hTotal hk
+  have hclose := sweep_reaches_close P.nodup f_min sched hValid hC F hTotal hk
+  have hsum := iter_sweep_sumOver P.nodup f_min sched hValid k F
+  exact ⟨hprof.1, hprof.2, fun G hG =>
+    (sqSumOver_minimal_iff P.nodup _).2 hclose G (hG.trans hsum.symm)⟩
 
-/-- **Exact mean.** On a complete schedule, iterated epochs reach a state where every agent
-    holds within one unit of the mean: `|n · F i − S| < n`. -/
-theorem iteratedScheduleStep_reaches_mean (P : Population ι) (hne : P.agents ≠ [])
+/-- **Within one unit of the mean.** Under the same hypotheses, `|n · F i − S| < n` for every agent
+    from pass `E / 2` on. -/
+theorem iteratedScheduleStep_within_one_of_mean (P : Population ι)
     (f_min : Nat) (sched : List (ι × ι)) (hValid : ValidSchedule P sched)
-    (hC : Complete P.agents sched) (F : ι → Nat) (hFloor : ∀ i, f_min ≤ F i) :
-    ∃ k ≤ excessPotential P.agents F / 2, ∀ i ∈ P.agents,
+    (hC : Complete P.agents sched) (F : ι → Nat)
+    (hTotal : P.agents.length * f_min ≤ totalMass P F) {k : Nat}
+    (hk : excessPotential P.agents F / 2 ≤ k) :
+    ∀ i ∈ P.agents,
       P.agents.length * iteratedScheduleStep f_min sched k F i <
           totalMass P F + P.agents.length ∧
         totalMass P F < P.agents.length * iteratedScheduleStep f_min sched k F i +
           P.agents.length :=
-  sweep_reaches_mean P.nodup hne f_min sched hValid hC F hFloor
+  sweep_within_one_of_mean P.nodup f_min sched hValid hC F hTotal hk
 
 end CosmicCovenant.Network
 
@@ -3317,15 +5067,28 @@ end CosmicCovenant.Network
 -- ============================================================================
 
 /-!
-# Fixed-width residue representations and the C ABI
+# Mutual aid on fixed-width words, and the names of the C functions
 
-`MachineWord W` describes a type whose values are exactly the residues `0 ≤ n < 2 ^ bits`
-(`toNat` is bounded, `ofNat` reduces modulo `2 ^ bits`, and `ofNat ∘ toNat = id`).
+`MachineWord W` describes a type whose values are exactly the numbers `0 ≤ n < 2 ^ bits` (`toNat` is
+bounded, `ofNat` reduces modulo `2 ^ bits`, and `ofNat ∘ toNat = id`).
 
-* The pairwise updates `routeAidSpec` / `routeAidDonorSpec` read through `toNat` are the
-  unbounded `ℕ` updates (`Abstract.Residues`): no value wraps around.
-* Whole-state execution `routeSweep` equals the abstract `sweep`, as states of `W`.
-* The C entry points are `@[extern]` definitions whose Lean bodies are the specifications.
+* `routeAidSpec` and `routeAidDonorSpec` compute what the receiver and the giver hold after one
+  move. For every input their results, read as numbers, are given by the formulas on `ℕ`
+  (`routeAidSpec_toNat_eq`, `routeAidDonorSpec_toNat_eq`); applied to a whole state they are one
+  mutual-aid step with a shock (`routeShockStep_toNat`).
+* If every value starts at or above the floor, a whole schedule on words, without shocks, does what
+  `Abstract.sweep` does on numbers (`iter_routeSweep_eq`).
+* Below the floor it does not. The result for the receiver is never below the floor, so a receiver
+  that is still short of it after the move is lifted to it, by units that nobody gives
+  (`routeAid_pair_total_lift`). With floor 5, holdings of 3 and 0 become 3 and 5, while
+  `Abstract.sweep` leaves them alone.
+* `guardToolCallSpec` compares eleven numbers that the caller supplies (`guardToolCallSpec_iff`). It
+  knows nothing about the call they are said to describe.
+
+**The C code.** `ccpGuardToolCall`, `ccpRouteAid` and `ccpRouteAidDonor` are definitions in Lean. The
+attribute `@[extern]` tells the compiler to call a C function of the given name in their place. No
+theorem here speaks of the C functions; that they agree with the Lean definitions is tested by
+`DiffTest.lean` and, by way of a copy of the definitions written by hand in C, checked by CBMC.
 -/
 
 
@@ -3384,7 +5147,10 @@ instance : MachineWord USize where
     show (⟨BitVec.ofNat System.Platform.numBits bv.toNat⟩ : USize) = ⟨bv⟩
     rw [bitVec_ofNat_toNat]
 
-/-- Admissibility check computed on residues. -/
+/-- Eight comparisons between numbers that the caller supplies: what is held now (`current_f`) and how
+    much of it the call would use up (`impact_delta`), with the floor `f_min`; the harm so far
+    (`current_harm`) and a possible further `shock`, with the limits `h_max` and `xi_max` and the
+    buffer `gamma`; the benefit, gain and penalty `b`, `s`, `p` of the game in `Protocol.Game`. -/
 def guardToolCallSpec {W : Type} [MachineWord W]
     (current_f current_harm impact_delta shock b s p f_min h_max xi_max gamma : W) : Bool :=
   let cf := MachineWord.toNat current_f
@@ -3409,37 +5175,44 @@ def guardToolCallSpec {W : Type} [MachineWord W]
     sn ≤ pn ∧
     sh ≤ xm)
 
-/-- Shift amount capped additionally by the target's headroom `maxWord - rf`. -/
+/-- What is handed over, capped also by what the receiver's word has room for. -/
 def effectiveTransfer {W : Type} [MachineWord W] (donor_f recipient_f f_min : W) : Nat :=
   let df := MachineWord.toNat donor_f
   let rf := MachineWord.toNat recipient_f
   let fm := MachineWord.toNat f_min
   min (min (df - fm) (Abstract.halfGap df rf)) (maxWord (W := W) - rf)
 
-/-- Target update on residues. -/
+/-- What the receiver holds after the move and the shock. It is never below the floor. -/
 def routeAidSpec {W : Type} [MachineWord W] (donor_f recipient_f shock f_min gamma : W) : W :=
   let rf := MachineWord.toNat recipient_f
   let fm := MachineWord.toNat f_min
   let net_shock := MachineWord.toNat shock - MachineWord.toNat gamma
   MachineWord.ofNat (max fm (rf + effectiveTransfer donor_f recipient_f f_min - net_shock))
 
-/-- Source update on residues. -/
+/-- What the giver holds after the move. -/
 def routeAidDonorSpec {W : Type} [MachineWord W] (donor_f recipient_f f_min : W) : W :=
   MachineWord.ofNat (MachineWord.toNat donor_f - effectiveTransfer donor_f recipient_f f_min)
 
-/-- Passing the guard implies the stage-game equilibrium condition. -/
-theorem guardToolCallSpec_nash {W : Type} [MachineWord W]
-    (current_f current_harm impact_delta shock b s p f_min h_max xi_max gamma : W)
-    (hOk : guardToolCallSpec current_f current_harm impact_delta shock b s p f_min h_max
-      xi_max gamma = true) :
-    CosmicCovenant.payoff .Defect .Care
-        (MachineWord.toNat b) (MachineWord.toNat s) (MachineWord.toNat p) ≤
-      CosmicCovenant.payoff .Care .Care
-        (MachineWord.toNat b) (MachineWord.toNat s) (MachineWord.toNat p) := by
-  simp only [guardToolCallSpec, decide_eq_true_eq] at hOk
-  exact CosmicCovenant.care_nash_equilibrium hOk.2.2.2.2.2.2.1
+/-- What it means that the guard passes. -/
+theorem guardToolCallSpec_iff {W : Type} [MachineWord W]
+    (current_f current_harm impact_delta shock b s p f_min h_max xi_max gamma : W) :
+    guardToolCallSpec current_f current_harm impact_delta shock b s p f_min h_max xi_max gamma =
+        true ↔
+      MachineWord.toNat f_min + MachineWord.toNat impact_delta ≤ MachineWord.toNat current_f ∧
+      MachineWord.toNat current_harm + MachineWord.toNat shock ≤
+        MachineWord.toNat h_max + MachineWord.toNat gamma ∧
+      MachineWord.toNat shock ≤ MachineWord.toNat xi_max ∧
+      MachineWord.toNat s ≤ MachineWord.toNat p ∧
+      MachineWord.toNat current_harm + MachineWord.toNat shock < 2 ^ MachineWord.bits (W := W) ∧
+      MachineWord.toNat b + MachineWord.toNat s < 2 ^ MachineWord.bits (W := W) := by
+  simp only [guardToolCallSpec, decide_eq_true_eq]
+  constructor
+  · intro ⟨h1, h2, h3, h4, h5, _, h7, h8⟩
+    exact ⟨by omega, by omega, h8, h7, h2, h3⟩
+  · intro ⟨h1, h2, h3, h4, h5, h6⟩
+    exact ⟨by omega, h5, h6, by omega, by omega, by omega, h4, h3⟩
 
-/-- The guard without its redundant sixth conjunct `(b + s) - p ≤ b`, which follows from
+/-- The guard without its sixth test `(b + s) - p ≤ b`, which follows from
     `s ≤ p`. -/
 def guardToolCallSimple {W : Type} [MachineWord W]
     (current_f current_harm impact_delta shock b s p f_min h_max xi_max gamma : W) : Bool :=
@@ -3464,7 +5237,7 @@ def guardToolCallSimple {W : Type} [MachineWord W]
     sn ≤ pn ∧
     sh ≤ xm)
 
-/-- Removing the redundant conjunct does not change the guard. -/
+/-- Leaving out the sixth test does not change the guard. -/
 theorem guardToolCallSpec_eq_simple {W : Type} [MachineWord W]
     (current_f current_harm impact_delta shock b s p f_min h_max xi_max gamma : W) :
     guardToolCallSpec current_f current_harm impact_delta shock b s p f_min h_max xi_max gamma =
@@ -3478,7 +5251,7 @@ theorem guardToolCallSpec_eq_simple {W : Type} [MachineWord W]
   · intro ⟨h1, h2, h3, h4, h5, h7, h8⟩
     exact ⟨h1, h2, h3, h4, h5, by omega, h7, h8⟩
 
-/-- The headroom cap never binds (`Abstract.cap_inactive`). -/
+/-- The cap never matters: what is handed over is the amount of the guarded move on `ℕ`. -/
 theorem effectiveTransfer_eq_unbounded {W : Type} [MachineWord W]
     (donor_f recipient_f f_min : W) :
     effectiveTransfer donor_f recipient_f f_min =
@@ -3487,7 +5260,7 @@ theorem effectiveTransfer_eq_unbounded {W : Type} [MachineWord W]
   simp only [effectiveTransfer, maxWord]
   exact Abstract.cap_inactive (MachineWord.toNat_lt donor_f)
 
-/-- Residue semantics coincide with `ℕ` semantics for the target update. -/
+/-- The receiver's word, read as a number, for every input. -/
 theorem routeAidSpec_toNat_eq {W : Type} [MachineWord W]
     (donor_f recipient_f shock f_min gamma : W) :
     MachineWord.toNat (routeAidSpec donor_f recipient_f shock f_min gamma) =
@@ -3500,7 +5273,7 @@ theorem routeAidSpec_toNat_eq {W : Type} [MachineWord W]
   exact Nat.mod_eq_of_lt (Abstract.shifted_target_lt (MachineWord.toNat_lt donor_f)
     (MachineWord.toNat_lt recipient_f) (MachineWord.toNat_lt f_min))
 
-/-- Residue semantics coincide with `ℕ` semantics for the source update. -/
+/-- The giver's word, read as a number, for every input. -/
 theorem routeAidDonorSpec_toNat_eq {W : Type} [MachineWord W]
     (donor_f recipient_f f_min : W) :
     MachineWord.toNat (routeAidDonorSpec donor_f recipient_f f_min) =
@@ -3510,7 +5283,7 @@ theorem routeAidDonorSpec_toNat_eq {W : Type} [MachineWord W]
   simp only [routeAidDonorSpec, effectiveTransfer_eq_unbounded, MachineWord.toNat_ofNat]
   exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) (MachineWord.toNat_lt donor_f))
 
-/-- The target update never returns a value below the floor. -/
+/-- The result for the receiver is never below the floor, by definition. -/
 theorem routeAidSpec_floor {W : Type} [MachineWord W]
     (donor_f recipient_f shock f_min gamma : W) :
     MachineWord.toNat f_min ≤
@@ -3518,7 +5291,22 @@ theorem routeAidSpec_floor {W : Type} [MachineWord W]
   rw [routeAidSpec_toNat_eq]
   exact Nat.le_max_left _ _
 
-/-- The pair total is preserved on residues of any width when the buffer absorbs the shock. -/
+/-- If the buffer covers the shock, the pair's total goes up by exactly what the receiver still lacks
+    to the floor after the move: units that nobody gives. -/
+theorem routeAid_pair_total_lift {W : Type} [MachineWord W]
+    (donor_f recipient_f shock f_min gamma : W)
+    (hHeal : MachineWord.toNat shock ≤ MachineWord.toNat gamma) :
+    MachineWord.toNat (routeAidDonorSpec donor_f recipient_f f_min) +
+        MachineWord.toNat (routeAidSpec donor_f recipient_f shock f_min gamma) =
+      MachineWord.toNat donor_f + MachineWord.toNat recipient_f +
+        (MachineWord.toNat f_min - (MachineWord.toNat recipient_f +
+          effectiveTransfer donor_f recipient_f f_min)) := by
+  rw [effectiveTransfer_eq_unbounded, routeAidDonorSpec_toNat_eq, routeAidSpec_toNat_eq]
+  have h := Abstract.two_halfGap_le (MachineWord.toNat donor_f) (MachineWord.toNat recipient_f)
+  omega
+
+/-- If the receiver is at or above the floor and the buffer covers the shock, the pair keeps its
+    total. -/
 theorem routeAid_pair_total {W : Type} [MachineWord W]
     (donor_f recipient_f shock f_min gamma : W)
     (hRecFloor : MachineWord.toNat f_min ≤ MachineWord.toNat recipient_f)
@@ -3526,26 +5314,11 @@ theorem routeAid_pair_total {W : Type} [MachineWord W]
     MachineWord.toNat (routeAidDonorSpec donor_f recipient_f f_min) +
         MachineWord.toNat (routeAidSpec donor_f recipient_f shock f_min gamma) =
       MachineWord.toNat donor_f + MachineWord.toNat recipient_f := by
-  rw [routeAidDonorSpec_toNat_eq, routeAidSpec_toNat_eq]
-  exact Abstract.pair_total_preserved _ _ _ _ _ hRecFloor hHeal
-
-/-- The target update equals the abstract mutual-aid step at the recipient. -/
-theorem routeAidSpec_eq_mutualAidStep {W : Type} [MachineWord W] {ι : Type u} [DecidableEq ι]
-    (u v : ι) (hNe : u ≠ v) (F : ι → W) (shock f_min gamma : W)
-    (hFloor : ∀ i, MachineWord.toNat f_min ≤ MachineWord.toNat (F i))
-    (hHeal : MachineWord.toNat shock ≤ MachineWord.toNat gamma) :
-    MachineWord.toNat (routeAidSpec (F u) (F v) shock f_min gamma) =
-      CosmicCovenant.Network.mutualAidStep
-        (MachineWord.toNat f_min) (fun i => MachineWord.toNat (F i)) u v v := by
-  have hv := hFloor v
-  rw [routeAidSpec_toNat_eq]
-  simp only [CosmicCovenant.Network.mutualAidStep,
-    Abstract.guardedShift_target (MachineWord.toNat f_min) (fun i => MachineWord.toNat (F i)) hNe,
-    Abstract.shiftAmount]
+  rw [routeAid_pair_total_lift donor_f recipient_f shock f_min gamma hHeal]
   omega
 
 -- ------------------------------------------------------------------------------
--- Whole-state refinement: residue execution equals the abstract dynamics
+-- Whole states
 -- ------------------------------------------------------------------------------
 
 section Refinement
@@ -3554,7 +5327,35 @@ open CosmicCovenant.Abstract
 
 variable {W : Type} [MachineWord W] {ι : Type u} [DecidableEq ι]
 
-/-- Shock-free residue update of a whole state for the route `u → v`. -/
+/-- One move with a shock on a whole state of words, for the route `u → v`. -/
+def routeShockStep (f_min shock gamma : W) (F : ι → W) (u v : ι) : ι → W :=
+  fun k =>
+    if k = u then routeAidDonorSpec (F u) (F v) f_min
+    else if k = v then routeAidSpec (F u) (F v) shock f_min gamma
+    else F k
+
+/-- **One step, every input.** For `u ≠ v`, `routeShockStep` read as numbers is one mutual-aid step
+    with a shock. No account need be at the floor, and the shock may exceed the buffer. -/
+theorem routeShockStep_toNat (f_min shock gamma : W) (F : ι → W) {u v : ι} (hNe : u ≠ v) :
+    (fun k => MachineWord.toNat (routeShockStep f_min shock gamma F u v k)) =
+      Network.mutualAidShockStep (MachineWord.toNat f_min) (MachineWord.toNat shock)
+        (MachineWord.toNat gamma) (fun i => MachineWord.toNat (F i)) u v := by
+  funext k
+  show MachineWord.toNat (routeShockStep f_min shock gamma F u v k) =
+    perturbedShift _ _ _ _ u v k
+  unfold routeShockStep
+  by_cases hku : k = u
+  · rw [if_pos' hku, perturbedShift_other _ _ _ _ _ _ (fun h => hNe (hku.symm.trans h)), hku,
+      guardedShift_source, routeAidDonorSpec_toNat_eq]
+    rfl
+  · by_cases hkv : k = v
+    · rw [if_neg' hku, if_pos' hkv, hkv, routeAidSpec_toNat_eq, perturbedShift_target,
+        guardedShift_target _ _ hNe]
+      rfl
+    · rw [if_neg' hku, if_neg' hkv, perturbedShift_other _ _ _ _ _ _ hkv,
+        guardedShift_other _ _ _ _ hku hkv]
+
+/-- One move without a shock on a whole state of words, for the route `u → v`. -/
 def routeStep (f_min : W) (F : ι → W) (u v : ι) : ι → W :=
   fun k =>
     if k = u then routeAidDonorSpec (F u) (F v) f_min
@@ -3562,12 +5363,13 @@ def routeStep (f_min : W) (F : ι → W) (u v : ι) : ι → W :=
       routeAidSpec (F u) (F v) (MachineWord.ofNat 0) f_min (MachineWord.ofNat 0)
     else F k
 
-/-- Residue execution of a whole routing schedule. -/
+/-- The moves of a schedule on words, one after another. -/
 def routeSweep (f_min : W) : List (ι × ι) → (ι → W) → (ι → W)
   | [], F => F
   | (u, v) :: rest, F => routeSweep f_min rest (routeStep f_min F u v)
 
-/-- One residue step, read through `toNat`, is exactly one abstract guarded shift. -/
+/-- If every value is at or above the floor, one move on words, read as numbers, is one guarded
+    move. -/
 theorem routeStep_toNat (f_min : W) (F : ι → W) (u v : ι)
     (hF : ∀ i, MachineWord.toNat f_min ≤ MachineWord.toNat (F i)) (k : ι) :
     MachineWord.toNat (routeStep f_min F u v k) =
@@ -3598,7 +5400,8 @@ theorem routeStep_floor (f_min : W) (F : ι → W) (u v : ι)
   rw [routeStep_toNat f_min F u v hF i]
   exact guardedShift_lower_bound _ _ hF u v i
 
-/-- A residue sweep, read through `toNat`, is exactly the abstract sweep. -/
+/-- If every value starts at or above the floor, a sweep on words, read as numbers, is a sweep on
+    numbers. -/
 theorem routeSweep_toNat (f_min : W) :
     ∀ (pairs : List (ι × ι)) (F : ι → W),
       (∀ i, MachineWord.toNat f_min ≤ MachineWord.toNat (F i)) →
@@ -3622,7 +5425,7 @@ theorem routeSweep_floor (f_min : W) :
   | (u, v) :: rest, F, hF =>
       routeSweep_floor f_min rest (routeStep f_min F u v) (routeStep_floor f_min F u v hF)
 
-/-- Iterated residue sweeps, read through `toNat`, are exactly iterated abstract sweeps. -/
+/-- The same for any number of sweeps. -/
 theorem iter_routeSweep_toNat (f_min : W) (pairs : List (ι × ι)) :
     ∀ (k : Nat) (F : ι → W),
       (∀ i, MachineWord.toNat f_min ≤ MachineWord.toNat (F i)) →
@@ -3637,7 +5440,7 @@ theorem iter_routeSweep_toNat (f_min : W) (pairs : List (ι × ι)) :
       rw [iter_routeSweep_toNat f_min pairs k _ (routeSweep_floor f_min pairs F hF),
         routeSweep_toNat f_min pairs F hF]
 
-/-- Residue execution conserves the total on `L`, for every register width. -/
+/-- If every value starts at or above the floor, a sweep on words keeps the total, for every width. -/
 theorem routeSweep_sumOver_toNat {L : List ι} (hL : L.Nodup) (f_min : W) (pairs : List (ι × ι))
     (hS : Supported L pairs) (F : ι → W)
     (hF : ∀ i, MachineWord.toNat f_min ≤ MachineWord.toNat (F i)) :
@@ -3646,30 +5449,24 @@ theorem routeSweep_sumOver_toNat {L : List ι} (hL : L.Nodup) (f_min : W) (pairs
   rw [routeSweep_toNat f_min pairs F hF]
   exact sweep_sumOver hL _ pairs hS _
 
-/-- Residue execution reaches a balanced state within half the excess energy, for every
-    register width; along the way no value wraps around (the `toNat` images coincide with
-    the unbounded dynamics). -/
+/-- If every value starts at or above the floor, then for every width the state on words is balanced
+    from sweep `E / 2` on, with `E` the starting excess: every scheduled giver holds at most one unit
+    more than its receiver. -/
 theorem routeSweep_reaches_balanced {L : List ι} (hL : L.Nodup) (f_min : W)
     (pairs : List (ι × ι)) (hS : Supported L pairs) (F : ι → W)
-    (hF : ∀ i, MachineWord.toNat f_min ≤ MachineWord.toNat (F i)) :
-    ∃ k, k ≤ excessPotential L (fun i => MachineWord.toNat (F i)) / 2 ∧
-      ∀ e ∈ pairs,
-        MachineWord.toNat (iter (routeSweep f_min pairs) k F e.1) ≤
-          MachineWord.toNat (iter (routeSweep f_min pairs) k F e.2) + 1 := by
-  obtain ⟨k, hk, hfix⟩ := sweep_stabilises_excess hL (MachineWord.toNat f_min) pairs hS
-    (fun i => MachineWord.toNat (F i))
-  have hEq := iter_routeSweep_toNat f_min pairs k F hF
-  have hFloor := iter_preserves (sweep (MachineWord.toNat f_min) pairs)
-    (fun g => ∀ i, MachineWord.toNat f_min ≤ g i)
-    (sweep_lower_bound _ pairs) k _ hF
-  have hBal := (sweep_eq_self_iff_balanced hL _ pairs hS _ hFloor).1 hfix
-  refine ⟨k, hk, fun e he => ?_⟩
-  have h := hBal e he
-  rw [← hEq] at h
+    (hF : ∀ i, MachineWord.toNat f_min ≤ MachineWord.toNat (F i)) {k : Nat}
+    (hk : excessPotential L (fun i => MachineWord.toNat (F i)) / 2 ≤ k) :
+    ∀ e ∈ pairs,
+      MachineWord.toNat (iter (routeSweep f_min pairs) k F e.1) ≤
+        MachineWord.toNat (iter (routeSweep f_min pairs) k F e.2) + 1 := by
+  intro e he
+  have h := sweep_reaches_balanced hL (MachineWord.toNat f_min) pairs hS
+    (fun i => MachineWord.toNat (F i)) (fun i _ => hF i) hk e he
+  rw [← iter_routeSweep_toNat f_min pairs k F hF] at h
   exact h
 
-/-- **Refinement.** Iterated residue sweeps are exactly iterated abstract sweeps, as states of
-    `W`: each register holds `ofNat` of the unbounded value. -/
+/-- **Words and numbers agree.** If every value starts at or above the floor, then after any number
+    of sweeps each word is `ofNat` of the number that the sweeps on `ℕ` give. -/
 theorem iter_routeSweep_eq (f_min : W) (pairs : List (ι × ι)) (k : Nat) (F : ι → W)
     (hF : ∀ i, MachineWord.toNat f_min ≤ MachineWord.toNat (F i)) :
     iter (routeSweep f_min pairs) k F =
@@ -3684,8 +5481,8 @@ theorem iter_routeSweep_eq (f_min : W) (pairs : List (ι × ι)) (k : Nat) (F : 
       (iter (sweep (MachineWord.toNat f_min) pairs) k (fun j => MachineWord.toNat (F j)) i)
   rw [← h, MachineWord.ofNat_toNat]
 
-/-- A residue state is fixed by a residue sweep exactly when its `toNat` image is fixed by the
-    abstract sweep. -/
+/-- If every value is at or above the floor, a sweep leaves a state of words unchanged exactly when
+    the sweep on `ℕ` leaves its numbers unchanged. -/
 theorem routeSweep_eq_self_iff (f_min : W) (pairs : List (ι × ι)) (F : ι → W)
     (hF : ∀ i, MachineWord.toNat f_min ≤ MachineWord.toNat (F i)) :
     routeSweep f_min pairs F = F ↔
@@ -3702,21 +5499,21 @@ theorem routeSweep_eq_self_iff (f_min : W) (pairs : List (ι × ι)) (F : ι →
 end Refinement
 
 -- ------------------------------------------------------------------------------
--- C ABI: each extern symbol is defined by its specification
+-- Definitions that compiled code replaces by calls of C functions
 -- ------------------------------------------------------------------------------
 
-/-- C entry point; its Lean definition is `guardToolCallSpec`. -/
+/-- In Lean this is `guardToolCallSpec`; compiled code calls the C function `ccp_guard_tool_call`. -/
 @[extern "ccp_guard_tool_call"]
 def ccpGuardToolCall
     (current_f current_harm impact_delta shock b s p f_min h_max xi_max gamma : USize) : Bool :=
   guardToolCallSpec current_f current_harm impact_delta shock b s p f_min h_max xi_max gamma
 
-/-- C entry point; its Lean definition is `routeAidSpec`. -/
+/-- In Lean this is `routeAidSpec`; compiled code calls the C function `ccp_route_aid`. -/
 @[extern "ccp_route_aid"]
 def ccpRouteAid (donor_f recipient_f shock f_min gamma : USize) : USize :=
   routeAidSpec donor_f recipient_f shock f_min gamma
 
-/-- C entry point; its Lean definition is `routeAidDonorSpec`. -/
+/-- In Lean this is `routeAidDonorSpec`; compiled code calls the C function `ccp_route_aid_donor`. -/
 @[extern "ccp_route_aid_donor"]
 def ccpRouteAidDonor (donor_f recipient_f f_min : USize) : USize :=
   routeAidDonorSpec donor_f recipient_f f_min
@@ -3734,14 +5531,6 @@ theorem ccpRouteAid_eq (donor_f recipient_f shock f_min gamma : USize) :
 theorem ccpRouteAidDonor_eq (donor_f recipient_f f_min : USize) :
     ccpRouteAidDonor donor_f recipient_f f_min = routeAidDonorSpec donor_f recipient_f f_min :=
   rfl
-
-theorem ccpGuardToolCall_nash
-    (current_f current_harm impact_delta shock b s p f_min h_max xi_max gamma : USize)
-    (hOk : ccpGuardToolCall current_f current_harm impact_delta shock b s p f_min h_max
-      xi_max gamma = true) :
-    CosmicCovenant.payoff .Defect .Care b.toNat s.toNat p.toNat ≤
-      CosmicCovenant.payoff .Care .Care b.toNat s.toNat p.toNat :=
-  guardToolCallSpec_nash _ _ _ _ _ _ _ _ _ _ _ hOk
 
 theorem ccpRouteAid_floor (donor_f recipient_f shock f_min gamma : USize) :
     f_min.toNat ≤ (ccpRouteAid donor_f recipient_f shock f_min gamma).toNat :=
@@ -3761,11 +5550,12 @@ end CosmicCovenant.FFI
 -- ============================================================================
 
 /-!
-# Radix words and quaternary bytes (protocol vocabulary)
+# Bytes as four base-4 digits
 
-Radix-`R` words are `Abstract.Digits`; the byte codec is the case `R = 4, K = 4` composed with
-`UInt8`, lifted to `ByteArray` packets. All roundtrip theorems follow from
-`Abstract.valueOf_digitsOf` and `Abstract.digitsOf_valueOf`.
+Words of `K` digits in base `R` are `Abstract.Digits`. A byte is such a word with `R = 4` and `K = 4`,
+two bits to a digit, and a `ByteArray` is a list of them. Encoding and decoding undo each other, both
+ways, for bytes and for whole arrays. The code only changes the notation: it neither compresses nor
+finds or corrects errors.
 -/
 
 namespace CosmicCovenant.Codec
@@ -3853,28 +5643,168 @@ end CosmicCovenant.Codec
 -- ============================================================================
 
 /-!
-# Deprecated names
+# Former names
 
-Names used by earlier releases, kept with their original statements so existing code still
-compiles (with a deprecation warning pointing at the replacement).
+Names of earlier releases, kept so that code which uses them still compiles, with a warning that says
+what to use now. Three aliases about strict equilibria are stated for payoffs in `ℕ` and with the
+usual definition (`IsStrictNash`); the others have their former statements. Not every former name is
+kept.
 -/
 
 
 namespace CosmicCovenant.Abstract
 
-@[deprecated "use `sumOver_perturbedShift_le`" (since := "2026-11-30")]
+@[deprecated "use `sweep_settled_from`" (since := "2026-12-28")]
+theorem sweep_stabilises {ι : Type u} [DecidableEq ι] {L : List ι} (hL : L.Nodup) (c : Nat)
+    (pairs : List (ι × ι)) (hS : Supported L pairs) (n : Nat) (f : ι → Nat)
+    (hf : sqSumOver L f ≤ n) :
+    ∃ k, k ≤ n ∧ sweep c pairs (iter (sweep c pairs) k f) = iter (sweep c pairs) k f :=
+  ⟨n, Nat.le_refl _, sweep_settled_from hL c pairs hS f
+    (Nat.le_trans (Nat.div_le_self _ _) (Nat.le_trans (excessPotential_le _ _) hf))⟩
+
+@[deprecated "use `sweep_settled_from`" (since := "2026-12-28")]
+theorem sweep_stabilises_half {ι : Type u} [DecidableEq ι] {L : List ι} (hL : L.Nodup) (c : Nat)
+    (pairs : List (ι × ι)) (hS : Supported L pairs) (f : ι → Nat) :
+    ∃ k, k ≤ sqSumOver L f / 2 ∧
+      sweep c pairs (iter (sweep c pairs) k f) = iter (sweep c pairs) k f :=
+  ⟨_, Nat.le_refl _, sweep_settled_from hL c pairs hS f (half_excessPotential_le _ _)⟩
+
+@[deprecated "use `run_stays_of_settled`" (since := "2026-12-28")]
+theorem run_stays_of_balanced {ι : Type u} [DecidableEq ι] (c : Nat) (s : Nat → ι × ι)
+    (f : ι → Nat) (_hf : ∀ i, c ≤ f i) (pairs : List (ι × ι)) (hsp : ∀ t, s t ∈ pairs) (T : Nat)
+    (hbal : ∀ e ∈ pairs, run c s f T e.1 ≤ run c s f T e.2 + 1) :
+    ∀ i, run c s f (T + i) = run c s f T :=
+  fun i => run_stays_of_settled c s f T (fun t _ => Or.inr (hbal _ (hsp t))) _ (Nat.le_add_right T i)
+
+@[deprecated "use `run_floor`" (since := "2026-12-28")]
+theorem run_lower_bound {ι : Type u} [DecidableEq ι] (c : Nat) (s : Nat → ι × ι) (f : ι → Nat)
+    (hf : ∀ i, c ≤ f i) : ∀ t, ∀ i, c ≤ run c s f t i :=
+  fun t i => Nat.le_trans (Nat.le_min.mpr ⟨Nat.le_refl c, hf i⟩) (run_floor c s f i t)
+
+@[deprecated "use `sqSumOver_minimal_iff`" (since := "2026-12-28")]
+theorem sqSumOver_le_of_profile {ι : Type u} (q : Nat) (f g : ι → Nat) (L : List ι)
+    (hvals : ∀ i ∈ L, f i = q ∨ f i = q + 1) (hsum : sumOver L g = sumOver L f) :
+    sqSumOver L f ≤ sqSumOver L g := by
+  have h1 := bracket_sumOver_eq q f L hvals
+  have h2 := bracket_sumOver_le q g L
+  rw [hsum] at h2
+  omega
+
+@[deprecated "use `sweep_within_one_of_mean`" (since := "2026-12-28")]
+theorem sweep_reaches_mean {ι : Type u} [DecidableEq ι] {L : List ι} (hL : L.Nodup)
+    (_hne : L ≠ []) (c : Nat) (pairs : List (ι × ι)) (hS : Supported L pairs)
+    (hC : Complete L pairs) (f : ι → Nat) (hf : ∀ i, c ≤ f i) :
+    ∃ k, k ≤ excessPotential L f / 2 ∧ ∀ i ∈ L,
+      L.length * iter (sweep c pairs) k f i < sumOver L f + L.length ∧
+      sumOver L f < L.length * iter (sweep c pairs) k f i + L.length :=
+  ⟨_, Nat.le_refl _, sweep_within_one_of_mean hL c pairs hS hC f
+    (length_mul_le_sumOver (fun i _ => hf i)) (Nat.le_refl _)⟩
+
+@[deprecated "use `excessPotential_add_sqSumOver`" (since := "2026-12-28")]
+theorem excessPotential_drop {ι : Type u} {L : List ι} {f g : ι → Nat}
+    (hsum : sumOver L g = sumOver L f) (h : sqSumOver L g + 2 ≤ sqSumOver L f) :
+    excessPotential L g + 2 ≤ excessPotential L f := by
+  have := excessPotential_add_sqSumOver hsum
+  omega
+
+@[deprecated "use `sumOver_perturbedShift_le`, `sumOver_le_perturbedShift_add`"
+  (since := "2026-11-30")]
 theorem sumOver_perturbedShift_bounds {ι : Type u} [DecidableEq ι] {L : List ι} (hL : L.Nodup)
     (c e b : Nat) (f : ι → Nat) (hf : ∀ i, c ≤ f i) {u v : ι} (hu : u ∈ L) (hv : v ∈ L) :
     sumOver L (perturbedShift c e b f u v) ≤ sumOver L f ∧
       sumOver L f ≤ sumOver L (perturbedShift c e b f u v) + (e - b) :=
-  ⟨sumOver_perturbedShift_le c e b f hf hL hu hv,
-    sumOver_le_perturbedShift_add c e b f hf hL hu hv⟩
+  ⟨sumOver_perturbedShift_le c e b f hL hu hv (hf v),
+    sumOver_le_perturbedShift_add c e b f hL hu hv⟩
 
 end CosmicCovenant.Abstract
+
+namespace CosmicCovenant
+
+open CosmicCovenant.Algebra
+
+@[deprecated "use `OrderedTruncMonoid.lt_iff_le_not_le`" (since := "2026-12-28")]
+theorem OrderedTruncMonoid.lt_irrefl {α : Type u} [OrderedTruncMonoid α] (a : α) : ¬a < a :=
+  fun h => ((OrderedTruncMonoid.lt_iff_le_not_le a a).1 h).2 (OrderedCommMonoid.le_refl a)
+
+@[deprecated "use `iterated_any_moves_le`" (since := "2026-12-28")]
+theorem iterated_care_dominates_unilateral_deviation {α : Type u} [OrderedTruncMonoid α]
+    {B S P : α} (hPenalty : S ≤ P) (hist : List (Strategy × Strategy)) :
+    iteratedPayoff (hist.map (fun p => (.Defect, p.2))) B S P ≤
+      iteratedPayoff (hist.map (fun p => (.Care, p.2))) B S P := by
+  have h := iterated_any_moves_le (B := B) hPenalty (hist.map (fun p => (Strategy.Defect, p.2)))
+  rw [List.map_map] at h
+  exact h
+
+@[deprecated "use `isNash_iff`" (since := "2026-12-28")]
+theorem defect_defect_nash {α : Type u} [OrderedTruncMonoid α] (B S P : α) :
+    payoff .Care .Defect B S P ≤ payoff .Defect .Defect B S P :=
+  OrderedCommMonoid.le_refl 0
+
+@[deprecated "use `strict_nash_profile_iff`" (since := "2026-12-28")]
+theorem care_strict_nash {B S P : Nat} (hB : 0 < B) (hSP : S < P) :
+    IsStrictNash B S P .Care .Care :=
+  (strict_nash_profile_iff B S P _ _).2 ⟨⟨rfl, rfl⟩, hB, hSP⟩
+
+@[deprecated "use `strict_nash_profile_iff`" (since := "2026-12-28")]
+theorem defect_not_strict_nash (B S P : Nat) : ¬IsStrictNash B S P .Defect .Defect :=
+  fun h => Strategy.noConfusion ((strict_nash_profile_iff B S P _ _).1 h).1.1
+
+@[deprecated "use `strict_nash_profile_iff`" (since := "2026-12-28")]
+theorem strict_nash_iff_care {B S P : Nat} (hB : 0 < B) (hSP : S < P) (s : Strategy) :
+    IsStrictNash B S P s s ↔ s = .Care :=
+  ⟨fun h => ((strict_nash_profile_iff B S P s s).1 h).1.1,
+    fun h => (strict_nash_profile_iff B S P s s).2 ⟨⟨h, h⟩, hB, hSP⟩⟩
+
+@[deprecated "use `Network.mutualAidShockStep_eq_of_resilience`" (since := "2026-12-28")]
+theorem sanctuary_shock_healing {α : Type u} [OrderedTruncMonoid α]
+    {harm shock xi_max eta gamma : α}
+    (hHarm : harm ≤ eta) (hShock : shock ≤ xi_max) (hResilience : xi_max + eta ≤ gamma) :
+    (harm + shock) - gamma = 0 := by
+  apply OrderedTruncMonoid.sub_eq_zero_of_le
+  have h1 : harm + shock ≤ eta + xi_max := add_le_add hHarm hShock
+  rw [OrderedCommMonoid.add_comm eta xi_max] at h1
+  exact OrderedCommMonoid.le_trans h1 hResilience
+
+@[deprecated "use `Abstract.sumOver_shift`" (since := "2026-12-28")]
+theorem conservation_of_flourishing {a b : Nat} (_hLe : b ≤ a) :
+    let δ := optimalDelta a b
+    (a - δ) + (b + δ) = a + b := by
+  dsimp [optimalDelta]
+  omega
+
+@[deprecated "use `Abstract.sq_shift_identity`" (since := "2026-12-28")]
+theorem pairEnergy_drop_exact (a b d : Nat) (hBound : 2 * d ≤ a - b) :
+    pairEnergy (a - d) (b + d) + 2 * d * ((a - b) - 2 * d) + 2 * d * d = pairEnergy a b :=
+  Abstract.sq_shift_identity a b d hBound
+
+@[deprecated "use `pairEnergy_lt_iff`" (since := "2026-12-28")]
+theorem lyapunov_arbitrary_transfer_descent {a b d : Nat} (hd_pos : 0 < d)
+    (hd_bound : 2 * d ≤ a - b) :
+    pairEnergy (a - d) (b + d) < pairEnergy a b :=
+  (pairEnergy_lt_iff a b d (by omega)).2 ⟨hd_pos, by omega⟩
+
+@[deprecated "use `pairEnergy_lt_iff`" (since := "2026-12-28")]
+theorem lyapunov_strict_descent {a b : Nat} (hGap : b + 2 ≤ a) :
+    let δ := optimalDelta a b
+    pairEnergy (a - δ) (b + δ) < pairEnergy a b := by
+  dsimp only [optimalDelta]
+  exact (pairEnergy_lt_iff a b _ (by omega)).2 ⟨by omega, by omega⟩
+
+@[deprecated "use `Abstract.guardedShift_floor`" (since := "2026-12-28")]
+theorem dignity_floor_preserved {a b f_min : Nat} (ha : f_min ≤ a) (hb : f_min ≤ b) :
+    let δ := optimalDelta a b
+    f_min ≤ a - δ ∧ f_min ≤ b + δ := by
+  dsimp [optimalDelta]
+  exact ⟨by omega, by omega⟩
+
+end CosmicCovenant
 
 namespace CosmicCovenant.Network
 
 open CosmicCovenant.Algebra CosmicCovenant.Abstract
+
+private theorem le_of_min_le {c x y : Nat} (h : min c x ≤ y) (hx : c ≤ x) : c ≤ y :=
+  Nat.le_trans (Nat.le_min.mpr ⟨Nat.le_refl c, hx⟩) h
 
 @[deprecated "use `sumOver_deltaVec`" (since := "2026-11-30")]
 theorem foldSum_deltaVec_of_mem {ι : Type u} [DecidableEq ι] (xs : List ι) (hNodup : xs.Nodup)
@@ -3894,45 +5824,50 @@ theorem network_dignity_invariant {ι : Type u} [DecidableEq ι]
     (F : ι → Nat) (f_min : Nat) (hFloor : ∀ i, f_min ≤ F i)
     (u v : ι) (δ : Nat) (hSafe : δ ≤ F u - f_min) :
     ∀ k, f_min ≤ transfer F u v δ k :=
-  transfer_floor F f_min hFloor u v hSafe
+  fun k => le_of_min_le (transfer_floor F f_min u v hSafe k) (hFloor k)
 
 @[deprecated "use `transfer_systemEnergy_lt`" (since := "2026-11-30")]
 theorem network_arbitrary_descent {ι : Type u} [DecidableEq ι] (P : Population ι)
     (F : ι → Nat) {u v : ι} (hu : u ∈ P.agents) (hv : v ∈ P.agents)
-    (hNe : u ≠ v) (δ : Nat) (hPos : 0 < δ) (hBound : 2 * δ ≤ F u - F v) :
+    (_hNe : u ≠ v) (δ : Nat) (hPos : 0 < δ) (hBound : 2 * δ ≤ F u - F v) :
     systemEnergy P (transfer F u v δ) < systemEnergy P F :=
-  transfer_systemEnergy_lt P F hu hv hNe hPos hBound
+  transfer_systemEnergy_lt P F hu hv hPos (by omega)
 
-@[deprecated "use `mutualAidStep_totalMass`" (since := "2026-11-30")]
+@[deprecated "use `mutualAidStep_totalMass`, `mutualAidStep_floor`, `mutualAidStep_systemEnergy_le`"
+  (since := "2026-11-30")]
 theorem mutualAidStep_invariants {ι : Type u} [DecidableEq ι] (P : Population ι)
     (f_min : Nat) (F : ι → Nat) (hFloor : ∀ i, f_min ≤ F i)
     {u v : ι} (hu : u ∈ P.agents) (hv : v ∈ P.agents) :
     totalMass P (mutualAidStep f_min F u v) = totalMass P F ∧
       (∀ i, f_min ≤ mutualAidStep f_min F u v i) ∧
       systemEnergy P (mutualAidStep f_min F u v) ≤ systemEnergy P F :=
-  ⟨mutualAidStep_totalMass P f_min F hu hv, mutualAidStep_floor f_min F hFloor u v,
+  ⟨mutualAidStep_totalMass P f_min F hu hv, fun i => le_of_min_le (mutualAidStep_floor f_min F u v i) (hFloor i),
     mutualAidStep_systemEnergy_le P f_min F hu hv⟩
 
-@[deprecated "use `mutualAidShockStep_floor`" (since := "2026-11-30")]
+@[deprecated "use `mutualAidShockStep_floor`, `mutualAidShockStep_eq_of_healed`"
+  (since := "2026-11-30")]
 theorem mutualAidShockStep_dignity_and_sanctuary {ι : Type u} [DecidableEq ι]
     (f_min shock gamma : Nat) (F : ι → Nat) (hFloor : ∀ i, f_min ≤ F i) (u v : ι) :
     (∀ i, f_min ≤ mutualAidShockStep f_min shock gamma F u v i) ∧
       (shock ≤ gamma →
         mutualAidShockStep f_min shock gamma F u v = mutualAidStep f_min F u v) :=
-  ⟨mutualAidShockStep_floor f_min shock gamma F hFloor u v,
-    mutualAidShockStep_eq_of_healed f_min shock gamma F hFloor u v⟩
+  ⟨fun i => le_of_min_le (mutualAidShockStep_floor f_min shock gamma F u v i) (hFloor i),
+    mutualAidShockStep_eq_of_healed f_min shock gamma F u v (hFloor v)⟩
 
-@[deprecated "use `scheduleStep_totalMass`" (since := "2026-11-30")]
+@[deprecated "use `scheduleStep_totalMass`, `scheduleStep_floor`, `scheduleStep_systemEnergy_le`"
+  (since := "2026-11-30")]
 theorem scheduleStep_invariants {ι : Type u} [DecidableEq ι] (P : Population ι) (f_min : Nat)
     (sched : List (ι × ι)) (hValid : ValidSchedule P sched) (F : ι → Nat)
     (hFloor : ∀ i, f_min ≤ F i) :
     totalMass P (scheduleStep f_min sched F) = totalMass P F ∧
       (∀ i, f_min ≤ scheduleStep f_min sched F i) ∧
       systemEnergy P (scheduleStep f_min sched F) ≤ systemEnergy P F :=
-  ⟨scheduleStep_totalMass P f_min sched hValid F, scheduleStep_floor f_min sched F hFloor,
+  ⟨scheduleStep_totalMass P f_min sched hValid F,
+    fun i => le_of_min_le (scheduleStep_floor f_min sched F i) (hFloor i),
     scheduleStep_systemEnergy_le P f_min sched hValid F⟩
 
-@[deprecated "use `iteratedScheduleStep_totalMass`" (since := "2026-11-30")]
+@[deprecated "use `iteratedScheduleStep_totalMass`, `iteratedScheduleStep_floor`, `iteratedScheduleStep_systemEnergy_le`"
+  (since := "2026-11-30")]
 theorem iteratedScheduleStep_invariants {ι : Type u} [DecidableEq ι] (P : Population ι)
     (f_min : Nat) (sched : List (ι × ι)) (hValid : ValidSchedule P sched)
     (epochs : Nat) (F : ι → Nat) (hFloor : ∀ i, f_min ≤ F i) :
@@ -3940,7 +5875,7 @@ theorem iteratedScheduleStep_invariants {ι : Type u} [DecidableEq ι] (P : Popu
       (∀ i, f_min ≤ iteratedScheduleStep f_min sched epochs F i) ∧
       systemEnergy P (iteratedScheduleStep f_min sched epochs F) ≤ systemEnergy P F :=
   ⟨iteratedScheduleStep_totalMass P f_min sched hValid epochs F,
-    iteratedScheduleStep_floor f_min sched epochs F hFloor,
+    fun i => le_of_min_le (iteratedScheduleStep_floor f_min sched epochs F i) (hFloor i),
     iteratedScheduleStep_systemEnergy_le P f_min sched hValid epochs F⟩
 
 @[deprecated "use `scheduleStep_systemEnergy_lt_or_fixed`" (since := "2026-11-30")]
@@ -3967,16 +5902,16 @@ theorem iteratedScheduleStep_fixed_point_stable {ι : Type u} [DecidableEq ι]
 
 @[deprecated "use `scheduleStep_fixed_iff_balanced`" (since := "2026-11-30")]
 theorem scheduleStep_fixed_point_iff_balanced {ι : Type u} [DecidableEq ι]
-    (P : Population ι) (f_min : Nat) (sched : List (ι × ι)) (hValid : ValidSchedule P sched)
+    (P : Population ι) (f_min : Nat) (sched : List (ι × ι)) (_hValid : ValidSchedule P sched)
     (F : ι → Nat) (hFloor : ∀ i, f_min ≤ F i) :
     IsScheduleFixedPoint f_min sched F ↔ ∀ e ∈ sched, F e.1 ≤ F e.2 + 1 :=
-  scheduleStep_fixed_iff_balanced P f_min sched hValid F hFloor
+  scheduleStep_fixed_iff_balanced f_min sched F (fun e _ => hFloor e.2)
 
 @[deprecated "use `shockStreamStep_floor`" (since := "2026-11-30")]
 theorem shockStreamStep_dignity_invariant {ι : Type u} [DecidableEq ι] (f_min : Nat)
     (events : List (ShockEvent ι)) (F : ι → Nat) (hFloor : ∀ i, f_min ≤ F i) :
     ∀ i, f_min ≤ shockStreamStep f_min events F i :=
-  shockStreamStep_floor f_min events F hFloor
+  fun i => le_of_min_le (shockStreamStep_floor f_min events F i) (hFloor i)
 
 @[deprecated "use `shockStreamStep_eq_scheduleStep_of_healed`" (since := "2026-11-30")]
 theorem shockStreamStep_sanctuary_equivalence {ι : Type u} [DecidableEq ι] (f_min : Nat)
@@ -3984,22 +5919,96 @@ theorem shockStreamStep_sanctuary_equivalence {ι : Type u} [DecidableEq ι] (f_
     (hAllHeal : ∀ ev ∈ events, ev.shock ≤ ev.gamma) :
     shockStreamStep f_min events F =
       scheduleStep f_min (events.map (fun ev => (ev.donor, ev.recipient))) F :=
-  shockStreamStep_eq_scheduleStep_of_healed f_min events F hFloor hAllHeal
+  shockStreamStep_eq_scheduleStep_of_healed f_min events F (fun ev _ => hFloor ev.recipient) hAllHeal
 
-@[deprecated "use `shockStreamStep_totalMass_le`" (since := "2026-11-30")]
+@[deprecated "use `shockStreamStep_totalMass_le`, `totalMass_le_shockStreamStep_add`"
+  (since := "2026-11-30")]
 theorem shockStreamStep_mass_bounds {ι : Type u} [DecidableEq ι] (P : Population ι)
     (f_min : Nat) (events : List (ShockEvent ι)) (F : ι → Nat) (hFloor : ∀ i, f_min ≤ F i)
     (hRoutes : ∀ ev ∈ events, ev.donor ∈ P.agents ∧ ev.recipient ∈ P.agents) :
     totalMass P (shockStreamStep f_min events F) ≤ totalMass P F ∧
       totalMass P F ≤ totalMass P (shockStreamStep f_min events F) + totalNetShock events :=
-  ⟨shockStreamStep_totalMass_le P f_min events F hFloor hRoutes,
-    totalMass_le_shockStreamStep_add P f_min events F hFloor hRoutes⟩
+  ⟨shockStreamStep_totalMass_le P f_min events F (fun i _ => hFloor i) hRoutes,
+    totalMass_le_shockStreamStep_add P f_min events F hRoutes⟩
+
+@[deprecated "use `iteratedScheduleStep_settled`" (since := "2026-12-28")]
+theorem iteratedScheduleStep_converges {ι : Type u} [DecidableEq ι] (P : Population ι) (f_min : Nat)
+    (sched : List (ι × ι)) (hValid : ValidSchedule P sched) (bound : Nat)
+    (F : ι → Nat) (hBound : systemEnergy P F ≤ bound) :
+    ∃ k ≤ bound, IsScheduleFixedPoint f_min sched (iteratedScheduleStep f_min sched k F) :=
+  ⟨bound, Nat.le_refl _, iteratedScheduleStep_settled P f_min sched hValid F
+    (Nat.le_trans (Nat.div_le_self _ _) (Nat.le_trans (excessPotential_le _ _) hBound))⟩
+
+@[deprecated "use `iteratedScheduleStep_settled`" (since := "2026-12-28")]
+theorem iteratedScheduleStep_converges_half {ι : Type u} [DecidableEq ι] (P : Population ι) (f_min : Nat)
+    (sched : List (ι × ι)) (hValid : ValidSchedule P sched)
+    (F : ι → Nat) :
+    ∃ k ≤ systemEnergy P F / 2,
+      IsScheduleFixedPoint f_min sched (iteratedScheduleStep f_min sched k F) :=
+  ⟨_, Nat.le_refl _, iteratedScheduleStep_settled P f_min sched hValid F
+    (half_excessPotential_le _ _)⟩
+
+@[deprecated "use `iteratedScheduleStep_settled`" (since := "2026-12-28")]
+theorem iteratedScheduleStep_converges_excess {ι : Type u} [DecidableEq ι] (P : Population ι) (f_min : Nat)
+    (sched : List (ι × ι)) (hValid : ValidSchedule P sched)
+    (F : ι → Nat) :
+    ∃ k ≤ excessPotential P.agents F / 2,
+      IsScheduleFixedPoint f_min sched (iteratedScheduleStep f_min sched k F) :=
+  ⟨_, Nat.le_refl _, iteratedScheduleStep_settled P f_min sched hValid F (Nat.le_refl _)⟩
+
+@[deprecated "use `iteratedScheduleStep_within_one_of_mean`" (since := "2026-12-28")]
+theorem iteratedScheduleStep_reaches_mean {ι : Type u} [DecidableEq ι] (P : Population ι)
+    (hne : P.agents ≠ []) (f_min : Nat) (sched : List (ι × ι)) (hValid : ValidSchedule P sched)
+    (hC : Complete P.agents sched) (F : ι → Nat) (hFloor : ∀ i, f_min ≤ F i) :
+    ∃ k ≤ excessPotential P.agents F / 2, ∀ i ∈ P.agents,
+      P.agents.length * iteratedScheduleStep f_min sched k F i <
+          totalMass P F + P.agents.length ∧
+        totalMass P F < P.agents.length * iteratedScheduleStep f_min sched k F i +
+          P.agents.length :=
+  have _ := hne
+  ⟨_, Nat.le_refl _, iteratedScheduleStep_within_one_of_mean P f_min sched hValid hC F
+    (length_mul_le_sumOver (fun i _ => hFloor i)) (Nat.le_refl _)⟩
 
 end CosmicCovenant.Network
 
 namespace CosmicCovenant.FFI
 
-@[deprecated "use `guardToolCallSpec_nash`" (since := "2026-11-30")]
+@[deprecated "use `guardToolCallSpec_iff`" (since := "2026-12-28")]
+theorem guardToolCallSpec_nash {W : Type} [MachineWord W]
+    (current_f current_harm impact_delta shock b s p f_min h_max xi_max gamma : W)
+    (hOk : guardToolCallSpec current_f current_harm impact_delta shock b s p f_min h_max
+      xi_max gamma = true) :
+    CosmicCovenant.payoff .Defect .Care
+        (MachineWord.toNat b) (MachineWord.toNat s) (MachineWord.toNat p) ≤
+      CosmicCovenant.payoff .Care .Care
+        (MachineWord.toNat b) (MachineWord.toNat s) (MachineWord.toNat p) :=
+  CosmicCovenant.care_payoff_ge ((guardToolCallSpec_iff _ _ _ _ _ _ _ _ _ _ _).1 hOk).2.2.2.1 .Care
+
+@[deprecated "use `guardToolCallSpec_iff`" (since := "2026-12-28")]
+theorem ccpGuardToolCall_nash
+    (current_f current_harm impact_delta shock b s p f_min h_max xi_max gamma : USize)
+    (hOk : ccpGuardToolCall current_f current_harm impact_delta shock b s p f_min h_max
+      xi_max gamma = true) :
+    CosmicCovenant.payoff .Defect .Care b.toNat s.toNat p.toNat ≤
+      CosmicCovenant.payoff .Care .Care b.toNat s.toNat p.toNat :=
+  CosmicCovenant.care_payoff_ge ((guardToolCallSpec_iff _ _ _ _ _ _ _ _ _ _ _).1 hOk).2.2.2.1 .Care
+
+@[deprecated "use `routeShockStep_toNat`" (since := "2026-12-28")]
+theorem routeAidSpec_eq_mutualAidStep {W : Type} [MachineWord W] {ι : Type u} [DecidableEq ι]
+    (u v : ι) (hNe : u ≠ v) (F : ι → W) (shock f_min gamma : W)
+    (hFloor : ∀ i, MachineWord.toNat f_min ≤ MachineWord.toNat (F i))
+    (hHeal : MachineWord.toNat shock ≤ MachineWord.toNat gamma) :
+    MachineWord.toNat (routeAidSpec (F u) (F v) shock f_min gamma) =
+      CosmicCovenant.Network.mutualAidStep
+        (MachineWord.toNat f_min) (fun i => MachineWord.toNat (F i)) u v v := by
+  have h := congrFun (routeShockStep_toNat f_min shock gamma F hNe) v
+  rw [CosmicCovenant.Network.mutualAidShockStep_eq_of_healed _ _ _
+    (fun i => MachineWord.toNat (F i)) u v (hFloor v) hHeal] at h
+  rw [← h]
+  unfold routeShockStep
+  rw [if_neg' (fun e => hNe e.symm), if_pos' rfl]
+
+@[deprecated "use `guardToolCallSpec_iff`" (since := "2026-11-30")]
 theorem guardToolCallSpec_implies_core_nash {W : Type} [MachineWord W]
     (current_f current_harm impact_delta shock b s p f_min h_max xi_max gamma : W)
     (hOk : guardToolCallSpec current_f current_harm impact_delta shock b s p f_min h_max
@@ -4008,7 +6017,7 @@ theorem guardToolCallSpec_implies_core_nash {W : Type} [MachineWord W]
         (MachineWord.toNat b) (MachineWord.toNat s) (MachineWord.toNat p) ≤
       CosmicCovenant.payoff .Care .Care
         (MachineWord.toNat b) (MachineWord.toNat s) (MachineWord.toNat p) :=
-  guardToolCallSpec_nash _ _ _ _ _ _ _ _ _ _ _ hOk
+  CosmicCovenant.care_payoff_ge ((guardToolCallSpec_iff _ _ _ _ _ _ _ _ _ _ _).1 hOk).2.2.2.1 .Care
 
 @[deprecated "use `routeAidSpec_floor`" (since := "2026-11-30")]
 theorem routeAidSpec_dignity_floor {W : Type} [MachineWord W]
@@ -4027,7 +6036,8 @@ theorem ffi_sanctuary_pair_conservation {W : Type} [MachineWord W]
       MachineWord.toNat donor_f + MachineWord.toNat recipient_f :=
   routeAid_pair_total donor_f recipient_f shock f_min gamma hRecFloor hHeal
 
-@[deprecated "use `routeAidSpec_eq_mutualAidStep`" (since := "2026-11-30")]
+@[deprecated "use `routeAidSpec_floor`, `routeShockStep_toNat`"
+  (since := "2026-11-30")]
 theorem ffi_guarded_sanctuary_aid_preserves_floor {W : Type} [MachineWord W]
     {ι : Type u} [DecidableEq ι]
     (u v : ι) (hNe : u ≠ v) (F : ι → W) (shock f_min gamma : W)
@@ -4036,9 +6046,14 @@ theorem ffi_guarded_sanctuary_aid_preserves_floor {W : Type} [MachineWord W]
     MachineWord.toNat f_min ≤ MachineWord.toNat (routeAidSpec (F u) (F v) shock f_min gamma) ∧
       MachineWord.toNat (routeAidSpec (F u) (F v) shock f_min gamma) =
         CosmicCovenant.Network.mutualAidStep
-          (MachineWord.toNat f_min) (fun i => MachineWord.toNat (F i)) u v v :=
-  ⟨routeAidSpec_floor _ _ _ _ _,
-    routeAidSpec_eq_mutualAidStep u v hNe F shock f_min gamma hFloor hHeal⟩
+          (MachineWord.toNat f_min) (fun i => MachineWord.toNat (F i)) u v v := by
+  refine ⟨routeAidSpec_floor _ _ _ _ _, ?_⟩
+  have h := congrFun (routeShockStep_toNat f_min shock gamma F hNe) v
+  rw [CosmicCovenant.Network.mutualAidShockStep_eq_of_healed _ _ _
+    (fun i => MachineWord.toNat (F i)) u v (hFloor v) hHeal] at h
+  rw [← h]
+  unfold routeShockStep
+  rw [if_neg' (fun e => hNe e.symm), if_pos' rfl]
 
 @[deprecated "use `ccpRouteAid_pair_total`" (since := "2026-11-30")]
 theorem ccp_pair_conservation (donor_f recipient_f shock f_min gamma : USize)
@@ -4048,14 +6063,14 @@ theorem ccp_pair_conservation (donor_f recipient_f shock f_min gamma : USize)
       donor_f.toNat + recipient_f.toNat :=
   ccpRouteAid_pair_total donor_f recipient_f shock f_min gamma hRecFloor hHeal
 
-@[deprecated "use `ccpGuardToolCall_nash`" (since := "2026-11-30")]
+@[deprecated "use `guardToolCallSpec_iff`" (since := "2026-11-30")]
 theorem ccpGuardToolCall_sound
     (current_f current_harm impact_delta shock b s p f_min h_max xi_max gamma : USize)
     (hOk : ccpGuardToolCall current_f current_harm impact_delta shock b s p f_min h_max
       xi_max gamma = true) :
     CosmicCovenant.payoff .Defect .Care b.toNat s.toNat p.toNat ≤
       CosmicCovenant.payoff .Care .Care b.toNat s.toNat p.toNat :=
-  ccpGuardToolCall_nash _ _ _ _ _ _ _ _ _ _ _ hOk
+  CosmicCovenant.care_payoff_ge ((guardToolCallSpec_iff _ _ _ _ _ _ _ _ _ _ _).1 hOk).2.2.2.1 .Care
 
 end CosmicCovenant.FFI
 
@@ -4064,19 +6079,19 @@ end CosmicCovenant.FFI
 -- ============================================================================
 
 /-!
-# Positional numerals as written by people and machines
+# Positional numerals
 
-`toDigits b n` writes `n` in base `b` **most significant digit first, without leading zeros**
-(`[0]` for zero) — the way a person writes a decimal number (`b = 10`) or a machine prints a
-binary word (`b = 2`). `ofDigits b ds` reads such a list back by Horner's rule
-`((d₀·b + d₁)·b + d₂)…`.
+For a base `b ≥ 2`, `toDigits b n` writes `n` in base `b`, most significant digit first and without
+leading zeros (`[0]` for zero), the way people write numbers in base 10. `ofDigits b ds` reads a
+digit string back by Horner's rule `((d₀·b + d₁)·b + d₂)…`.
 
-* `ofDigits_toDigits`: reading back what was written returns the number (`b ≥ 2`).
-* `toDigits_lt`: every digit is below the base.
+* `ofDigits_toDigits`: reading back what was written returns the number.
+* `toDigits_lt`, `toDigits_head`, `toDigits_zero`: every digit is below the base, the first digit of
+  a positive number is not `0`, and zero is written `[0]`.
 * `ofDigits_cons`: positional expansion `d·b^k + rest`.
-* `ofDigits_lt`: `k` digits below `b` encode a number below `b^k`.
-* Specialisations: decimal (`b = 10`) and binary (`b = 2`); the same number has a decimal and a
-  binary numeral that both read back to it (`decimal_eq_binary`).
+* `ofDigits_lt`: `k` digits below `b` denote a number below `b^k`.
+* `last_digits`: the last `K` digits of `n` denote `n mod b^K`.
+* `decimal` and `binary` are the cases `b = 10` and `b = 2`.
 -/
 
 namespace CosmicCovenant.Numerals
@@ -4090,13 +6105,13 @@ def toDigitsAux (b : Nat) : Nat → Nat → List Nat
   | 0, _ => []
   | fuel + 1, n => if n < b then [n] else toDigitsAux b fuel (n / b) ++ [n % b]
 
-/-- Digits of `n` in base `b`, most significant first, without leading zeros. -/
+/-- Digits of `n` in base `b ≥ 2`, most significant first, without leading zeros. -/
 def toDigits (b n : Nat) : List Nat := toDigitsAux b (n + 1) n
 
-/-- Decimal numeral of `n` (human notation). -/
+/-- Decimal numeral of `n`. -/
 abbrev decimal (n : Nat) : List Nat := toDigits 10 n
 
-/-- Binary numeral of `n` (machine notation). -/
+/-- Binary numeral of `n`. -/
 abbrev binary (n : Nat) : List Nat := toDigits 2 n
 
 theorem foldl_horner (b : Nat) : ∀ (ds : List Nat) (acc : Nat),
@@ -4116,14 +6131,20 @@ theorem ofDigits_cons (b d : Nat) (ds : List Nat) :
   show ds.foldl (fun a d => a * b + d) (0 * b + d) = _
   rw [foldl_horner, Nat.zero_mul, Nat.zero_add]
 
+theorem ofDigits_nil (b : Nat) : ofDigits b [] = 0 := rfl
+
+theorem ofDigits_append (b : Nat) (xs ys : List Nat) :
+    ofDigits b (xs ++ ys) = ofDigits b xs * b ^ ys.length + ofDigits b ys := by
+  unfold ofDigits
+  rw [List.foldl_append, foldl_horner]
+  rfl
+
 /-- Appending a digit multiplies by the base and adds the digit. -/
 theorem ofDigits_append_digit (b : Nat) (ds : List Nat) (d : Nat) :
     ofDigits b (ds ++ [d]) = ofDigits b ds * b + d := by
   unfold ofDigits
   rw [List.foldl_append]
   rfl
-
-theorem ofDigits_nil (b : Nat) : ofDigits b [] = 0 := rfl
 
 /-- `k` digits below `b` encode a number below `b ^ k`. -/
 theorem ofDigits_lt (b : Nat) : ∀ ds : List Nat, (∀ d ∈ ds, d < b) →
@@ -4165,6 +6186,22 @@ theorem toDigitsAux_spec (b : Nat) (hb : 2 ≤ b) : ∀ (fuel n : Nat), n < fuel
             · exact Nat.mod_lt _ (by omega)
             · exact nomatch h''
 
+theorem toDigitsAux_head (b : Nat) (hb : 2 ≤ b) : ∀ (fuel n : Nat), n < fuel → 0 < n →
+    ∃ d ds, toDigitsAux b fuel n = d :: ds ∧ 0 < d
+  | 0, _, h, _ => absurd h (Nat.not_lt_zero _)
+  | fuel + 1, n, h, hn => by
+      unfold toDigitsAux
+      by_cases hlt : n < b
+      · rw [if_pos' hlt]
+        exact ⟨n, [], rfl, hn⟩
+      · rw [if_neg' hlt]
+        have hdiv : n / b < fuel := by
+          have : n / b < n := Nat.div_lt_self hn hb
+          omega
+        have hpos : 0 < n / b := (Nat.le_div_iff_mul_le (by omega)).mpr (by omega)
+        obtain ⟨d, ds, e, hd⟩ := toDigitsAux_head b hb fuel (n / b) hdiv hpos
+        exact ⟨d, ds ++ [n % b], by rw [e]; rfl, hd⟩
+
 /-- **Roundtrip.** Reading back the base-`b` numeral of `n` gives `n` (any base `b ≥ 2`). -/
 theorem ofDigits_toDigits (b n : Nat) (hb : 2 ≤ b) : ofDigits b (toDigits b n) = n :=
   (toDigitsAux_spec b hb (n + 1) n (Nat.lt_succ_self n)).1
@@ -4173,11 +6210,40 @@ theorem ofDigits_toDigits (b n : Nat) (hb : 2 ≤ b) : ofDigits b (toDigits b n)
 theorem toDigits_lt (b n : Nat) (hb : 2 ≤ b) : ∀ d ∈ toDigits b n, d < b :=
   (toDigitsAux_spec b hb (n + 1) n (Nat.lt_succ_self n)).2
 
+/-- **No leading zeros.** The numeral of a positive number starts with a positive digit. -/
+theorem toDigits_head (b n : Nat) (hb : 2 ≤ b) (hn : 0 < n) :
+    ∃ d ds, toDigits b n = d :: ds ∧ 0 < d :=
+  toDigitsAux_head b hb (n + 1) n (Nat.lt_succ_self n) hn
+
+/-- Zero is written `[0]`. -/
+theorem toDigits_zero {b : Nat} (hb : 0 < b) : toDigits b 0 = [0] := by
+  show (if 0 < b then [0] else toDigitsAux b 0 (0 / b) ++ [0 % b]) = [0]
+  exact if_pos' hb
+
 /-- A number is below `b ^ (number of its digits)`. -/
 theorem lt_pow_length (b n : Nat) (hb : 2 ≤ b) : n < b ^ (toDigits b n).length := by
   have h := ofDigits_lt b (toDigits b n) (toDigits_lt b n hb)
   rw [ofDigits_toDigits b n hb] at h
   exact h
+
+theorem ofDigits_last {b : Nat} (hb : 0 < b) {ds : List Nat} (hv : ∀ d ∈ ds, d < b) (K : Nat) :
+    ofDigits b (ds.drop (ds.length - K)) = ofDigits b ds % b ^ K := by
+  have hlt := ofDigits_lt b (ds.drop (ds.length - K)) (fun d hd => hv d (List.mem_of_mem_drop hd))
+  have e := ofDigits_append b (ds.take (ds.length - K)) (ds.drop (ds.length - K))
+  rw [List.take_append_drop] at e
+  rw [List.length_drop] at hlt e
+  rcases Nat.le_total K ds.length with h | h
+  · rw [Nat.sub_sub_self h] at hlt e
+    rw [e, Nat.mul_comm, Nat.mul_add_mod, Nat.mod_eq_of_lt hlt]
+  · rw [Nat.sub_eq_zero_of_le h, List.drop_zero, Nat.sub_zero] at hlt
+    rw [Nat.sub_eq_zero_of_le h, List.drop_zero]
+    exact (Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le hlt (Nat.pow_le_pow_right hb h))).symm
+
+/-- **The last `K` digits** of the base-`b` numeral of `n` denote `n mod b^K`. -/
+theorem last_digits (b n K : Nat) (hb : 2 ≤ b) :
+    ofDigits b ((toDigits b n).drop ((toDigits b n).length - K)) = n % b ^ K := by
+  rw [ofDigits_last (Nat.lt_of_lt_of_le (by decide) hb) (toDigits_lt b n hb),
+    ofDigits_toDigits b n hb]
 
 /-- Decimal roundtrip. -/
 theorem ofDigits_decimal (n : Nat) : ofDigits 10 (decimal n) = n :=
@@ -4203,12 +6269,6 @@ theorem decimal_eq_binary (n : Nat) : ofDigits 10 (decimal n) = ofDigits 2 (bina
 theorem lt_two_pow_binary_length (n : Nat) : n < 2 ^ (binary n).length :=
   lt_pow_length 2 n (by decide)
 
-/-- Fixed-width registers (least significant digit first, `Abstract.Digits`) and human
-    numerals denote the same value: the register value is the numeral's value mod `R ^ K`. -/
-theorem valueOf_digitsOf_ofDigits (R K : Nat) [NeZero R] (hR : 2 ≤ R) (n : Nat) :
-    Abstract.valueOf R (Abstract.digitsOf R K n) = ofDigits R (toDigits R n) % R ^ K := by
-  rw [Abstract.valueOf_digitsOf, ofDigits_toDigits R n hR]
-
 end CosmicCovenant.Numerals
 
 -- ============================================================================
@@ -4216,23 +6276,24 @@ end CosmicCovenant.Numerals
 -- ============================================================================
 
 /-!
-# Column arithmetic: pencil and paper in base 10, circuits in base 2
+# Column arithmetic
 
-The protocol's arithmetic — addition, truncated subtraction, comparison, halving, `halfGap`
-and the transfer `min (x ∸ c) (halfGap x y)` — done digit by digit, the way a person does it in
-base 10 and the way a ripple-carry circuit does it in base 2. Every algorithm is proved correct
-in **every** base `b ≥ 2`, so the two readings are literally the same theorems.
+Addition, truncated subtraction, comparison, halving, the half gap and the transfer
+`min (x ∸ c) (halfGap x y)`, worked out digit by digit. In base 10 the steps are the ones taught at
+school. Each method is proved correct in every base at once, so base 2 is not a separate case.
 
-* `addColumns` — column addition with carries: `Z + bⁿ·carry = c + X + Y`.
-* `subColumns` — column subtraction with borrows: `Z + Y + br = X + bⁿ·borrow`; the borrow-out
-  is the comparison `X < Y` (how a machine compares: subtract and read the borrow flag), and
-  the fixed-width result is the wrap-around difference `(bⁿ − Y + X) mod bⁿ`
-  (ten's complement in base 10, two's complement in base 2).
-* `shortDiv` — short division, most significant digit first: `Q·m + r = N`. In base 2,
-  halving is dropping the last bit (`shortDiv_binary`).
-* `add`, `tsub`, `lt`, `halve`, `halfGap`, `transfer` — numerals as written (most significant
-  digit first), each proved equal to its `ℕ` meaning.
-* `fullAdder` — the base-2 column as a Boolean gate.
+* `addColumns`: column addition with carries, `Z + bⁿ·carry = c + X + Y`.
+* `subColumns`: column subtraction with borrows, `Z + Y + br = X + bⁿ·borrow`. The borrow out of
+  the last column is `1` exactly when `X < Y`, and the `n` digits written denote
+  `(bⁿ − Y + X) mod bⁿ`: ten's complement in base 10, two's complement in base 2.
+* `shortDiv`: short division, most significant digit first, `Q·m + r = N`. In base 2, halving moves
+  every bit one place right (`shortDiv_binary`).
+* `add`, `tsub`, `lt`, `halve`, `minNum`, `halfGap`, `transfer`: the same on numerals as written,
+  most significant digit first. The result is a digit string with the right value, not always the
+  shortest one: zero may come out as `[]` or `[0, 0]`, and leading zeros are kept.
+* In base 2 the columns of addition are a chain of full adders and those of subtraction a chain of
+  full subtractors (`addColumns_two`, `subColumns_two`), with `fullAdder` and `fullSubtractor` given
+  as Boolean formulas.
 
 Internally columns are processed least significant first (`valueLE`); `ofDigits` reads the
 written order, and `ofDigits_eq_valueLE_reverse` connects the two.
@@ -4290,38 +6351,31 @@ theorem valueLE_lt {b : Nat} {ds : List Nat} (h : Valid b ds) : valueLE b ds < b
   have := ofDigits_lt b ds.reverse (fun d hd => h d (List.mem_reverse.mp hd))
   rwa [List.length_reverse, ← valueLE_eq_ofDigits_reverse] at this
 
-/-- Reversing keeps the digits valid. -/
 theorem valid_reverse {b : Nat} {ds : List Nat} (h : Valid b ds) : Valid b ds.reverse :=
   fun d hd => h d (List.mem_reverse.mp hd)
 
-/-- The units digit (or `0` if none) is a valid digit. -/
 theorem headD_lt {b : Nat} (hb : 0 < b) : ∀ {xs : List Nat}, Valid b xs → xs.headD 0 < b
   | [], _ => hb
   | x :: _, h => h x (List.mem_cons.mpr (Or.inl rfl))
 
-/-- Dropping the units column keeps the digits valid. -/
 theorem valid_tail {b : Nat} : ∀ {xs : List Nat}, Valid b xs → Valid b xs.tail
   | [], _ => fun _ hd => nomatch hd
   | _ :: _, h => fun d hd => h d (List.mem_cons.mpr (Or.inr hd))
 
-/-- Dropping a column shortens by one. -/
 theorem length_tail_le {xs : List Nat} {n : Nat} (h : xs.length ≤ n + 1) : xs.tail.length ≤ n := by
   cases xs with
   | nil => exact Nat.zero_le n
   | cons _ t => exact Nat.le_of_succ_le_succ h
 
-/-- A string of length `0` is empty. -/
 theorem eq_nil_of_length_le_zero {xs : List Nat} (h : xs.length ≤ 0) : xs = [] := by
   cases xs with
   | nil => rfl
   | cons _ t => exact absurd h (Nat.not_succ_le_zero t.length)
 
-/-- Scale an equation by `b`, distributing over the sums. -/
 theorem scale {A B k C D : Nat} (b : Nat) (h : A + B + k = C + D) :
     b * A + b * B + b * k = b * C + b * D := by
   rw [← Nat.mul_add, ← Nat.mul_add, ← Nat.mul_add, h]
 
-/-- Scale an equation by `b`, distributing over the sums (second shape). -/
 theorem scale' {A B C D E : Nat} (b : Nat) (h : A + B = C + D + E) :
     b * A + b * B = b * C + b * D + b * E := by
   rw [← Nat.mul_add, ← Nat.mul_add, ← Nat.mul_add, h]
@@ -4472,7 +6526,6 @@ theorem subColumns_valid (b : Nat) (hb : 0 < b) : ∀ (n br : Nat) (xs ys : List
         · rw [h]; omega
         · exact subColumns_valid b hb n 1 xs.tail ys.tail (valid_tail hx) d h
 
-/-- A number at most `1` is `0` or `1`. -/
 theorem zero_or_one {x : Nat} (h : x ≤ 1) : x = 0 ∨ x = 1 :=
   match x, h with
   | 0, _ => Or.inl rfl
@@ -4500,8 +6553,8 @@ theorem subColumns_borrow_iff (hb : 0 < b) (hx : xs.length ≤ n) (hy : ys.lengt
     rw [h]
     exact ⟨fun _ => by omega, fun _ => rfl⟩
 
-/-- **Wrap-around difference**: `n` columns of subtraction compute `(bⁿ − Y + X) mod bⁿ` —
-    ten's complement in base 10, two's complement in base 2. -/
+/-- **Wrap-around difference**: `n` columns of subtraction write the digits of
+    `(bⁿ − Y + X) mod bⁿ`, the ten's complement in base 10 and the two's complement in base 2. -/
 theorem subColumns_wrap (hb : 0 < b) (hx : xs.length ≤ n) (hy : ys.length ≤ n)
     (vx : Valid b xs) (vy : Valid b ys) :
     valueLE b (subColumns b n 0 xs ys).1 = (b ^ n - valueLE b ys + valueLE b xs) % b ^ n := by
@@ -4616,16 +6669,16 @@ def lastOr : List Nat → Nat → Nat
 /-- **Halving in binary is a right shift**: the quotient is the bit string shifted one place
     right (the incoming remainder entering on the left) and the remainder is the bit that falls
     out. -/
-theorem shortDiv_binary : ∀ (r : Nat) (ds : List Nat), r < 2 → Valid 2 ds →
+theorem shortDiv_binary : ∀ (r : Nat) (ds : List Nat), Valid 2 ds →
     shortDiv 2 2 r ds = (shiftIn r ds, lastOr ds r)
-  | _, [], _, _ => rfl
-  | r, d :: ds, _, hv => by
+  | _, [], _ => rfl
+  | r, d :: ds, hv => by
       have hd : d < 2 := hv d (List.mem_cons.mpr (Or.inl rfl))
       have e1 : (r * 2 + d) / 2 = r := by omega
       have e2 : (r * 2 + d) % 2 = d := by omega
       show (((r * 2 + d) / 2) :: (shortDiv 2 2 ((r * 2 + d) % 2) ds).1,
           (shortDiv 2 2 ((r * 2 + d) % 2) ds).2) = (r :: shiftIn d ds, lastOr ds d)
-      rw [e1, e2, shortDiv_binary d ds hd (fun x hx => hv x (List.mem_cons.mpr (Or.inr hx)))]
+      rw [e1, e2, shortDiv_binary d ds (fun x hx => hv x (List.mem_cons.mpr (Or.inr hx)))]
 
 /-! ## Numerals as written -/
 
@@ -4635,7 +6688,7 @@ def add (b : Nat) (xs ys : List Nat) : List Nat :=
   if r.2 = 0 then r.1.reverse else (r.1 ++ [r.2]).reverse
 
 /-- Truncated subtraction `X ∸ Y` of written numerals: subtract by columns; a borrow-out
-    means `X < Y`, and the answer is `0`. -/
+    means `X < Y`, and the answer is `0`, written `[]`. -/
 def tsub (b : Nat) (xs ys : List Nat) : List Nat :=
   let r := subColumns b (max xs.length ys.length) 0 xs.reverse ys.reverse
   if r.2 = 0 then r.1.reverse else []
@@ -4650,12 +6703,11 @@ def halve (b : Nat) (xs : List Nat) : List Nat := (shortDiv b 2 0 xs).1
 /-- The smaller of two written numerals. -/
 def minNum (b : Nat) (xs ys : List Nat) : List Nat := if lt b ys xs then ys else xs
 
-/-- `halfGap` by hand: subtract, compare the difference with `2`, halve. -/
-def halfGap (b : Nat) (xs ys : List Nat) : List Nat :=
-  let d := tsub b xs ys
-  if lt b d (toDigits b 2) then [] else halve b d
+/-- The half gap by hand: subtract, then halve. -/
+def halfGap (b : Nat) (xs ys : List Nat) : List Nat := halve b (tsub b xs ys)
 
-/-- The protocol transfer `min (X ∸ C) (halfGap X Y)` by hand. -/
+/-- The transfer `min (X ∸ C) (halfGap X Y)` by hand: two subtractions, one halving, one
+    comparison. -/
 def transfer (b : Nat) (xs ys cs : List Nat) : List Nat :=
   minNum b (tsub b xs cs) (halfGap b xs ys)
 
@@ -4767,67 +6819,102 @@ theorem minNum_valid (vx : Valid b xs) (vy : Valid b ys) : Valid b (minNum b xs 
   · exact vy
   · exact vx
 
-private theorem gap_lt_two {X Y : Nat} (h : X - Y < 2) : ¬(Y + 2 ≤ X) := by omega
-
-private theorem gap_not_lt_two {X Y : Nat} (h : ¬X - Y < 2) : Y + 2 ≤ X := by omega
-
-/-- **`halfGap` by hand** equals `halfGap` of the written values, in every base `b ≥ 2`. -/
-theorem ofDigits_halfGap (hb : 2 ≤ b) (vx : Valid b xs) (vy : Valid b ys) :
+/-- **The half gap by hand** has the value of `Abstract.halfGap`, in every base. -/
+theorem ofDigits_halfGap (hb : 0 < b) (vx : Valid b xs) (vy : Valid b ys) :
     ofDigits b (halfGap b xs ys) = Abstract.halfGap (ofDigits b xs) (ofDigits b ys) := by
-  have hd := ofDigits_tsub (Nat.lt_of_lt_of_le (by decide) hb) vx vy
-  have vd := tsub_valid (ys := ys) (Nat.lt_of_lt_of_le (by decide) hb) vx
-  have h2 := lt_iff (Nat.lt_of_lt_of_le (by decide) hb) vd (toDigits_lt b 2 hb)
-  rw [ofDigits_toDigits b 2 hb, hd] at h2
-  unfold halfGap Abstract.halfGap
-  dsimp only
-  split
-  · rename_i hc
-    rw [if_neg' (gap_lt_two (h2.mp hc))]
-    rfl
-  · rename_i hc
-    rw [if_pos' (gap_not_lt_two fun hlt => hc (h2.mpr hlt)), ofDigits_halve, hd]
-
-/-- `halfGap` by hand writes a valid numeral. -/
-theorem halfGap_valid (hb : 2 ≤ b) (vx : Valid b xs) : Valid b (halfGap b xs ys) := by
   unfold halfGap
-  dsimp only
-  split
-  · exact fun _ hd => nomatch hd
-  · exact halve_valid (tsub_valid (by omega) vx)
+  rw [ofDigits_halve, ofDigits_tsub hb vx vy, Abstract.halfGap_eq]
 
-/-- **The transfer by hand** equals `min (X ∸ C) (halfGap X Y)`, in every base `b ≥ 2`. -/
-theorem ofDigits_transfer (hb : 2 ≤ b) {cs : List Nat} (vx : Valid b xs) (vy : Valid b ys)
+/-- The half gap by hand writes a valid numeral. -/
+theorem halfGap_valid (hb : 0 < b) (vx : Valid b xs) : Valid b (halfGap b xs ys) :=
+  halve_valid (tsub_valid hb vx)
+
+/-- **The transfer by hand** has the value `min (X ∸ C) (halfGap X Y)`, in every base. -/
+theorem ofDigits_transfer (hb : 0 < b) {cs : List Nat} (vx : Valid b xs) (vy : Valid b ys)
     (vc : Valid b cs) :
     ofDigits b (transfer b xs ys cs) =
       min (ofDigits b xs - ofDigits b cs) (Abstract.halfGap (ofDigits b xs) (ofDigits b ys)) := by
-  have hb0 : 0 < b := by omega
   unfold transfer
-  rw [ofDigits_minNum hb0 (tsub_valid hb0 vx) (halfGap_valid hb vx), ofDigits_tsub hb0 vx vc,
+  rw [ofDigits_minNum hb (tsub_valid hb vx) (halfGap_valid hb vx), ofDigits_tsub hb vx vc,
     ofDigits_halfGap hb vx vy]
-
-/-- The transfer is the protocol's `shiftAmount` on the written values. -/
-theorem ofDigits_transfer_eq_shiftAmount (hb : 2 ≤ b) {cs : List Nat} (vx : Valid b xs)
-    (vy : Valid b ys) (vc : Valid b cs) :
-    ofDigits b (transfer b xs ys cs) =
-      Abstract.shiftAmount (ofDigits b cs) (fun i : Bool => if i then ofDigits b xs else ofDigits b ys)
-        true false := by
-  rw [ofDigits_transfer hb vx vy vc]
-  rfl
 
 end Written
 
-/-! ## The binary column as a gate -/
+/-! ## Base 2: chains of full adders and full subtractors -/
 
-/-- A full adder: sum bit `x ⊕ y ⊕ c`, carry bit `xy ∨ c(x ⊕ y)`. -/
+/-- A full adder: sum `x ⊕ y ⊕ c`, carry `xy ∨ c(x ⊕ y)`. -/
 def fullAdder (x y c : Bool) : Bool × Bool :=
   (xor (xor x y) c, (x && y) || (c && xor x y))
 
-/-- **The base-2 column is a full adder**: column digit and carry of `x + y + c` are the gate's
-    sum and carry bits. -/
-theorem column_eq_fullAdder : ∀ x y c : Bool,
+/-- A full subtractor for `x − y − b`: difference `x ⊕ y ⊕ b`, borrow `(¬x)y ∨ b¬(x ⊕ y)`. -/
+def fullSubtractor (x y b : Bool) : Bool × Bool :=
+  (xor (xor x y) b, (!x && y) || (b && !xor x y))
+
+/-- `n` copies of a one-column gate, units column first: the second output of each copy is the third
+    input of the next. A missing bit counts as `false`. -/
+def ripple (gate : Bool → Bool → Bool → Bool × Bool) :
+    Nat → Bool → List Bool → List Bool → List Bool × Bool
+  | 0, c, _, _ => ([], c)
+  | n + 1, c, xs, ys =>
+      let g := gate (xs.headD false) (ys.headD false) c
+      let r := ripple gate n g.2 xs.tail ys.tail
+      (g.1 :: r.1, r.2)
+
+private theorem headD_bits (xs : List Bool) :
+    (xs.map Bool.toNat).headD 0 = (xs.headD false).toNat := by
+  cases xs <;> rfl
+
+private theorem tail_bits (xs : List Bool) : (xs.map Bool.toNat).tail = xs.tail.map Bool.toNat := by
+  cases xs <;> rfl
+
+private theorem column_add : ∀ x y c : Bool,
     (x.toNat + y.toNat + c.toNat) % 2 = (fullAdder x y c).1.toNat ∧
       (x.toNat + y.toNat + c.toNat) / 2 = (fullAdder x y c).2.toNat := by
   decide
+
+private theorem column_sub : ∀ x y b : Bool,
+    (y.toNat + b.toNat ≤ x.toNat → x.toNat - y.toNat - b.toNat = (fullSubtractor x y b).1.toNat ∧
+      0 = (fullSubtractor x y b).2.toNat) ∧
+    (¬y.toNat + b.toNat ≤ x.toNat →
+      x.toNat + 2 - y.toNat - b.toNat = (fullSubtractor x y b).1.toNat ∧
+        1 = (fullSubtractor x y b).2.toNat) := by
+  decide
+
+/-- **Ripple-carry addition**: in base 2, `n` columns of addition are a chain of `n` full adders. -/
+theorem addColumns_two : ∀ (n : Nat) (c : Bool) (xs ys : List Bool),
+    addColumns 2 n c.toNat (xs.map Bool.toNat) (ys.map Bool.toNat) =
+      ((ripple fullAdder n c xs ys).1.map Bool.toNat, (ripple fullAdder n c xs ys).2.toNat)
+  | 0, _, _, _ => rfl
+  | n + 1, c, xs, ys => by
+      obtain ⟨h1, h2⟩ := column_add (xs.headD false) (ys.headD false) c
+      unfold addColumns
+      dsimp only
+      rw [headD_bits, headD_bits, tail_bits, tail_bits, h1, h2, addColumns_two n]
+      rfl
+
+/-- **Ripple-borrow subtraction**: in base 2, `n` columns of subtraction are a chain of `n` full
+    subtractors. -/
+theorem subColumns_two : ∀ (n : Nat) (b : Bool) (xs ys : List Bool),
+    subColumns 2 n b.toNat (xs.map Bool.toNat) (ys.map Bool.toNat) =
+      ((ripple fullSubtractor n b xs ys).1.map Bool.toNat,
+        (ripple fullSubtractor n b xs ys).2.toNat)
+  | 0, _, _, _ => rfl
+  | n + 1, b, xs, ys => by
+      have ih := subColumns_two n (fullSubtractor (xs.headD false) (ys.headD false) b).2
+        xs.tail ys.tail
+      obtain ⟨h0, h1⟩ := column_sub (xs.headD false) (ys.headD false) b
+      unfold subColumns
+      dsimp only
+      rw [headD_bits, headD_bits, tail_bits, tail_bits]
+      split
+      · rename_i hc
+        rw [← (h0 hc).2] at ih
+        rw [(h0 hc).1, ih]
+        rfl
+      · rename_i hc
+        rw [← (h1 hc).2] at ih
+        rw [(h1 hc).1, ih]
+        rfl
 
 end CosmicCovenant.Columns
 
@@ -4838,21 +6925,31 @@ end CosmicCovenant.Columns
 /-!
 # Machine arithmetic on `w`-bit registers
 
-The dynamics written with register operations only — subtraction, addition, comparison and a
-one-bit right shift on `BitVec w` — exactly as `c/ccp.c` computes them. Every operation is
-proved equal to its `ℕ` counterpart for **every** width `w`, so no register ever wraps around.
+The arithmetic of `c/ccp.c`, transcribed by hand into Lean functions on `BitVec w`: truncated
+subtraction, minimum, maximum, the half gap (halving is a one-bit right shift here and `/ 2` in C),
+the two pair updates and the guard. For every width `w`, each of them gives the value of its `ℕ`
+formula.
 
-* Primitives: wrap-around laws, truncated subtraction `tsub`, halving `halve = (· >>> 1)`,
-  `bmin`, `bmax`, and the overflow test `addFits x y ↔ x + y < 2^w`.
-* `halfGapBV`, `shiftAmountBV`, `effectiveTransferBV`, `routeAidBV`, `routeAidDonorBV`,
-  `guardBV`: bit-level versions of the protocol arithmetic, equal to the `ℕ` specifications.
-* Bridges: for `UInt64`, `UInt32` and `USize` the specifications *are* these bit-level
-  programs; in particular the C entry points `ccpRouteAid`, `ccpRouteAidDonor`.
-* Register states: `guardedShiftBV`, `sweepBV` read through `toNat` are exactly the abstract
-  `guardedShift`, `sweep` — for every state, with no lower-bound hypothesis.
-* Wrap-around identities: reading numbers into registers (`reg w n = n mod 2^w`) respects `+`,
-  `×` and non-borrowing `−`, so the library's *equations* hold verbatim in `w`-bit arithmetic
-  even when intermediate values overflow; a wrap-around checksum of all registers is conserved.
+Lean does not read the C file. `difftest` compares the compiled C with the `ℕ` specifications on
+sampled inputs. CBMC compares the C text, for all 64-bit inputs, with a copy of the specifications
+written by hand in C, and checks that no `+` or `-` in it wraps around. The theorems below are about
+results, not about the steps in between.
+
+* **Machine words.** For every type of machine word the specifications `routeAidSpec`,
+  `routeAidDonorSpec` and `guardToolCallSpec`, read as bits, are these register programs. `BitVec w`
+  is made a machine word here, so the results of `Protocol.FFI` hold for registers of any width.
+* **States.** `guardedShiftBV` and `sweepBV` move units between the registers of a state. Read as
+  numbers they are `guardedShift` and `sweep`, for every state. They are not the pair updates run in
+  a loop: `routeAidBV` also lifts a recipient that is below the floor up to it, which adds units.
+  Registers holding `12` and `0`, with floor `10`, become `10` and `2` under `sweepBV` but `10` and
+  `10` under the pair updates. If every register starts at or above the floor, the two agree
+  (`toBits_routeSweep`).
+* **Equations.** Registers with `+`, `−`, `×` are the integers modulo `2^w`, so polynomial
+  identities hold for all registers, whether or not anything overflows (`sq_shift_identity_reg`,
+  `parallelogram_reg`).
+* **Checksum.** The wrap-around sum of a list of registers is unchanged by a sweep. It is unchanged
+  by every move between two of them, whatever the amount (`regSum_move`), so it is no sign that a
+  sweep moved the right amounts.
 -/
 
 
@@ -4958,27 +7055,28 @@ section Protocol
 
 variable {w : Nat}
 
-/-- `halfGap` as `ccp.c` computes it: test `2 ≤ x ∧ y ≤ x − 2` (never forming `y + 2`), then
-    shift the difference right by one bit. -/
+/-- The half gap with the test of `half_gap` in `ccp.c`: if `2 ≤ x ∧ y ≤ x − 2` (never forming
+    `y + 2`), shift the difference right by one bit; otherwise `0`. -/
 def halfGapBV (x y : BitVec w) : BitVec w :=
   if 2#w ≤ x ∧ y ≤ x - 2#w then halve (x - y) else 0#w
 
-/-- **`halfGap` on registers** equals `halfGap` of the values, for every width. -/
-theorem toNat_halfGapBV (x y : BitVec w) : (halfGapBV x y).toNat = halfGap x.toNat y.toNat := by
+/-- The test in `halfGapBV` can be left out: it is a truncated subtraction and a shift. -/
+theorem halfGapBV_eq (x y : BitVec w) : halfGapBV x y = halve (tsub x y) := by
   have hx := x.isLt
-  have hy := y.isLt
-  unfold halfGapBV halfGap
+  apply BitVec.eq_of_toNat_eq
+  unfold halfGapBV
+  rw [toNat_halve, toNat_tsub]
   rcases Nat.lt_or_ge w 2 with hw | hw
-  · -- Registers of width `0` or `1` hold only `0` and `1`: both sides are `0`.
+  · -- A register of width `0` or `1` holds `0` or `1`, and `2#w` has wrapped to `0`.
     have hpow : 2 ^ w ≤ 2 := by
       have := Nat.pow_le_pow_right (by decide : 0 < 2) (show w ≤ 1 by omega)
       rwa [Nat.pow_one] at this
-    rw [if_neg' (show ¬(y.toNat + 2 ≤ x.toNat) by omega)]
     split
     · rw [toNat_halve]
       have := (x - y).isLt
       omega
     · rw [BitVec.toNat_ofNat, Nat.zero_mod]
+      omega
   · have hpow : 4 ≤ 2 ^ w := by
       have := Nat.pow_le_pow_right (by decide : 0 < 2) hw
       rwa [show (2 : Nat) ^ 2 = 4 from rfl] at this
@@ -4987,18 +7085,23 @@ theorem toNat_halfGapBV (x y : BitVec w) : (halfGapBV x y).toNat = halfGap x.toN
     by_cases hc : y.toNat + 2 ≤ x.toNat
     · have c1 : 2#w ≤ x := BitVec.le_def.mpr (by rw [h2]; omega)
       have c2 : y ≤ x - 2#w := BitVec.le_def.mpr (by rw [toNat_sub_of_le (by omega), h2]; omega)
-      rw [if_pos' ⟨c1, c2⟩, if_pos' hc, toNat_halve, toNat_sub_of_le (by omega)]
+      rw [if_pos' ⟨c1, c2⟩, toNat_halve, toNat_sub_of_le (by omega)]
     · have hn : ¬(2#w ≤ x ∧ y ≤ x - 2#w) := by
         intro ⟨c1, c2⟩
         rw [BitVec.le_def, h2] at c1
         rw [BitVec.le_def, toNat_sub_of_le (by rw [h2]; omega), h2] at c2
         omega
-      rw [if_neg' hn, if_neg' hc, BitVec.toNat_ofNat, Nat.zero_mod]
+      rw [if_neg' hn, BitVec.toNat_ofNat, Nat.zero_mod]
+      omega
+
+/-- **The half gap on registers** holds the half gap of the values, for every width. -/
+theorem toNat_halfGapBV (x y : BitVec w) : (halfGapBV x y).toNat = halfGap x.toNat y.toNat := by
+  rw [halfGapBV_eq, toNat_halve, toNat_tsub, halfGap_eq]
 
 /-- Shift amount on registers: `min (x ∸ c) (halfGap x y)`. -/
 def shiftAmountBV (c x y : BitVec w) : BitVec w := bmin (tsub x c) (halfGapBV x y)
 
-/-- Shift amount on registers equals the `ℕ` shift amount. -/
+/-- The shift amount on registers holds the `ℕ` shift amount. -/
 theorem toNat_shiftAmountBV (c x y : BitVec w) :
     (shiftAmountBV c x y).toNat = min (x.toNat - c.toNat) (halfGap x.toNat y.toNat) := by
   unfold shiftAmountBV
@@ -5008,15 +7111,15 @@ theorem toNat_shiftAmountBV (c x y : BitVec w) :
 theorem shiftAmountBV_add_lt (c x y : BitVec w) : y.toNat + (shiftAmountBV c x y).toNat < 2 ^ w := by
   have hx := x.isLt
   have hy := y.isLt
-  rw [toNat_shiftAmountBV]
-  unfold halfGap
-  split <;> omega
+  rw [toNat_shiftAmountBV, halfGap_eq]
+  omega
 
-/-- `effectiveTransfer` as `ccp.c` computes it: also capped by the headroom `(2^w − 1) − y`. -/
+/-- The shift amount, capped also by the headroom `(2^w − 1) − rf` of the recipient, as
+    `effective_transfer` in `ccp.c` caps it. -/
 def effectiveTransferBV (df rf fm : BitVec w) : BitVec w :=
   bmin (shiftAmountBV fm df rf) (BitVec.allOnes w - rf)
 
-/-- The headroom cap of `ccp.c` never binds: the register transfer is the `ℕ` transfer. -/
+/-- The headroom cap never binds: the capped amount holds the `ℕ` shift amount. -/
 theorem toNat_effectiveTransferBV (df rf fm : BitVec w) :
     (effectiveTransferBV df rf fm).toNat = min (df.toNat - fm.toNat) (halfGap df.toNat rf.toNat) := by
   have hd := df.isLt
@@ -5026,15 +7129,15 @@ theorem toNat_effectiveTransferBV (df rf fm : BitVec w) :
     toNat_allOnes]
   exact cap_inactive hd
 
-/-- Recipient update as `ccp.c` computes it: `max fm ((rf + t) ∸ (sh ∸ gm))`. -/
+/-- Recipient update `max fm ((rf + t) ∸ (sh ∸ gm))` on registers. -/
 def routeAidBV (df rf sh fm gm : BitVec w) : BitVec w :=
   bmax fm (tsub (rf + effectiveTransferBV df rf fm) (tsub sh gm))
 
-/-- Donor update as `ccp.c` computes it: `df − t`. -/
+/-- Donor update `df − t` on registers. -/
 def routeAidDonorBV (df rf fm : BitVec w) : BitVec w :=
   df - effectiveTransferBV df rf fm
 
-/-- **Recipient update on registers** equals the `ℕ` formula, for every width. -/
+/-- **The recipient update on registers** holds the value of the `ℕ` formula, for every width. -/
 theorem toNat_routeAidBV (df rf sh fm gm : BitVec w) :
     (routeAidBV df rf sh fm gm).toNat =
       max fm.toNat (rf.toNat + min (df.toNat - fm.toNat) (halfGap df.toNat rf.toNat) -
@@ -5043,13 +7146,12 @@ theorem toNat_routeAidBV (df rf sh fm gm : BitVec w) :
   have hr := rf.isLt
   have ht := toNat_effectiveTransferBV df rf fm
   have hfit : rf.toNat + (effectiveTransferBV df rf fm).toNat < 2 ^ w := by
-    rw [ht]
-    unfold halfGap
-    split <;> omega
+    rw [ht, halfGap_eq]
+    omega
   unfold routeAidBV
   rw [toNat_bmax, toNat_tsub, toNat_add_of_lt hfit, toNat_tsub, ht]
 
-/-- **Donor update on registers** equals the `ℕ` formula, for every width. -/
+/-- **The donor update on registers** holds the value of the `ℕ` formula, for every width. -/
 theorem toNat_routeAidDonorBV (df rf fm : BitVec w) :
     (routeAidDonorBV df rf fm).toNat =
       df.toNat - min (df.toNat - fm.toNat) (halfGap df.toNat rf.toNat) := by
@@ -5057,12 +7159,14 @@ theorem toNat_routeAidDonorBV (df rf fm : BitVec w) :
   unfold routeAidDonorBV
   rw [toNat_sub_of_le (by rw [ht]; omega), ht]
 
-/-- The admissibility guard as `ccp.c` evaluates it, with overflow-free tests. -/
+/-- The guard on registers, with overflow tested by `addFits`. When such a test fails the sum has
+    wrapped, and the answer is `false` whatever the later tests make of it. -/
 def guardBV (cf ch id sh bn sn pn fm hm xm gm : BitVec w) : Bool :=
   decide (id ≤ cf ∧ addFits ch sh ∧ addFits bn sn ∧ fm ≤ cf - id ∧
     tsub (ch + sh) gm ≤ hm ∧ tsub (bn + sn) pn ≤ bn ∧ sn ≤ pn ∧ sh ≤ xm)
 
-/-- The register guard equals the `ℕ` guard of `guardToolCallSpec` with limit `2^w`. -/
+/-- **The guard on registers** gives the answer of the `ℕ` guard with limit `2^w`, for every
+    width. -/
 theorem guardBV_eq (cf ch id sh bn sn pn fm hm xm gm : BitVec w) :
     guardBV cf ch id sh bn sn pn fm hm xm gm =
       decide (id.toNat ≤ cf.toNat ∧ ch.toNat + sh.toNat < 2 ^ w ∧
@@ -5088,56 +7192,73 @@ theorem guardBV_eq (cf ch id sh bn sn pn fm hm xm gm : BitVec w) :
 
 end Protocol
 
-section Bridges
+section Words
 
-/-- For 64-bit words the recipient specification is the bit-level program. -/
-theorem routeAidSpec_toBitVec_64 (df rf sh fm gm : UInt64) :
-    (routeAidSpec df rf sh fm gm).toBitVec =
-      routeAidBV df.toBitVec rf.toBitVec sh.toBitVec fm.toBitVec gm.toBitVec := by
+/-- Registers of any width are machine words. -/
+instance (w : Nat) : MachineWord (BitVec w) where
+  bits          := w
+  toNat         := BitVec.toNat
+  ofNat         := BitVec.ofNat w
+  toNat_lt x    := x.isLt
+  toNat_ofNat n := BitVec.toNat_ofNat n w
+  ofNat_toNat x := BitVec.eq_of_toNat_eq (by
+    show (BitVec.ofNat w x.toNat).toNat = x.toNat
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt x.isLt])
+
+variable {W : Type} [MachineWord W]
+
+/-- The bits of a machine word. For `UInt64`, `UInt32` and `USize` this is `toBitVec`, and for
+    `BitVec w` it is the register itself. -/
+def toBits (x : W) : BitVec (MachineWord.bits (W := W)) :=
+  ⟨⟨MachineWord.toNat x, MachineWord.toNat_lt x⟩⟩
+
+/-- **Recipient update.** For every type of machine word, the bits of `routeAidSpec` are
+    `routeAidBV` of the bits. -/
+theorem toBits_routeAidSpec (df rf sh fm gm : W) :
+    toBits (routeAidSpec df rf sh fm gm) =
+      routeAidBV (toBits df) (toBits rf) (toBits sh) (toBits fm) (toBits gm) := by
   apply BitVec.eq_of_toNat_eq
   rw [toNat_routeAidBV]
   exact routeAidSpec_toNat_eq df rf sh fm gm
 
-/-- For 64-bit words the donor specification is the bit-level program. -/
-theorem routeAidDonorSpec_toBitVec_64 (df rf fm : UInt64) :
-    (routeAidDonorSpec df rf fm).toBitVec =
-      routeAidDonorBV df.toBitVec rf.toBitVec fm.toBitVec := by
+/-- **Donor update.** For every type of machine word, the bits of `routeAidDonorSpec` are
+    `routeAidDonorBV` of the bits. -/
+theorem toBits_routeAidDonorSpec (df rf fm : W) :
+    toBits (routeAidDonorSpec df rf fm) = routeAidDonorBV (toBits df) (toBits rf) (toBits fm) := by
   apply BitVec.eq_of_toNat_eq
   rw [toNat_routeAidDonorBV]
   exact routeAidDonorSpec_toNat_eq df rf fm
 
-/-- For 64-bit words the guard specification is the bit-level program. -/
-theorem guardToolCallSpec_eq_guardBV_64 (cf ch id sh bn sn pn fm hm xm gm : UInt64) :
+/-- **Guard.** For every type of machine word, `guardToolCallSpec` is `guardBV` of the bits. -/
+theorem guardToolCallSpec_eq_guardBV (cf ch id sh bn sn pn fm hm xm gm : W) :
     guardToolCallSpec cf ch id sh bn sn pn fm hm xm gm =
-      guardBV cf.toBitVec ch.toBitVec id.toBitVec sh.toBitVec bn.toBitVec sn.toBitVec
-        pn.toBitVec fm.toBitVec hm.toBitVec xm.toBitVec gm.toBitVec := by
+      guardBV (toBits cf) (toBits ch) (toBits id) (toBits sh) (toBits bn) (toBits sn) (toBits pn)
+        (toBits fm) (toBits hm) (toBits xm) (toBits gm) := by
   rw [guardBV_eq]
   rfl
 
-/-- For 32-bit words the recipient specification is the bit-level program. -/
-theorem routeAidSpec_toBitVec_32 (df rf sh fm gm : UInt32) :
-    (routeAidSpec df rf sh fm gm).toBitVec =
-      routeAidBV df.toBitVec rf.toBitVec sh.toBitVec fm.toBitVec gm.toBitVec := by
-  apply BitVec.eq_of_toNat_eq
-  rw [toNat_routeAidBV]
-  exact routeAidSpec_toNat_eq df rf sh fm gm
-
-/-- The C entry point `ccp_route_aid` is the bit-level program at pointer width. -/
+/-- `ccpRouteAid`, the Lean definition attached to the C symbol `ccp_route_aid`, is the register
+    program at pointer width. This says nothing about the C function. -/
 theorem ccpRouteAid_toBitVec (df rf sh fm gm : USize) :
     (ccpRouteAid df rf sh fm gm).toBitVec =
-      routeAidBV df.toBitVec rf.toBitVec sh.toBitVec fm.toBitVec gm.toBitVec := by
-  apply BitVec.eq_of_toNat_eq
-  rw [toNat_routeAidBV]
-  exact routeAidSpec_toNat_eq df rf sh fm gm
+      routeAidBV df.toBitVec rf.toBitVec sh.toBitVec fm.toBitVec gm.toBitVec :=
+  toBits_routeAidSpec df rf sh fm gm
 
-/-- The C entry point `ccp_route_aid_donor` is the bit-level program at pointer width. -/
+/-- `ccpRouteAidDonor`, the Lean definition attached to the C symbol `ccp_route_aid_donor`, is the
+    register program at pointer width. This says nothing about the C function. -/
 theorem ccpRouteAidDonor_toBitVec (df rf fm : USize) :
-    (ccpRouteAidDonor df rf fm).toBitVec = routeAidDonorBV df.toBitVec rf.toBitVec fm.toBitVec := by
-  apply BitVec.eq_of_toNat_eq
-  rw [toNat_routeAidDonorBV]
-  exact routeAidDonorSpec_toNat_eq df rf fm
+    (ccpRouteAidDonor df rf fm).toBitVec = routeAidDonorBV df.toBitVec rf.toBitVec fm.toBitVec :=
+  toBits_routeAidDonorSpec df rf fm
 
-end Bridges
+/-- `ccpGuardToolCall`, the Lean definition attached to the C symbol `ccp_guard_tool_call`, is the
+    register program at pointer width. This says nothing about the C function. -/
+theorem ccpGuardToolCall_eq_guardBV (cf ch id sh bn sn pn fm hm xm gm : USize) :
+    ccpGuardToolCall cf ch id sh bn sn pn fm hm xm gm =
+      guardBV cf.toBitVec ch.toBitVec id.toBitVec sh.toBitVec bn.toBitVec sn.toBitVec pn.toBitVec
+        fm.toBitVec hm.toBitVec xm.toBitVec gm.toBitVec :=
+  guardToolCallSpec_eq_guardBV cf ch id sh bn sn pn fm hm xm gm
+
+end Words
 
 section States
 
@@ -5155,8 +7276,8 @@ def sweepBV (c : BitVec w) : List (ι × ι) → (ι → BitVec w) → (ι → B
   | [], F => F
   | (u, v) :: rest, F => sweepBV c rest (guardedShiftBV c F u v)
 
-/-- **No overflow, ever.** A register-level bounded shift, read through `toNat`, is exactly the
-    abstract bounded shift — for every state and every width. -/
+/-- **One move on registers**, read as numbers, is the bounded shift of the numbers: for every
+    state and every width. -/
 theorem toNat_guardedShiftBV (c : BitVec w) (F : ι → BitVec w) (u v : ι) :
     (fun k => (guardedShiftBV c F u v k).toNat) =
       guardedShift c.toNat (fun i => (F i).toNat) u v := by
@@ -5175,7 +7296,8 @@ theorem toNat_guardedShiftBV (c : BitVec w) (F : ι → BitVec w) (u v : ι) :
       rfl
     · rw [if_neg' hku, if_neg' hkv, guardedShift_other _ _ u v hku hkv]
 
-/-- A register-level sweep, read through `toNat`, is exactly the abstract sweep. -/
+/-- **A sweep on registers**, read as numbers, is the sweep of the numbers: for every schedule,
+    every state and every width. -/
 theorem toNat_sweepBV (c : BitVec w) : ∀ (pairs : List (ι × ι)) (F : ι → BitVec w),
     (fun k => (sweepBV c pairs F k).toNat) = sweep c.toNat pairs (fun i => (F i).toNat)
   | [], _ => rfl
@@ -5184,7 +7306,7 @@ theorem toNat_sweepBV (c : BitVec w) : ∀ (pairs : List (ι × ι)) (F : ι →
         sweep c.toNat rest (guardedShift c.toNat (fun i => (F i).toNat) u v)
       rw [toNat_sweepBV c rest, toNat_guardedShiftBV]
 
-/-- Iterated register-level sweeps, read through `toNat`, are iterated abstract sweeps. -/
+/-- Iterated register sweeps, read as numbers, are iterated sweeps. -/
 theorem toNat_iter_sweepBV (c : BitVec w) (pairs : List (ι × ι)) :
     ∀ (k : Nat) (F : ι → BitVec w),
       (fun i => (iter (sweepBV c pairs) k F i).toNat) =
@@ -5195,19 +7317,30 @@ theorem toNat_iter_sweepBV (c : BitVec w) (pairs : List (ι × ι)) :
         iter (sweep c.toNat pairs) k (sweep c.toNat pairs (fun i => (F i).toNat))
       rw [toNat_iter_sweepBV c pairs k, toNat_sweepBV]
 
-/-- Register-level sweeps conserve the total of the register values. -/
+/-- **The two pair updates in a loop.** For every type of machine word, `routeSweep` read as bits is
+    `sweepBV`, provided every register starts at or above the floor. Below it they can differ. -/
+theorem toBits_routeSweep {W : Type} [MachineWord W] (f_min : W) (pairs : List (ι × ι)) (F : ι → W)
+    (hF : ∀ i, MachineWord.toNat f_min ≤ MachineWord.toNat (F i)) :
+    (fun i => toBits (routeSweep f_min pairs F i)) =
+      sweepBV (toBits f_min) pairs (fun i => toBits (F i)) := by
+  funext i
+  apply BitVec.eq_of_toNat_eq
+  exact (congrFun (routeSweep_toNat f_min pairs F hF) i).trans
+    (congrFun (toNat_sweepBV (toBits f_min) pairs (fun i => toBits (F i))) i).symm
+
+/-- Register sweeps conserve the total of the register values. -/
 theorem sumOver_sweepBV {L : List ι} (hL : L.Nodup) (c : BitVec w) (pairs : List (ι × ι))
     (hS : Supported L pairs) (F : ι → BitVec w) :
     sumOver L (fun k => (sweepBV c pairs F k).toNat) = sumOver L (fun k => (F k).toNat) := by
   rw [toNat_sweepBV]
   exact sweep_sumOver hL _ pairs hS _
 
-/-- A register state is fixed by a sweep exactly when every scheduled pair satisfies
-    `F u ≤ F v + 1` (as numbers), given registers at or above the floor `c`. -/
-theorem sweepBV_eq_self_iff {L : List ι} (hL : L.Nodup) (c : BitVec w) (pairs : List (ι × ι))
-    (hS : Supported L pairs) (F : ι → BitVec w) (hF : ∀ i, c.toNat ≤ (F i).toNat) :
-    sweepBV c pairs F = F ↔ ∀ e ∈ pairs, (F e.1).toNat ≤ (F e.2).toNat + 1 := by
-  rw [← sweep_eq_self_iff_balanced hL c.toNat pairs hS (fun i => (F i).toNat) hF,
+/-- **Fixed register states.** A sweep changes nothing exactly when, for every scheduled pair
+    `(u, v)`, register `u` is at or below the floor or at most one above register `v`. -/
+theorem sweepBV_eq_self_iff (c : BitVec w) (pairs : List (ι × ι)) (F : ι → BitVec w) :
+    sweepBV c pairs F = F ↔
+      ∀ e ∈ pairs, (F e.1).toNat ≤ c.toNat ∨ (F e.1).toNat ≤ (F e.2).toNat + 1 := by
+  rw [← sweep_eq_self_iff_stuck_or_close c.toNat pairs (fun i => (F i).toNat),
     ← toNat_sweepBV]
   constructor
   · intro h
@@ -5216,20 +7349,20 @@ theorem sweepBV_eq_self_iff {L : List ι} (hL : L.Nodup) (c : BitVec w) (pairs :
     funext i
     exact BitVec.eq_of_toNat_eq (congrFun h i)
 
-/-- Register-level sweeps stabilise within half the excess potential of the register values. -/
+/-- **Register sweeps settle, and stay settled.** With `E` the excess potential of the register
+    values, every sweep after the first `E / 2` changes nothing. -/
 theorem sweepBV_stabilises {L : List ι} (hL : L.Nodup) (c : BitVec w) (pairs : List (ι × ι))
-    (hS : Supported L pairs) (F : ι → BitVec w) :
-    ∃ k, k ≤ excessPotential L (fun i => (F i).toNat) / 2 ∧
-      sweepBV c pairs (iter (sweepBV c pairs) k F) = iter (sweepBV c pairs) k F := by
-  obtain ⟨k, hk, hfix⟩ := sweep_stabilises_excess hL c.toNat pairs hS (fun i => (F i).toNat)
-  refine ⟨k, hk, ?_⟩
+    (hS : Supported L pairs) (F : ι → BitVec w) {k : Nat}
+    (hk : excessPotential L (fun i => (F i).toNat) / 2 ≤ k) :
+    sweepBV c pairs (iter (sweepBV c pairs) k F) = iter (sweepBV c pairs) k F := by
+  have hfix := sweep_settled_from hL c.toNat pairs hS (fun i => (F i).toNat) hk
   funext i
   apply BitVec.eq_of_toNat_eq
   have h1 : (sweepBV c pairs (iter (sweepBV c pairs) k F) i).toNat =
-      sweep c.toNat pairs (fun j => (iter (sweepBV c pairs) k F j).toNat) i :=
+      sweep c.toNat pairs (fun i => (iter (sweepBV c pairs) k F i).toNat) i :=
     congrFun (toNat_sweepBV c pairs (iter (sweepBV c pairs) k F)) i
   have h2 : (iter (sweepBV c pairs) k F i).toNat =
-      iter (sweep c.toNat pairs) k (fun j => (F j).toNat) i :=
+      iter (sweep c.toNat pairs) k (fun i => (F i).toNat) i :=
     congrFun (toNat_iter_sweepBV c pairs k F) i
   rw [h1, toNat_iter_sweepBV, hfix, ← h2]
 
@@ -5263,58 +7396,81 @@ theorem reg_toNat (x : BitVec w) : reg w x.toNat = x := by
   apply BitVec.eq_of_toNat_eq
   rw [toNat_reg, Nat.mod_eq_of_lt x.isLt]
 
-/-- **Quadratic shift identity in registers**: with the hypotheses of `sq_shift_identity`,
-    `(x−d)² + (y+d)² + 2d(x−y−2d) + 2d² = x² + y²` holds in `w`-bit arithmetic, even if the
-    squares overflow. -/
-theorem sq_shift_identity_reg (x y d : BitVec w) (hyx : y.toNat ≤ x.toNat)
-    (h : 2 * d.toNat ≤ x.toNat - y.toNat) :
+private theorem reg_eq_of_add_mul {a b c : Nat} (h : a + 2 ^ w * c = b) : reg w a = reg w b := by
+  apply BitVec.eq_of_toNat_eq
+  rw [toNat_reg, toNat_reg, ← h, Nat.add_mul_mod_self_left]
+
+/-- In base 2, `w` columns of addition compute the register sum of the two numbers. -/
+theorem reg_addColumns {xs ys : List Nat} (hx : xs.length ≤ w) (hy : ys.length ≤ w) :
+    reg w (Columns.valueLE 2 (Columns.addColumns 2 w 0 xs ys).1) =
+      reg w (Columns.valueLE 2 xs) + reg w (Columns.valueLE 2 ys) := by
+  have h := Columns.addColumns_spec 2 w 0 xs ys hx hy
+  rw [Nat.zero_add] at h
+  rw [reg_eq_of_add_mul h, reg_add]
+
+/-- In base 2, `w` columns of subtraction compute the register difference of the two numbers. -/
+theorem reg_subColumns {xs ys : List Nat} (hx : xs.length ≤ w) (hy : ys.length ≤ w)
+    (vy : Columns.Valid 2 ys) :
+    reg w (Columns.valueLE 2 (Columns.subColumns 2 w 0 xs ys).1) =
+      reg w (Columns.valueLE 2 xs) - reg w (Columns.valueLE 2 ys) := by
+  have h := Columns.subColumns_spec 2 (by decide) w 0 xs ys hx hy vy (by decide)
+  rw [Nat.add_zero] at h
+  rw [reg_eq_of_add_mul h.symm, reg_add, BitVec.add_sub_cancel]
+
+-- A register is `reg w X` for numbers `X` as large as we like. An identity of `ℕ` that needs its
+-- subtractions not to truncate therefore holds for all registers.
+private theorem exists_large_reg (x : BitVec w) : ∃ X, reg w X = x ∧ 3 * 2 ^ w ≤ X :=
+  ⟨x.toNat + 2 ^ w * 3, (reg_eq_of_add_mul rfl).symm.trans (reg_toNat x), by omega⟩
+
+/-- **Shift identity in registers**: `(x − d)² + (y + d)² + 2d(x − y − 2d) + 2d² = x² + y²`, for all
+    registers. -/
+theorem sq_shift_identity_reg (x y d : BitVec w) :
     (x - d) * (x - d) + (y + d) * (y + d) + 2#w * d * (x - y - 2#w * d) + 2#w * d * d =
       x * x + y * y := by
-  have e := congrArg (reg w) (sq_shift_identity x.toNat y.toNat d.toNat h)
-  have hdx : d.toNat ≤ x.toNat := by omega
-  simp only [reg_add, reg_mul, reg_sub hdx, reg_sub h, reg_sub hyx, reg_toNat] at e
+  obtain ⟨X, hX, hge⟩ := exists_large_reg x
+  have hy := y.isLt
+  have hd := d.isLt
+  have h : 2 * d.toNat ≤ X - y.toNat := by omega
+  have e := congrArg (reg w) (sq_shift_identity X y.toNat d.toNat h)
+  simp only [reg_add, reg_mul, reg_sub (show d.toNat ≤ X by omega), reg_sub h,
+    reg_sub (show y.toNat ≤ X by omega), reg_toNat, hX] at e
   exact e
 
-/-- **Bracket identity in registers**: if `x ∈ {q, q+1}` then `(2q+1)·x = x² + q(q+1)` in
-    `w`-bit arithmetic. -/
-theorem bracket_eq_reg (q x : BitVec w) (h : x.toNat = q.toNat ∨ x.toNat = q.toNat + 1) :
+/-- **Bracket identity in registers**: `(2q + 1)x = x² + q(q + 1)` if `x` is `q` or `q + 1`. -/
+theorem bracket_eq_reg (q x : BitVec w) (h : x = q ∨ x = q + 1#w) :
     (2#w * q + 1#w) * x = x * x + q * (q + 1#w) := by
-  have e := congrArg (reg w) (bracket_eq q.toNat x.toNat h)
-  simp only [reg_add, reg_mul, reg_toNat] at e
-  exact e
+  have key : ∀ X, X = q.toNat ∨ X = q.toNat + 1 →
+      (2#w * q + 1#w) * reg w X = reg w X * reg w X + q * (q + 1#w) := by
+    intro X hX
+    have e := congrArg (reg w) (bracket_eq q.toNat X hX)
+    simp only [reg_add, reg_mul, reg_toNat] at e
+    exact e
+  rcases h with rfl | rfl
+  · have e := key x.toNat (Or.inl rfl)
+    rwa [reg_toNat] at e
+  · have e := key (q.toNat + 1) (Or.inr rfl)
+    rwa [reg_add, reg_toNat] at e
 
-/-- The gap `|x − y|` on registers: compare, then subtract the smaller from the larger. -/
-def gapBV (x y : BitVec w) : BitVec w := if y ≤ x then x - y else y - x
-
-/-- The register gap is the `ℕ` gap `|x − y|`. -/
-theorem toNat_gapBV (x y : BitVec w) : (gapBV x y).toNat = gap x.toNat y.toNat := by
-  unfold gapBV gap
-  split
-  · rename_i h
-    rw [BitVec.le_def] at h
-    rw [toNat_sub_of_le h]
-    omega
-  · rename_i h
-    rw [BitVec.le_def] at h
-    rw [toNat_sub_of_le (by omega)]
-    omega
-
-/-- Reading the `ℕ` gap into a register gives the register gap. -/
-theorem reg_gap (x y : BitVec w) : reg w (gap x.toNat y.toNat) = gapBV x y := by
-  rw [← toNat_gapBV, reg_toNat]
-
-/-- **Parallelogram law in registers**: `2(x+y)² + 2|x−y|² = (2x)² + (2y)²` in `w`-bit
-    arithmetic, for all registers. -/
+/-- **Parallelogram law in registers**: `(x + y)² + (x − y)² = 2x² + 2y²`, for all registers. -/
 theorem parallelogram_reg (x y : BitVec w) :
-    (x + y) * (x + y) + (x + y) * (x + y) + 2#w * (gapBV x y * gapBV x y) =
-      2#w * x * (2#w * x) + 2#w * y * (2#w * y) := by
-  have e := congrArg (reg w) (parallelogram x.toNat y.toNat)
-  simp only [reg_add, reg_mul, reg_gap, reg_toNat] at e
+    (x + y) * (x + y) + (x - y) * (x - y) = 2#w * (x * x) + 2#w * (y * y) := by
+  obtain ⟨X, hX, hge⟩ := exists_large_reg x
+  have hy := y.isLt
+  have nat : ∀ Y T : Nat, (Y + T + Y) * (Y + T + Y) + T * T =
+      2 * ((Y + T) * (Y + T)) + 2 * (Y * Y) := by
+    intro Y T
+    simp only [Nat.add_mul, Nat.mul_add, Nat.two_mul]
+    simp only [Nat.mul_comm T Y]
+    omega
+  have n := nat y.toNat (X - y.toNat)
+  rw [show y.toNat + (X - y.toNat) = X by omega] at n
+  have e := congrArg (reg w) n
+  simp only [reg_add, reg_mul, reg_sub (show y.toNat ≤ X by omega), reg_toNat, hX] at e
   exact e
 
-/-- **Pair total in registers**: donor and recipient updates add up to `df + rf` (as a
-    wrap-around register sum), whenever the recipient is at the floor or above and the shock is
-    absorbed. -/
+/-- **Pair total in registers**: the donor and recipient updates add up to `df + rf` as a
+    wrap-around sum, if the recipient starts at or above the floor and the buffer absorbs the
+    shock. -/
 theorem pair_total_reg (df rf sh fm gm : BitVec w) (hr : fm.toNat ≤ rf.toNat)
     (hs : sh.toNat ≤ gm.toNat) :
     routeAidDonorBV df rf fm + routeAidBV df rf sh fm gm = df + rf := by
@@ -5324,7 +7480,7 @@ theorem pair_total_reg (df rf sh fm gm : BitVec w) (hr : fm.toNat ≤ rf.toNat)
 
 variable {ι : Type u}
 
-/-- A machine checksum: the wrap-around sum of the registers listed in `L`. -/
+/-- A checksum: the wrap-around sum of the registers listed in `L`. -/
 def regSum (L : List ι) (F : ι → BitVec w) : BitVec w := (L.map F).foldl (· + ·) 0#w
 
 private theorem foldl_reg (F : ι → BitVec w) : ∀ (L : List ι) (acc : BitVec w) (a : Nat),
@@ -5341,7 +7497,31 @@ theorem regSum_eq_reg (L : List ι) (F : ι → BitVec w) :
     regSum L F = reg w (sumOver L (fun i => (F i).toNat)) :=
   foldl_reg F L 0#w 0 rfl
 
-/-- **The checksum is conserved** by register-level sweeps. -/
+private theorem regSum_eq_of_move {L : List ι} [DecidableEq ι] (hL : L.Nodup)
+    {F G : ι → BitVec w} {u v : ι} (hu : u ∈ L) (hv : v ∈ L) (huv : u ≠ v) (t : BitVec w)
+    (gu : G u = F u - t) (gv : G v = F v + t) (hG : ∀ k, k ≠ u → k ≠ v → G k = F k) :
+    regSum L G = regSum L F := by
+  have h := sumOver_update_two hL hu hv huv (f := fun i => (F i).toNat) (g := fun i => (G i).toNat)
+    (fun k hku hkv => congrArg BitVec.toNat (hG k hku hkv))
+  have e := congrArg (reg w) h
+  simp only [reg_add, reg_toNat, gu, gv] at e
+  have pair : F u - t + (F v + t) = F u + F v := by
+    rw [BitVec.add_comm (F v) t, ← BitVec.add_assoc, BitVec.sub_add_cancel]
+  rw [pair] at e
+  have e' := congrArg (fun z => z - (F u + F v)) e
+  simp only [BitVec.add_sub_cancel] at e'
+  rw [regSum_eq_reg, regSum_eq_reg, e']
+
+/-- **What the checksum does not show.** It is unchanged by moving any amount `t` between two listed
+    registers, even one that overdraws the first or overflows the second. -/
+theorem regSum_move [DecidableEq ι] {L : List ι} (hL : L.Nodup) (F : ι → BitVec w) {u v : ι}
+    (hu : u ∈ L) (hv : v ∈ L) (huv : u ≠ v) (t : BitVec w) :
+    regSum L (fun k => if k = u then F u - t else if k = v then F v + t else F k) = regSum L F :=
+  regSum_eq_of_move hL hu hv huv t (if_pos' rfl)
+    ((if_neg' (fun h : v = u => huv h.symm)).trans (if_pos' rfl))
+    (fun _ hku hkv => (if_neg' hku).trans (if_neg' hkv))
+
+/-- **The checksum is unchanged by register sweeps.** -/
 theorem regSum_sweepBV [DecidableEq ι] {L : List ι} (hL : L.Nodup) (c : BitVec w) (pairs : List (ι × ι))
     (hS : Supported L pairs) (F : ι → BitVec w) :
     regSum L (sweepBV c pairs F) = regSum L F := by
@@ -5361,9 +7541,8 @@ end CosmicCovenant.Machine
 /-!
 # Worked examples (base 10 and base 2)
 
-Every example printed in the companion report, proved by kernel evaluation. The values
-are computed independently by `report/mirror.py`, so each `decide` is also a
-differential test between the Lean definitions and a reference implementation.
+The examples of the companion report, each proved by kernel evaluation (`decide`). Lean
+checks the statements below, not the lines in which the report shows them.
 -/
 
 namespace CosmicCovenant.Examples
@@ -5394,44 +7573,59 @@ def complete3 : List (Nat × Nat) := [(0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (2
 /-- Integer example `(−7, 5, 0)`. -/
 def I0 : Nat → Int := fun i => if i = 0 then -7 else if i = 1 then 5 else 0
 
+/-- The bits of 26, units first. -/
+def bits26 : List Bool := [false, true, false, true, true]
+
 /-- The system energy of the running example, written in base 10 and base 2. -/
 theorem ex_numerals_2144 :
-    Numerals.toDigits 10 2144 = [2, 1, 4, 4] ∧ Numerals.toDigits 2 2144 = [1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0] := by
+    Numerals.toDigits 10 2144 = [2, 1, 4, 4] ∧
+      Numerals.toDigits 2 2144 = [1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0] := by
   decide
 
-/-- Keeping the last $K$ digits is reduction modulo $b^K$. -/
+/-- The last $K$ digits of a number denote its remainder modulo $b^K$. -/
 theorem ex_numerals_mod :
-    Abstract.valueOf 10 (Abstract.digitsOf 10 3 2144) = 144 ∧ Abstract.valueOf 2 (Abstract.digitsOf 2 8 2144) = 96 := by
+    (Numerals.toDigits 10 2144).drop 1 = [1, 4, 4] ∧
+      Numerals.ofDigits 10 [1, 4, 4] = 2144 % 10 ^ 3 ∧
+      (Numerals.toDigits 2 2144).drop 4 = [0, 1, 1, 0, 0, 0, 0, 0] ∧
+      Numerals.ofDigits 2 [0, 1, 1, 0, 0, 0, 0, 0] = 2144 % 2 ^ 8 := by
   decide
 
 /-- Column addition: the two agents at 26 hold 52 together. -/
 theorem ex_columns_add :
-    Columns.add 10 [2, 6] [2, 6] = [5, 2] ∧ Columns.add 2 [1, 1, 0, 1, 0] [1, 1, 0, 1, 0] = [1, 1, 0, 1, 0, 0] := by
+    Columns.add 10 [2, 6] [2, 6] = [5, 2] ∧
+      Columns.add 2 [1, 1, 0, 1, 0] [1, 1, 0, 1, 0] = [1, 1, 0, 1, 0, 0] := by
   decide
 
 /-- Truncated subtraction by columns; a borrow out of the last column means the answer is 0. -/
 theorem ex_columns_tsub :
-    Columns.tsub 10 [4, 0] [1, 2] = [2, 8] ∧ Columns.tsub 2 [1, 0, 1, 0, 0, 0] [1, 1, 0, 0] = [0, 1, 1, 1, 0, 0] ∧ Columns.tsub 10 [1, 2] [4, 0] = [] := by
+    Columns.tsub 10 [4, 0] [1, 2] = [2, 8] ∧
+      Columns.tsub 2 [1, 0, 1, 0, 0, 0] [1, 1, 0, 0] = [0, 1, 1, 1, 0, 0] ∧
+      Columns.tsub 10 [1, 2] [4, 0] = [] := by
   decide
 
 /-- Comparison is read off the borrow flag. -/
 theorem ex_columns_lt :
-    Columns.lt 10 [1, 2] [4, 0] = true ∧ Columns.lt 2 [1, 0, 1, 0, 0, 0] [1, 1, 0, 0] = false := by
+    Columns.lt 10 [1, 2] [4, 0] = true ∧
+      Columns.lt 2 [1, 0, 1, 0, 0, 0] [1, 1, 0, 0] = false := by
   decide
 
 /-- Halving: short division by 2 in base 10, a one-place right shift in base 2. -/
 theorem ex_columns_halve :
-    Columns.halve 10 [2, 8] = [1, 4] ∧ Columns.halve 2 [0, 1, 1, 1, 0, 0] = [0, 0, 1, 1, 1, 0] := by
+    Columns.halve 10 [2, 8] = [1, 4] ∧
+      Columns.halve 2 [0, 1, 1, 1, 0, 0] = [0, 0, 1, 1, 1, 0] := by
   decide
 
 /-- The protocol transfer from the donor at 40 to the recipient at 12 above the floor 10. -/
 theorem ex_columns_transfer :
-    Columns.transfer 10 [4, 0] [1, 2] [1, 0] = [1, 4] ∧ Columns.transfer 2 [1, 0, 1, 0, 0, 0] [1, 1, 0, 0] [1, 0, 1, 0] = [0, 0, 1, 1, 1, 0] := by
+    Columns.transfer 10 [4, 0] [1, 2] [1, 0] = [1, 4] ∧
+      Columns.transfer 2 [1, 0, 1, 0, 0, 0] [1, 1, 0, 0] [1, 0, 1, 0] = [0, 0, 1, 1, 1, 0] := by
   decide
 
 /-- Fixed-width subtraction wraps around: the borrow out is 1 and the digits hold the complement. -/
 theorem ex_columns_wrap :
-    Columns.subColumns 10 2 0 [2, 1] [0, 4] = ([2, 7], 1) ∧ Columns.subColumns 2 8 0 [0, 0, 1, 1, 0, 0, 0, 0] [0, 0, 0, 1, 0, 1, 0, 0] = ([0, 0, 1, 0, 0, 1, 1, 1], 1) := by
+    Columns.subColumns 10 2 0 [2, 1] [0, 4] = ([2, 7], 1) ∧
+      Columns.subColumns 2 8 0 [0, 0, 1, 1, 0, 0, 0, 0] [0, 0, 0, 1, 0, 1, 0, 0] =
+        ([0, 0, 1, 0, 0, 1, 1, 1], 1) := by
   decide
 
 /-- Short division by 2 in binary moves every bit one place right; the last bit is the remainder. -/
@@ -5439,74 +7633,105 @@ theorem ex_columns_shortdiv_binary :
     Columns.shortDiv 2 2 0 [1, 1, 1, 0, 0] = ([0, 1, 1, 1, 0], 0) := by
   decide
 
-/-- The base-2 column is a full adder. -/
+/-- A full adder adds one column of bits; a chain of five adds 26 and 26. -/
 theorem ex_full_adder :
-    Columns.fullAdder true true true = (true, true) ∧ Columns.fullAdder true false true = (false, true) := by
+    Columns.fullAdder true true true = (true, true) ∧
+      Columns.fullAdder true false true = (false, true) ∧
+      Columns.ripple Columns.fullAdder 5 false bits26 bits26 =
+        ([false, false, true, false, true], true) := by
   decide
 
-/-- 8-bit registers compute halfGap and truncated subtraction exactly. -/
+/-- The half gap and truncated subtraction in 8-bit registers. -/
 theorem ex_reg_halfgap :
-    Machine.halfGapBV (40#8) (12#8) = 14#8 ∧ Machine.tsub (40#8) (12#8) = 28#8 ∧ Machine.tsub (12#8) (40#8) = 0#8 ∧ Machine.halve (28#8) = 14#8 := by
+    Machine.halfGapBV (40#8) (12#8) = 14#8 ∧
+      Machine.tsub (40#8) (12#8) = 28#8 ∧
+      Machine.tsub (12#8) (40#8) = 0#8 ∧
+      Machine.halve (28#8) = 14#8 := by
   decide
 
-/-- The C entry points on the running pair, in 8-bit and 64-bit registers. -/
+/-- The two pair updates on the running pair: the register programs in 8 bits, and the
+    specifications of the C functions in 64 bits. -/
 theorem ex_reg_route :
-    Machine.routeAidBV (40#8) (12#8) (1#8) (10#8) (4#8) = 26#8 ∧ Machine.routeAidDonorBV (40#8) (12#8) (10#8) = 26#8 ∧ routeAidSpec (40 : UInt64) 12 1 10 4 = 26 := by
+    Machine.routeAidBV (40#8) (12#8) (1#8) (10#8) (4#8) = 26#8 ∧
+      Machine.routeAidDonorBV (40#8) (12#8) (10#8) = 26#8 ∧
+      routeAidSpec (40 : UInt64) 12 1 10 4 = 26 ∧
+      routeAidDonorSpec (40 : UInt64) 12 10 = 26 := by
   decide
 
-/-- Near the top of the register range the transfer still never overflows. -/
+/-- Near the top of the range the recipient still fits its register. -/
 theorem ex_reg_high :
-    Machine.routeAidBV (250#8) (240#8) (0#8) (10#8) (0#8) = 245#8 ∧ Machine.routeAidDonorBV (250#8) (240#8) (10#8) = 245#8 := by
+    Machine.routeAidBV (250#8) (240#8) (0#8) (10#8) (0#8) = 245#8 ∧
+      Machine.routeAidDonorBV (250#8) (240#8) (10#8) = 245#8 := by
   decide
 
 /-- Wrap-around arithmetic and the overflow test that avoids it. -/
 theorem ex_reg_wrap :
-    (12#8 - 40#8) = 228#8 ∧ (200#8 + 100#8) = 44#8 ∧ ¬ Machine.addFits (200#8) (100#8) ∧ Machine.addFits (100#8) (155#8) := by
+    (12#8 - 40#8) = 228#8 ∧
+      (200#8 + 100#8) = 44#8 ∧
+      ¬ Machine.addFits (200#8) (100#8) ∧
+      Machine.addFits (100#8) (155#8) := by
   decide
 
-/-- The quadratic identity survives overflow: both sides agree modulo $2^8$. -/
+/-- The shift identity modulo $2^8$: the squares overflow, and both sides still agree. -/
 theorem ex_reg_sqshift :
-    (200#8 - 30#8) * (200#8 - 30#8) + (100#8 + 30#8) * (100#8 + 30#8) + 2#8 * 30#8 * (200#8 - 100#8 - 2#8 * 30#8) + 2#8 * 30#8 * 30#8 = 80#8 ∧ 200#8 * 200#8 + 100#8 * 100#8 = 80#8 := by
+    (200#8 - 30#8) * (200#8 - 30#8) + (100#8 + 30#8) * (100#8 + 30#8) +
+        2#8 * 30#8 * (200#8 - 100#8 - 2#8 * 30#8) + 2#8 * 30#8 * 30#8 = 80#8 ∧
+      200#8 * 200#8 + 100#8 * 100#8 = 80#8 := by
   decide
 
-/-- The parallelogram law in 8-bit registers. -/
+/-- The parallelogram law modulo $2^8$: the sum and the difference both wrap. -/
 theorem ex_reg_parallelogram :
-    (200#8 + 100#8) * (200#8 + 100#8) + (200#8 + 100#8) * (200#8 + 100#8) + 2#8 * (Machine.gapBV (200#8) (100#8) * Machine.gapBV (200#8) (100#8)) = 64#8 := by
+    (100#8 + 200#8) * (100#8 + 200#8) + (100#8 - 200#8) * (100#8 - 200#8) = 160#8 ∧
+      2#8 * (100#8 * 100#8) + 2#8 * (200#8 * 200#8) = 160#8 := by
   decide
 
-/-- The total overflows 8 bits, but the wrap-around checksum is conserved and no register overflows. -/
+/-- The total does not fit 8 bits, but every register does, and the wrap-around checksum is
+    unchanged. -/
 theorem ex_reg_checksum :
-    pop.map (fun i => (Machine.sweepBV (10#8) [(0, 1), (1, 2)] G0 i).toNat) = [225, 133, 132] ∧ Machine.regSum pop (Machine.sweepBV (10#8) [(0, 1), (1, 2)] G0) = 234#8 ∧ Machine.regSum pop G0 = 234#8 := by
+    pop.map (fun i => (Machine.sweepBV (10#8) [(0, 1), (1, 2)] G0 i).toNat) = [225, 133, 132] ∧
+      Machine.regSum pop (Machine.sweepBV (10#8) [(0, 1), (1, 2)] G0) = 234#8 ∧
+      Machine.regSum pop G0 = 234#8 := by
   decide
 
 /-- One sweep of the running example; the second sweep changes nothing (a fixed point). -/
 theorem ex_run_sweep :
-    pop.map (Abstract.sweep 10 sched F0) = [26, 26, 20] ∧ pop.map (Abstract.sweep 10 sched (Abstract.sweep 10 sched F0)) = [26, 26, 20] := by
+    pop.map (Abstract.sweep 10 sched F0) = [26, 26, 20] ∧
+      pop.map (Abstract.sweep 10 sched (Abstract.sweep 10 sched F0)) = [26, 26, 20] := by
   decide
 
-/-- Total conserved, quadratic and excess potentials drop ($E = Q - \lfloor S^2/n\rfloor = 2144 - 1728$). -/
+/-- Total conserved, quadratic and excess potentials drop ($E = Q - \lfloor S^2/n\rfloor = 2144 -
+    1728$). -/
 theorem ex_run_sums :
-    Abstract.sumOver pop F0 = 72 ∧ Abstract.sumOver pop (Abstract.sweep 10 sched F0) = 72 ∧ Abstract.sqSumOver pop F0 = 2144 ∧ Abstract.sqSumOver pop (Abstract.sweep 10 sched F0) = 1752 ∧ Abstract.excessPotential pop F0 = 416 ∧ Abstract.excessPotential pop (Abstract.sweep 10 sched F0) = 24 := by
+    Abstract.sumOver pop F0 = 72 ∧
+      Abstract.sumOver pop (Abstract.sweep 10 sched F0) = 72 ∧
+      Abstract.sqSumOver pop F0 = 2144 ∧
+      Abstract.sqSumOver pop (Abstract.sweep 10 sched F0) = 1752 ∧
+      Abstract.excessPotential pop F0 = 416 ∧
+      Abstract.excessPotential pop (Abstract.sweep 10 sched F0) = 24 := by
   decide
 
-/-- The result is balanced on every scheduled pair, as the fixed-point theorem predicts. -/
+/-- The result is balanced on every scheduled pair, as the fixed-point theorem says. -/
 theorem ex_run_balanced :
     ∀ e ∈ sched, Abstract.sweep 10 sched F0 e.1 ≤ Abstract.sweep 10 sched F0 e.2 + 1 := by
   decide
 
 /-- The same sweep in 8-bit registers gives the same numbers. -/
 theorem ex_run_registers :
-    pop.map (fun i => (Machine.sweepBV (10#8) sched R0 i).toNat) = [26, 26, 20] ∧ Machine.regSum pop (Machine.sweepBV (10#8) sched R0) = 72#8 := by
+    pop.map (fun i => (Machine.sweepBV (10#8) sched R0 i).toNat) = [26, 26, 20] ∧
+      Machine.regSum pop (Machine.sweepBV (10#8) sched R0) = 72#8 := by
   decide
 
 /-- Order matters for who ends where, but not for the profile. -/
 theorem ex_profile :
-    pop.map (Abstract.sweep 0 complete3 H0) = [1, 2, 1] ∧ pop.map (Abstract.sweep 0 complete3.reverse H0) = [1, 1, 2] := by
+    pop.map (Abstract.sweep 0 complete3 H0) = [1, 2, 1] ∧
+      pop.map (Abstract.sweep 0 complete3.reverse H0) = [1, 1, 2] := by
   decide
 
-/-- Any order: an adversarial rotation makes 2 productive steps, within the bound. -/
+/-- Moves that go round and round: 2 productive steps, within the bound of 5. -/
 theorem ex_mean :
-    Abstract.excessPotential pop H0 = 11 ∧ Abstract.productiveCount 0 (fun t => if t % 3 = 0 then (0, 1) else if t % 3 = 1 then (1, 2) else (2, 0)) H0 6 = 2 := by
+    Abstract.excessPotential pop H0 = 11 ∧
+      Abstract.productiveCount 0 (fun t => if t % 3 = 0 then (0, 1)
+        else if t % 3 = 1 then (1, 2) else (2, 0)) H0 6 = 2 := by
   decide
 
 /-- Exact averaging at doubled resolution. -/
@@ -5516,17 +7741,20 @@ theorem ex_averaging :
 
 /-- Integer states run as unsigned registers after subtracting the floor m. -/
 theorem ex_integers :
-    pop.map (Abstract.intSweep [(1, 0), (1, 2)] I0) = [-1, -1, 0] ∧ pop.map (Abstract.lift (-7) I0) = [0, 12, 7] := by
+    pop.map (Abstract.intSweep [(1, 0), (1, 2)] I0) = [-1, -1, 0] ∧
+      pop.map (Abstract.lift (-7) I0) = [0, 12, 7] := by
   decide
 
 /-- Grim trigger: defecting with two rounds left loses. -/
 theorem ex_game :
-    iteratedPayoff (grimDeviation 3 2) 5 4 0 = 24 ∧ iteratedPayoff (List.replicate 6 (Strategy.Care, Strategy.Care)) 5 4 0 = 30 := by
+    iteratedPayoff (grimDeviation 3 2) 5 4 0 = 24 ∧
+      iteratedPayoff (List.replicate 6 (Strategy.Care, Strategy.Care)) 5 4 0 = 30 := by
   decide
 
 /-- A byte as four base-4 digits and back. -/
 theorem ex_codec :
-    Codec.decodeNat 4 (Codec.encodeNat 4 4 180) = 180 ∧ Abstract.valueOf 4 (Abstract.digitsOf 4 4 180) = 180 := by
+    [3, 2, 1, 0].map (fun i : Fin 4 => (Codec.encodeNat 4 4 180 i).val) = [2, 3, 1, 0] ∧
+      Codec.decodeNat 4 (Codec.encodeNat 4 4 180) = 180 := by
   decide
 
 end CosmicCovenant.Examples
@@ -5541,16 +7769,19 @@ end CosmicCovenant.Examples
 Quantitative rules a system designer can use, derived from Parts I–III.
 
 * **Dissipation law** — one transfer of `t` from `x` to `y` lowers `x² + y²` by exactly
-  `2t(x − y − t)`; summed over sweeps and epochs this is an exact energy balance:
-  `E(after) + D = E(before)`.
+  `2t(x − y − t)` if `t ≤ x − y` (`sq_transfer`); summed over sweeps and epochs this is an exact
+  energy balance: `E(after) + D = E(before)`.
 * **Lifetime traffic bound** — over any number of epochs, `Σ t² ≤ E₀ / 2` and
-  `Σ t ≤ E₀ / 2`: the total volume ever moved is bounded by the initial excess. For half-gap
-  moves the first bound is tight up to a parity correction (`halving_dissipation`).
-* **Minimal sanction** — a penalty `P = S ∸ r·B` is exactly enough to deter a grim-trigger
-  deviation with `r` rounds left; any smaller penalty is not.
+  `Σ t ≤ E₀ / 2`: the total volume ever moved is bounded by the initial excess. For one move of
+  half the gap `g`, the energy lost is `2 t²`, plus `2 t` if `g` is odd (`halving_dissipation`).
+  The bound has further slack when a floor cuts moves short, or when energy is left at the end.
+* **Minimal sanction** — `P = S ∸ r·B` is the least penalty at which one grim-trigger deviation
+  with `r` rounds left pays no more than caring; when `r·B ≤ S` the two then pay the same. To make
+  the deviation pay less takes `P ≥ (S + 1) ∸ r·B`, for `B > 0` (`strict_sanction_iff`). Only this
+  one deviation is compared.
 * **Register sizing** — `n ≤ 2ᵏ` values below `2ʷ` total less than `2^(w + k)`.
-* **Checksum integrity** — the wrap-around checksum changes whenever exactly one register
-  changes.
+* **Single-change detection** — the wrap-around sum changes whenever exactly one register changes.
+  It cannot see units moved from one account to another.
 -/
 
 namespace CosmicCovenant.Design
@@ -5560,24 +7791,13 @@ open CosmicCovenant CosmicCovenant.Abstract
 
 /-! ## Dissipation -/
 
-/-- **Dissipation of one transfer**: moving `t` from `x` to `y` with `2t ≤ x − y` lowers
-    `x² + y²` by exactly `2t(x − y − t)`. -/
-theorem transfer_dissipation (x y t : Nat) (h : 2 * t ≤ x - y) :
-    (x - t) * (x - t) + (y + t) * (y + t) + 2 * t * (x - y - t) = x * x + y * y := by
-  have e := sq_shift_identity x y t h
-  have s : 2 * t * (x - y - t) = 2 * t * (x - y - 2 * t) + 2 * t * t := by
-    rw [← Nat.mul_add]
-    exact congrArg (2 * t * ·) (by omega)
-  rw [s, ← Nat.add_assoc]
-  exact e
-
-/-- Each transfer dissipates at least `2t²`: the dissipation dominates the squared volume. -/
+/-- A transfer `t` of at most half the gap dissipates at least `2t²`. -/
 theorem two_sq_le_dissipation (x y t : Nat) (h : 2 * t ≤ x - y) :
     2 * t * t ≤ 2 * t * (x - y - t) :=
   Nat.mul_le_mul_left (2 * t) (by omega)
 
 /-- **Parity correction**: a half-gap move `t = ⌊g/2⌋` across a gap `g` dissipates exactly
-    `2t² + 2t·(g mod 2)`: the squared-volume bound `Σ t² ≤ E₀/2` is tight up to odd gaps. -/
+    `2t² + 2t·(g mod 2)`. -/
 theorem halving_dissipation (g : Nat) :
     2 * (g / 2) * (g - g / 2) = 2 * (g / 2) * (g / 2) + 2 * (g / 2) * (g % 2) := by
   rw [← Nat.mul_add]
@@ -5605,8 +7825,8 @@ theorem sqSumOver_guardedShift_add_dissipation {L : List ι} (hL : L.Nodup) (c :
         show guardedShift c f u v k * guardedShift c f u v k = f k * f k
         rw [guardedShift_other c f u v hku hkv])
     rw [guardedShift_source, guardedShift_target c f huv] at hupd
-    have hd := transfer_dissipation (f u) (f v) (shiftAmount c f u v)
-      (two_shiftAmount_le_gap c f u v)
+    have hd := sq_transfer (f u) (f v) (shiftAmount c f u v)
+      (Nat.le_trans (Nat.le_mul_of_pos_left _ (by decide)) (two_shiftAmount_le_gap c f u v))
     show sumOver L (fun i => guardedShift c f u v i * guardedShift c f u v i) +
       2 * shiftAmount c f u v * (f u - f v - shiftAmount c f u v) = sumOver L (fun i => f i * f i)
     omega
@@ -5743,18 +7963,30 @@ theorem lifetime_traffic_le {L : List ι} (hL : L.Nodup) (c : Nat) (pairs : List
 
 /-! ## Minimal sanction -/
 
-/-- **Minimal sanction deters**: with penalty `P = S ∸ r·B`, defecting with `r` rounds left
-    does not pay. -/
+/-- **Minimal sanction**: with penalty `P = S ∸ r·B`, defecting with `r` rounds left pays no more
+    than caring. -/
 theorem minimal_sanction_deters (t r B S : Nat) :
     iteratedPayoff (grimDeviation t r) B S (S - r * B) ≤
       iteratedPayoff (List.replicate (t + 1 + r) (Strategy.Care, Strategy.Care)) B S (S - r * B) :=
   grim_deviation_unprofitable (by omega)
 
-/-- **The minimal sanction is tight**: any penalty below `S ∸ r·B` makes defection pay. -/
+/-- **No smaller penalty does**: below `S ∸ r·B`, defecting with `r` rounds left pays more than
+    caring. -/
 theorem below_minimal_sanction_pays {t r B S P : Nat} (hP : P < S - r * B) :
     iteratedPayoff (List.replicate (t + 1 + r) (Strategy.Care, Strategy.Care)) B S P <
       iteratedPayoff (grimDeviation t r) B S P :=
   grim_deviation_profitable (by omega)
+
+/-- **To deter strictly**: for `B > 0`, defecting with `r` rounds left pays less than caring exactly
+    when the penalty is at least `(S + 1) ∸ r·B`. -/
+theorem strict_sanction_iff {t r B S P : Nat} (hB : 0 < B) :
+    iteratedPayoff (grimDeviation t r) B S P <
+      iteratedPayoff (List.replicate (t + 1 + r) (Strategy.Care, Strategy.Care)) B S P ↔
+        (S + 1) - r * B ≤ P := by
+  rw [grimDeviation_payoff, alwaysCare_payoff, Nat.add_mul, Nat.add_mul, Nat.one_mul]
+  constructor
+  · intro h; omega
+  · intro h; omega
 
 /-! ## Register sizing -/
 
@@ -5777,7 +8009,7 @@ theorem register_total_lt {w k : Nat} {κ : Type u} {L : List κ} (F : κ → Bi
     (hn : L.length ≤ 2 ^ k) : sumOver L (fun i => (F i).toNat) < 2 ^ (w + k) :=
   sumOver_lt_two_pow (fun i _ => (F i).isLt) hn
 
-/-! ## Checksum integrity -/
+/-! ## Single-change detection -/
 
 /-- **Single-change detection**: if exactly one register changes, the wrap-around checksum
     changes. (A pair of opposite changes — a conserving transfer — leaves it unchanged, which is
@@ -5823,19 +8055,29 @@ end CosmicCovenant.Design
 -- ============================================================================
 
 /-!
-# Covenant Relay: verified store-and-forward messaging (Part V)
+# Covenant Relay: copy-count rules for store-and-forward messaging (Part V)
 
-A message is created with a budget of `L` copies. When a radio holding `x` copies meets a radio
-holding `y` copies of the same message, it hands over `min (x ∸ 1, halfGap x y)` copies: the
-library's guarded move with floor `1`. Against a radio with no copy this is exactly *binary
-spray-and-wait* (hand over `⌊x/2⌋`, keep `⌈x/2⌉`).
+A message starts with `L` copies at one radio. When a radio with `x` copies meets a radio with `y`
+copies of the same message, it hands over `min (x ∸ 1, halfGap x y)` of them: the library's guarded
+move with floor `1`. To a radio with no copy that is `⌊x/2⌋`.
 
-* **Bounded load** — the copy count never exceeds `L`, in any order of encounters.
-* **No loss** — a radio that holds a copy keeps at least one.
-* **Bounded hand-offs** — in any order, at most `⌊E₀/2⌋` encounters move copies, where
-  `E₀ = L² − ⌊L²/n⌋` for a message starting at one radio.
-* **Sequence numbers** — `w`-bit wrap-around sequence numbers compare correctly while fewer than
-  `2^(w−1)` messages separate them (serial-number arithmetic), and the comparison is asymmetric.
+* **Bounded load.** The number of copies stays `L`, in any order of meetings (`copies_conserved`).
+* **Keep one.** A meeting does not take a radio's last copy (`holders_keep_copies`).
+* **Bounded hand-overs.** In any order, at most `L (L − 1) / 2` meetings move a copy, however many
+  radios there are (`handoffs_le_choose`); with fewer radios than copies `handoffs_le` is sharper.
+* **No promise to deliver.** With at most `2 ^ k` copies, `k + 2` meetings of `k + 3` radios, the
+  addressee among them, can miss the addressee (`halving_misses_soon`). And take any day of meetings
+  among more radios than copies, the addressee not among them: one of these radios can meet the
+  addressee at the end of every such day, and no copy arrives (`same_day_never_delivers`).
+  What other rules can promise is in `Timetable.lean`.
+* **Sequence numbers.** `w`-bit numbers that start again at 0 compare correctly while fewer than
+  `2^(w−1)` messages separate them (`seqLt_of_lt`).
+
+Failed transmissions, broken radios and the time a message takes are not modelled.
+
+**Credits.** Against a radio with no copy the rule is binary spray and wait: Spyropoulos, Psounis
+and Raghavendra (2005), and Definition 4.1 of their paper in IEEE/ACM Trans. Networking 16, 77
+(2008). The comparison of sequence numbers is serial number arithmetic (RFC 1982).
 -/
 
 namespace CosmicCovenant.Relay
@@ -5851,51 +8093,37 @@ def encounter (f : ι → Nat) (u v : ι) : ι → Nat := guardedShift 1 f u v
 /-- A sequence of encounters, in the order they happen. -/
 def encounters (es : List (ι × ι)) (f : ι → Nat) : ι → Nat := sweep 1 es f
 
-/-- **Binary spray-and-wait**: a radio with `x ≥ 2` copies meeting a radio with none hands over
+/-- **Binary spray-and-wait**: a radio with `x` copies meeting a radio with none hands over
     `⌊x/2⌋` and keeps `x − ⌊x/2⌋`. -/
-theorem encounter_binary_spray (f : ι → Nat) {u v : ι} (huv : u ≠ v) (h0 : f v = 0)
-    (h2 : 2 ≤ f u) :
+theorem encounter_binary_spray (f : ι → Nat) {u v : ι} (huv : u ≠ v) (h0 : f v = 0) :
     encounter f u v u = f u - f u / 2 ∧ encounter f u v v = f u / 2 := by
   have ht : shiftAmount 1 f u v = f u / 2 := by
     unfold shiftAmount halfGap
-    rw [h0, if_pos' (show 0 + 2 ≤ f u by omega)]
-    omega
+    rw [h0]
+    by_cases h2 : 0 + 2 ≤ f u
+    · rw [if_pos' h2]; omega
+    · rw [if_neg' h2]; omega
   unfold encounter
   rw [guardedShift_source, guardedShift_target 1 f huv, ht, h0]
   exact ⟨rfl, Nat.zero_add _⟩
 
 omit [DecidableEq ι] in
-/-- A radio with one copy keeps it: it waits for the destination. -/
+/-- A radio with one copy keeps it. -/
 theorem encounter_wait (f : ι → Nat) (u v : ι) (h1 : f u = 1) : shiftAmount 1 f u v = 0 := by
   have := shiftAmount_le_surplus 1 f u v
   omega
 
-/-- **Bounded load**: encounters never create or destroy copies. -/
+/-- **Bounded load**: meetings neither create nor destroy copies. -/
 theorem copies_conserved {L : List ι} (hL : L.Nodup) (es : List (ι × ι)) (hS : Supported L es)
     (f : ι → Nat) : sumOver L (encounters es f) = sumOver L f :=
   sweep_sumOver hL 1 es hS f
 
-/-- One encounter never takes a radio's last copy. -/
-theorem holder_stays (f : ι → Nat) (u v : ι) (i : ι) (h : 1 ≤ f i) : 1 ≤ encounter f u v i := by
-  unfold encounter
-  by_cases hiu : i = u
-  · subst hiu
-    rw [guardedShift_source]
-    have := shiftAmount_le_surplus 1 f i v
-    omega
-  · by_cases hiv : i = v
-    · subst hiv
-      rw [guardedShift_target 1 f (Ne.symm hiu)]
-      omega
-    · rw [guardedShift_other 1 f u v hiu hiv]
-      exact h
-
-/-- **No loss**: whatever the order of encounters, a radio that holds a copy keeps one. -/
-theorem holders_keep_copies : ∀ (es : List (ι × ι)) (f : ι → Nat) (i : ι), 1 ≤ f i →
-    1 ≤ encounters es f i
-  | [], _, _, h => h
-  | (u, v) :: rest, f, i, h =>
-      holders_keep_copies rest (guardedShift 1 f u v) i (holder_stays f u v i h)
+/-- **A holder keeps one**: whatever the order of meetings, a radio that holds a copy still holds
+    one afterwards. -/
+theorem holders_keep_copies (es : List (ι × ι)) (f : ι → Nat) (i : ι) (h : 1 ≤ f i) :
+    1 ≤ encounters es f i := by
+  have := sweep_floor 1 es f i
+  rwa [Nat.min_eq_left h] at this
 
 theorem indicator_sq (i : ι) (c : Nat) :
     (fun k => indicator i c k * indicator i c k) = indicator i (c * c) := by
@@ -5912,7 +8140,7 @@ theorem excess_fresh {L : List ι} (hL : L.Nodup) {src : ι} (hs : src ∈ L) (c
   unfold excessPotential sqSumOver
   rw [indicator_sq, sumOver_indicator hL hs, sumOver_indicator hL hs]
 
-/-- **Bounded hand-offs**: in ANY order of encounters, at most `⌊(L² − ⌊L²/n⌋)/2⌋` of them move
+/-- **Bounded hand-overs**: in any order of meetings, at most `⌊(L² − ⌊L²/n⌋)/2⌋` of them move
     copies of a message that started with `L` copies at one radio. -/
 theorem handoffs_le {L : List ι} (hL : L.Nodup) (s : Nat → ι × ι) (hs : RunSupported L s)
     {src : ι} (hsrc : src ∈ L) (copies t : Nat) :
@@ -5920,6 +8148,271 @@ theorem handoffs_le {L : List ι} (hL : L.Nodup) (s : Nat → ι × ι) (hs : Ru
       (copies * copies - copies * copies / L.length) / 2 := by
   rw [← excess_fresh hL hsrc copies]
   exact productiveCount_le hL 1 s hs _ t
+
+omit [DecidableEq ι] in
+theorem sumOver_le_sqSumOver (L : List ι) (f : ι → Nat) : sumOver L f ≤ sqSumOver L f :=
+  sumOver_le L (fun i _ => by
+    show f i ≤ f i * f i
+    rcases Nat.eq_zero_or_pos (f i) with h0 | hp
+    · rw [h0]; exact Nat.le_refl 0
+    · exact Nat.le_mul_of_pos_right _ hp)
+
+theorem productiveCount_le_runSqVolume (c : Nat) (s : Nat → ι × ι) (f : ι → Nat) :
+    ∀ t, productiveCount c s f t ≤ runSqVolume c s f t
+  | 0 => Nat.le_refl 0
+  | t + 1 => by
+      have ih := productiveCount_le_runSqVolume c s f t
+      show productiveCount c s f t + (if 0 < stepAmount c s f t then 1 else 0) ≤
+        runSqVolume c s f t + stepAmount c s f t * stepAmount c s f t
+      by_cases hPos : 0 < stepAmount c s f t
+      · rw [if_pos' hPos]
+        have : 1 ≤ stepAmount c s f t * stepAmount c s f t := Nat.mul_pos hPos hPos
+        omega
+      · rw [if_neg' hPos]
+        omega
+
+theorem handoffs_le_choose_of_support {L : List ι} (hL : L.Nodup) (s : Nat → ι × ι)
+    (hs : RunSupported L s) {src : ι} (hsrc : src ∈ L) (copies t : Nat) :
+    productiveCount 1 s (indicator src copies) t ≤ (copies * copies - copies) / 2 := by
+  have h1 := sqSumOver_run_add_runSqVolume hL 1 s hs (indicator src copies) t
+  have h2 := sumOver_le_sqSumOver L (run 1 s (indicator src copies) t)
+  rw [run_sumOver hL 1 s hs, sumOver_indicator hL hsrc] at h2
+  have h3 : sqSumOver L (indicator src copies) = copies * copies := by
+    unfold sqSumOver
+    rw [indicator_sq, sumOver_indicator hL hsrc]
+  rw [h3] at h1
+  have h4 := productiveCount_le_runSqVolume 1 s (indicator src copies) t
+  omega
+
+theorem run_productiveCount_congr (c : Nat) {s s' : Nat → ι × ι} (f : ι → Nat) :
+    ∀ t, (∀ i, i < t → s i = s' i) →
+      run c s f t = run c s' f t ∧ productiveCount c s f t = productiveCount c s' f t
+  | 0, _ => ⟨rfl, rfl⟩
+  | t + 1, h => by
+      have ⟨h1, h2⟩ := run_productiveCount_congr c f t (fun i hi => h i (Nat.lt_succ_of_lt hi))
+      have h3 := h t (Nat.lt_succ_self t)
+      refine ⟨?_, ?_⟩
+      · show guardedShift c (run c s f t) (s t).1 (s t).2 = guardedShift c (run c s' f t) _ _
+        rw [h1, h3]
+      · show productiveCount c s f t + (if 0 < shiftAmount c (run c s f t) (s t).1 (s t).2
+            then 1 else 0) = productiveCount c s' f t +
+          (if 0 < shiftAmount c (run c s' f t) (s' t).1 (s' t).2 then 1 else 0)
+        rw [h1, h2, h3]
+
+/-- **Bounded hand-overs, whatever the number of radios**: in any order of meetings, at most
+    `L (L − 1) / 2` of them move copies of a message that started with `L` copies at one radio. New
+    radios may keep turning up. -/
+theorem handoffs_le_choose (s : Nat → ι × ι) (src : ι) (copies t : Nat) :
+    productiveCount 1 s (indicator src copies) t ≤ (copies * copies - copies) / 2 := by
+  obtain ⟨L, hL, hS⟩ := exists_support ((src, src) :: (List.range t).map s)
+  have hsrc : src ∈ L := (supported_cons hS).1.1
+  have hs : RunSupported L (fun i => if i < t then s i else (src, src)) := by
+    intro i
+    by_cases h : i < t
+    · show (if i < t then s i else (src, src)).1 ∈ L ∧ (if i < t then s i else (src, src)).2 ∈ L
+      rw [if_pos' h]
+      exact (supported_cons hS).2 _ (List.mem_map.mpr ⟨i, List.mem_range.mpr h, rfl⟩)
+    · show (if i < t then s i else (src, src)).1 ∈ L ∧ (if i < t then s i else (src, src)).2 ∈ L
+      rw [if_neg' h]; exact ⟨hsrc, hsrc⟩
+  rw [(run_productiveCount_congr 1 (indicator src copies) t
+    (fun i hi => (if_pos' hi : (if i < t then s i else (src, src)) = s i).symm)).2]
+  exact handoffs_le_choose_of_support hL _ hs hsrc copies t
+
+/-! ## What the relay cannot promise -/
+
+/-- Does a holder ever meet `d` along these meetings, oldest first, from the copies `f`? -/
+def delivered (d : ι) : List (ι × ι) → (ι → Nat) → Bool
+  | [], _ => false
+  | (u, v) :: rest, f => (decide (v = d) && decide (1 ≤ f u)) || delivered d rest (encounter f u v)
+
+theorem encounters_append (es : List (ι × ι)) : ∀ (ds : List (ι × ι)) (f : ι → Nat),
+    encounters (ds ++ es) f = encounters es (encounters ds f)
+  | [], _ => rfl
+  | (u, v) :: ds, f => encounters_append es ds (encounter f u v)
+
+theorem delivered_append (d : ι) (es : List (ι × ι)) : ∀ (ds : List (ι × ι)) (f : ι → Nat),
+    delivered d (ds ++ es) f = (delivered d ds f || delivered d es (encounters ds f))
+  | [], _ => rfl
+  | (u, v) :: ds, f => by
+      show ((_ && _) || delivered d (ds ++ es) (encounter f u v)) = (((_ && _) || _) || _)
+      rw [delivered_append d es ds, Bool.or_assoc]; rfl
+
+theorem delivered_of_unmet (d : ι) : ∀ (es : List (ι × ι)) (f : ι → Nat),
+    (∀ e ∈ es, e.2 ≠ d) → delivered d es f = false
+  | [], _, _ => rfl
+  | (u, v) :: es, f, h => by
+      have hv : v ≠ d := h (u, v) (List.mem_cons.mpr (Or.inl rfl))
+      show ((decide (v = d) && _) || _) = false
+      rw [decide_eq_false hv, Bool.false_and, Bool.false_or]
+      exact delivered_of_unmet d es _ (fun e he => h e (List.mem_cons.mpr (Or.inr he)))
+
+theorem somebody_has_none {L : List ι} (hL : L.Nodup) (es : List (ι × ι)) (hS : Supported L es)
+    {src : ι} (hsrc : src ∈ L) (c : Nat) (few : c < L.length) :
+    ∃ j, j ∈ L ∧ encounters es (indicator src c) j = 0 := by
+  rcases forall_mem_or_exists (fun i => 1 ≤ encounters es (indicator src c) i) L with h | ⟨j, hj, h⟩
+  · have := length_mul_le_sumOver h
+    rw [copies_conserved hL es hS, sumOver_indicator hL hsrc] at this
+    omega
+  · exact ⟨j, hj, by omega⟩
+
+/-- The same day `n` times. -/
+def days (day : List (ι × ι)) : Nat → List (ι × ι)
+  | 0 => []
+  | n + 1 => day ++ days day n
+
+theorem encounters_days (day : List (ι × ι)) : ∀ (n : Nat) (f : ι → Nat),
+    encounters (days day n) f = iter (encounters day) n f
+  | 0, _ => rfl
+  | n + 1, f => by
+      show encounters (day ++ days day n) f = iter (encounters day) n (encounters day f)
+      rw [encounters_append, encounters_days day n]
+
+/-- **With more radios than copies, some radio never gets one**, however often the same day of
+    meetings comes back. -/
+theorem left_out_for_good {L : List ι} (hL : L.Nodup) (day : List (ι × ι)) (hS : Supported L day)
+    {src : ι} (hsrc : src ∈ L) (c : Nat) (few : c < L.length) :
+    ∃ j, j ∈ L ∧ ∀ n, iter (encounters day) n (indicator src c) j = 0 := by
+  obtain ⟨k, _, hfix⟩ := sweep_stabilises_excess hL 1 day hS (indicator src c)
+  replace hfix : encounters day (iter (encounters day) k (indicator src c)) =
+      iter (encounters day) k (indicator src c) := hfix
+  have hSk : ∀ n, Supported L (days day n) := by
+    intro n
+    induction n with
+    | zero => intro e he; exact nomatch he
+    | succ n ih =>
+        intro e he
+        rcases List.mem_append.mp he with h | h
+        · exact hS e h
+        · exact ih e h
+  obtain ⟨j, hj, hz⟩ := somebody_has_none hL (days day k) (hSk k) hsrc c few
+  rw [encounters_days] at hz
+  have keep : ∀ n g, 1 ≤ g j → 1 ≤ iter (encounters day) n g j := fun n g h =>
+    iter_preserves (encounters day) (fun g => 1 ≤ g j)
+      (fun g hg => holders_keep_copies day g j hg) n g h
+  refine ⟨j, hj, fun n => ?_⟩
+  rcases Nat.eq_zero_or_pos (iter (encounters day) n (indicator src c) j) with h | h
+  · exact h
+  · exfalso
+    -- kept until day `n + k`, which is the settled state, where `j` has none
+    have h1 := keep k _ h
+    have comm : iter (encounters day) k (iter (encounters day) n (indicator src c)) =
+        iter (encounters day) n (iter (encounters day) k (indicator src c)) := by
+      have swap : ∀ a g, iter (encounters day) a (encounters day g) =
+          encounters day (iter (encounters day) a g) :=
+        fun a g => iter_succ' (encounters day) a g
+      generalize indicator src c = g
+      clear hz h h1 hfix keep hSk
+      induction n generalizing g with
+      | zero => rfl
+      | succ n ih =>
+          show iter (encounters day) k (iter (encounters day) n (encounters day g)) =
+            iter (encounters day) n (encounters day (iter (encounters day) k g))
+          rw [ih, swap]
+    rw [comm, iter_fixed (encounters day) hfix n, hz] at h1
+    exact absurd h1 (by decide)
+
+/-- **The same day never delivers.** Let `day` be meetings among the radios of `L`, more radios than
+    copies, and let `d` be the addressee, outside `L`. Then for some radio `j` of `L`: if
+    every day ends with `j` meeting `d`, no copy ever reaches `d`, however often the day comes back.
+    Nothing here says that meetings lead from the sender to `j`; the theorem is of interest for a day
+    on which they lead to every radio of `L`. -/
+theorem same_day_never_delivers {L : List ι} (hL : L.Nodup) (day : List (ι × ι))
+    (hS : Supported L day) {src : ι} (hsrc : src ∈ L) (c : Nat) (few : c < L.length)
+    {d : ι} (hd : d ∉ L) :
+    ∃ j, j ∈ L ∧ ∀ n, delivered d (days (day ++ [(j, d)]) n) (indicator src c) = false := by
+  obtain ⟨j, hj, hz⟩ := left_out_for_good hL day hS hsrc c few
+  refine ⟨j, hj, fun n => ?_⟩
+  have unmet : ∀ e ∈ day, e.2 ≠ d := fun e he q => hd (q ▸ (hS e he).2)
+  have go : ∀ n g, (∀ m, iter (encounters day) m g j = 0) →
+      delivered d (days (day ++ [(j, d)]) n) g = false := by
+    intro n
+    induction n with
+    | zero => intro g _; rfl
+    | succ n ih =>
+        intro g hg
+        have hj0 : encounters day g j = 0 := hg 1
+        have rest : encounter (encounters day g) j d = encounters day g :=
+          (guardedShift_eq_self_iff 1 _ j d).2 (by
+            have := shiftAmount_le 1 (encounters day g) j d
+            omega)
+        show delivered d ((day ++ [(j, d)]) ++ days (day ++ [(j, d)]) n) g = false
+        rw [List.append_assoc, delivered_append, delivered_of_unmet d day g unmet]
+        show (false || ((_ && decide (1 ≤ encounters day g j)) ||
+          delivered d (days (day ++ [(j, d)]) n) (encounter (encounters day g) j d))) = false
+        rw [rest, ih (encounters day g) (fun m => hg (m + 1)), hj0]
+        simp
+  exact go n _ hz
+
+/-- The sender 0 meets 1, 2, …, i in turn (oldest first). -/
+def meets : Nat → List (Nat × Nat)
+  | 0 => []
+  | i + 1 => meets i ++ [(0, i + 1)]
+
+theorem meets_beyond (c : Nat) : ∀ i w, i < w → encounters (meets i) (indicator 0 c) w = 0
+  | 0, w, h => indicator_ne (by omega) c
+  | i + 1, w, h => by
+      show encounters (meets i ++ [(0, i + 1)]) (indicator 0 c) w = 0
+      rw [encounters_append]
+      show encounter (encounters (meets i) (indicator 0 c)) 0 (i + 1) w = 0
+      unfold encounter
+      rw [guardedShift_other 1 _ 0 (i + 1) (by omega) (by omega)]
+      exact meets_beyond c i w (by omega)
+
+theorem sender_halves (c : Nat) : ∀ i m, c ≤ 2 ^ (i + m) →
+    encounters (meets i) (indicator 0 c) 0 ≤ 2 ^ m
+  | 0, m, h => by
+      rw [Nat.zero_add] at h
+      show indicator 0 c 0 ≤ 2 ^ m
+      rw [indicator_self]; exact h
+  | i + 1, m, h => by
+      have ih := sender_halves c i (m + 1) (by rw [show i + (m + 1) = i + 1 + m by omega]; exact h)
+      have z := meets_beyond c i (i + 1) (Nat.lt_succ_self i)
+      show encounters (meets i ++ [(0, i + 1)]) (indicator 0 c) 0 ≤ 2 ^ m
+      rw [encounters_append]
+      show encounter (encounters (meets i) (indicator 0 c)) 0 (i + 1) 0 ≤ 2 ^ m
+      unfold encounter
+      rw [guardedShift_source]
+      unfold shiftAmount
+      rw [z]
+      rw [Nat.pow_succ] at ih
+      generalize encounters (meets i) (indicator 0 c) 0 = x at ih ⊢
+      have p := Nat.two_pow_pos m
+      unfold halfGap
+      by_cases g : 0 + 2 ≤ x
+      · rw [if_pos' g]; omega
+      · rw [if_neg' g, Nat.min_zero]; omega
+
+/-- **Halving misses soon.** With at most `2 ^ k` copies, `k + 2` meetings of `k + 3` radios can
+    miss the addressee: the sender `0` meets `1, …, k + 1` in turn, and then `k + 1` meets `k +
+    2`. -/
+theorem halving_misses_soon (c k : Nat) (h : c ≤ 2 ^ k) :
+    delivered (k + 2) (meets (k + 1) ++ [(k + 1, k + 2)]) (indicator 0 c) = false := by
+  have one := sender_halves c k 0 h
+  have z := meets_beyond c k (k + 1) (Nat.lt_succ_self k)
+  have none' : encounters (meets (k + 1)) (indicator 0 c) (k + 1) = 0 := by
+    show encounters (meets k ++ [(0, k + 1)]) (indicator 0 c) (k + 1) = 0
+    rw [encounters_append]
+    show encounter (encounters (meets k) (indicator 0 c)) 0 (k + 1) (k + 1) = 0
+    unfold encounter
+    rw [guardedShift_target 1 _ (by omega), z]
+    unfold shiftAmount halfGap
+    rw [z, if_neg' (by have : 2 ^ 0 = 1 := rfl; omega), Nat.min_zero]
+  have unmet : ∀ i, i < k + 2 → ∀ e ∈ meets i, e.2 ≠ k + 2 := by
+    intro i
+    induction i with
+    | zero => intro _ e he; exact nomatch he
+    | succ i ih =>
+        intro hi e he
+        rcases List.mem_append.mp he with h | h
+        · exact ih (by omega) e h
+        · rw [List.mem_singleton.mp h]
+          show i + 1 ≠ k + 2
+          omega
+  rw [delivered_append, delivered_of_unmet (k + 2) _ _ (unmet (k + 1) (by omega))]
+  show (false || ((_ && decide (1 ≤ encounters (meets (k + 1)) (indicator 0 c) (k + 1))) ||
+    false)) = false
+  rw [none']
+  simp
 
 /-! ## Sequence numbers (serial-number arithmetic) -/
 
@@ -5942,7 +8435,7 @@ private theorem half_add_half (hw : 1 ≤ w) : 2 ^ (w - 1) + 2 ^ (w - 1) = 2 ^ w
       rw [Nat.add_sub_cancel, Nat.pow_succ]
       omega
 
-/-- **Wrap-around sequence numbers compare correctly**: if counter `a` is older than `b` by fewer
+/-- **Numbers that start again at 0 compare correctly**: if counter `a` is older than `b` by fewer
     than `2^(w−1)` steps, their `w`-bit registers satisfy `seqLt`, even across wrap-around. -/
 theorem seqLt_of_lt {a b : Nat} (hab : a < b) (hgap : b - a < 2 ^ (w - 1)) :
     seqLt (Machine.reg w a) (Machine.reg w b) := by
@@ -5955,11 +8448,16 @@ theorem seqLt_of_lt {a b : Nat} (hab : a < b) (hgap : b - a < 2 ^ (w - 1)) :
   have : (0#w).toNat = 0 := by rw [BitVec.toNat_ofNat, Nat.zero_mod]
   omega
 
-/-- **Sequence order is asymmetric** (for `w ≥ 1`): never both `x` before `y` and `y` before `x`. -/
-theorem seqLt_asymm (hw : 1 ≤ w) {x y : BitVec w} (h : seqLt x y) : ¬seqLt y x := by
+/-- **Sequence order is asymmetric**: never both `x` before `y` and `y` before `x`. -/
+theorem seqLt_asymm {x y : BitVec w} (h : seqLt x y) : ¬seqLt y x := by
   intro h'
   have hx := x.isLt
   have hy := y.isLt
+  have hw : 1 ≤ w := Nat.pos_of_ne_zero (by
+    intro h0; subst h0
+    exact h.1 (BitVec.eq_of_toNat_eq (by
+      have : 2 ^ 0 = 1 := rfl
+      omega)))
   have hh := half_add_half hw
   have hne : x.toNat ≠ y.toNat := fun e => h.1 (BitVec.eq_of_toNat_eq e)
   rcases Nat.lt_or_ge x.toNat y.toNat with hxy | hxy
@@ -5983,7 +8481,7 @@ theorem seqLt_asymm (hw : 1 ≤ w) {x y : BitVec w} (h : seqLt x y) : ¬seqLt y 
 
 theorem not_seqLt_self (x : BitVec w) : ¬seqLt x x := fun h => h.1 rfl
 
-/-- Example: 16-bit sequence number 65535 precedes 2 after wrap-around (5 messages later). -/
+/-- Example: 16-bit sequence number 65535 precedes 2 after wrap-around (3 messages later). -/
 theorem ex_seq_wrap : seqLt (65535#16) (2#16) ∧ ¬seqLt (2#16) (65535#16) := by decide
 
 end Seq
@@ -5996,6 +8494,444 @@ theorem ex_spray :
 end CosmicCovenant.Relay
 
 -- ============================================================================
+-- Module CosmicCovenant.Applications.Timetable
+-- ============================================================================
+
+/-!
+# Timetable: what a relay can promise, with and without the meetings known ahead (Part V)
+
+A message moves only when two devices meet. A timetable is a log of meetings, newest first;
+`(u, v)` means that `u` can hand something to `v` at that moment, so a two-way meeting is two
+entries. A `Rule` says who holds a copy after each log: it sees all the meetings so far and none
+still to come. To know the timetable is then a matter of the order of quantifiers: with it a rule
+may be chosen for the log, without it one rule must serve every log.
+
+* **With the timetable one copy is enough.** Some rule with a single copy ends at `b` exactly when
+  a chain of meetings in time order leads from `a` to `b` (`one_copy_iff`).
+* **Without it a limit on copies is a blind spot.** After any log that does not
+  lead to `d`, but on which more devices could hold a copy than do, one more meeting is a miss
+  (`one_more_meeting_misses`). Among `L + 2` devices or more, `L + 1` meetings are enough, whoever
+  sends and whoever else is to be reached (`limited_copies_miss`).
+* **A smaller group is safe.** Among `L + 1` devices or fewer, for `L ≥ 1`, some rule with `L`
+  copies misses nobody (`small_group_misses_nobody`).
+* **Dice give a chance, not a promise.** When `a` meets `k` devices in turn and then one of these
+  `k + 1` meets `d`, the best chance is `L` in `k + 1`, for `L ≤ k + 1` (`dice_chance_iff`). Dice are
+  a mixture of rules fixed before the first meeting, and the meetings do not depend on the throw.
+* **Copying at every meeting misses nobody**, and a rule that never misses `d` has to do the same
+  for as long as `d` cannot be reached (`flood_misses_nobody`, `sure_rule_floods`).
+
+A rule here knows every meeting so far, anybody's. So the limits hold all the more for devices that
+know less, while the rule for a small group may be out of their reach.
+
+**Credits.** For one copy see Ramanathan, Basu and Krishnan (CHANTS 2007, Lemmas 3.5 to 3.7), who
+assume unlimited storage. The method for a limit on copies, to see who holds one and then let
+somebody else meet the addressee, is in Theorem 1(a) of Balasubramanian, Levine and Venkataramani
+(IEEE/ACM Trans. Networking 18, 596, 2010), for rules without dice. The step from one rule to
+dice is the usual averaging argument, the easy half of Yao's principle (1977; we have not read
+the paper itself). Copying at every meeting is epidemic routing (Vahdat and Becker 2000).
+-/
+
+namespace CosmicCovenant.Timetable
+
+
+/-- A log of meetings, newest first. `(u, v)`: at that moment `u` can hand something to `v`. -/
+abbrev Meetings (ι : Type u) := List (ι × ι)
+
+/-- A chain of meetings, in time order, that leads from `a` to `b`. -/
+inductive Journey {ι : Type u} (a : ι) : Meetings ι → ι → Prop
+  | start : Journey a [] a
+  | wait {s : Meetings ι} {b : ι} (m : ι × ι) : Journey a s b → Journey a (m :: s) b
+  | hop {s : Meetings ι} {u : ι} (v : ι) : Journey a s u → Journey a ((u, v) :: s) v
+
+/-- A rule for passing on a message that starts at `a`: who holds a copy after each log. A new
+    holder has just met an old one. Copies may be dropped; every entry of the list is a copy. -/
+structure Rule {ι : Type u} (a : ι) where
+  holders : Meetings ι → List ι
+  start : ∀ w, w ∈ holders [] → w = a
+  meet : ∀ u v s w, w ∈ holders ((u, v) :: s) → w ∈ holders s ∨ (w = v ∧ u ∈ holders s)
+
+/-- Does `d` hold a copy at any moment of the log? -/
+def Rule.reaches {ι : Type u} [DecidableEq ι] {a : ι} (R : Rule a) (d : ι) : Meetings ι → Bool
+  | [] => d ∈ R.holders []
+  | m :: s => d ∈ R.holders (m :: s) || R.reaches d s
+
+section
+
+variable {ι : Type u} {a b d u v : ι} {s : Meetings ι}
+
+/-! ## A copy can only be where a chain of meetings leads -/
+
+theorem journey_nil : Journey a [] b ↔ b = a :=
+  ⟨fun h => by cases h; rfl, fun h => h ▸ .start⟩
+
+theorem journey_cons : Journey a ((u, v) :: s) b ↔ Journey a s b ∨ (b = v ∧ Journey a s u) :=
+  ⟨fun h => by
+    cases h with
+    | wait _ h => exact .inl h
+    | hop _ h => exact .inr ⟨rfl, h⟩,
+  fun h => h.elim (.wait _) fun h => h.1 ▸ .hop v h.2⟩
+
+theorem Rule.journey_of_holds (R : Rule a) :
+    ∀ {s : Meetings ι} {b : ι}, b ∈ R.holders s → Journey a s b
+  | [], b, h => journey_nil.2 (R.start b h)
+  | (u, v) :: s, b, h =>
+      journey_cons.2 ((R.meet u v s b h).imp R.journey_of_holds (And.imp_right R.journey_of_holds))
+
+-- After `a` has met each device of a list in turn, that list and `a` are what can be reached.
+theorem journey_star : ∀ {met : List ι} {u : ι}, Journey a (met.map (a, ·)) u ↔ u ∈ a :: met
+  | [], u => by rw [List.map_nil, journey_nil, List.mem_singleton]
+  | x :: met, u => by
+    rw [List.map_cons, journey_cons, journey_star, journey_star]
+    simp only [List.mem_cons, true_or, and_true]
+    exact or_right_comm.trans or_assoc
+
+variable [DecidableEq ι]
+
+theorem Rule.reaches_cons (R : Rule a) {m : ι × ι} :
+    R.reaches d (m :: s) ↔ d ∈ R.holders (m :: s) ∨ R.reaches d s := by
+  simp [Rule.reaches]
+
+theorem Rule.reaches_of_holds (R : Rule a) : ∀ {s : Meetings ι}, d ∈ R.holders s → R.reaches d s
+  | [], h => decide_eq_true h
+  | _ :: _, h => R.reaches_cons.2 (.inl h)
+
+theorem Rule.journey_of_reaches (R : Rule a) : ∀ {s : Meetings ι}, R.reaches d s → Journey a s d
+  | [], h => R.journey_of_holds (of_decide_eq_true h)
+  | m :: _, h =>
+      (R.reaches_cons.1 h).elim R.journey_of_holds fun h => .wait m (R.journey_of_reaches h)
+
+/-- **Only a holder can deliver**: if `d` could not be reached before, then the meeting `(u, d)`
+    brings it a copy only if `u` holds one. -/
+theorem Rule.holds_of_reaches (R : Rule a) (no : ¬Journey a s d)
+    (h : R.reaches d ((u, d) :: s)) : u ∈ R.holders s :=
+  match R.reaches_cons.1 h with
+  | .inl h => (R.meet u d s d h).elim (fun h => absurd (R.journey_of_holds h) no) (·.2)
+  | .inr h => absurd (R.journey_of_reaches h) no
+
+/-! ## With the timetable: one copy -/
+
+/-- One copy: at the moments that `plan` names its holder hands it over, if it is the giver. -/
+def carry (a : ι) (plan : Meetings ι → Bool) : Meetings ι → ι
+  | [] => a
+  | (u, v) :: s => if plan ((u, v) :: s) ∧ carry a plan s = u then v else carry a plan s
+
+/-- The rule with one copy for each plan of a list. -/
+def follow (a : ι) (plans : List (Meetings ι → Bool)) : Rule a where
+  holders s := plans.map (carry a · s)
+  start _ h := have ⟨_, _, e⟩ := List.mem_map.1 h; e.symm
+  meet u v s w h := by
+    have ⟨p, hp, e⟩ := List.mem_map.1 h
+    simp only [carry] at e
+    split at e
+    · next c => exact .inr ⟨e.symm, List.mem_map.2 ⟨p, hp, c.2⟩⟩
+    · exact .inl (List.mem_map.2 ⟨p, hp, e⟩)
+
+-- The plan of a journey: hand the copy over at each hop. What it says of longer logs is free.
+theorem exists_plan (way : Journey a s b) : ∃ p : Meetings ι → Bool,
+    ∀ q, (∀ t, t.length ≤ s.length → q t = p t) → carry a q s = b := by
+  induction way with
+  | start => exact ⟨fun _ => false, fun _ _ => rfl⟩
+  | @wait s b m _ ih =>
+    have ⟨p, h⟩ := ih
+    refine ⟨fun t => decide (t.length ≤ s.length) && p t, fun q hq => ?_⟩
+    have e := h q fun t ht => by simp [hq t (Nat.le_succ_of_le ht), ht]
+    simp [carry, hq (m :: s) (Nat.le_refl _), e, Nat.not_succ_le_self]
+  | @hop s u v _ ih =>
+    have ⟨p, h⟩ := ih
+    refine ⟨fun t => decide (s.length < t.length) || p t, fun q hq => ?_⟩
+    have e := h q fun t ht => by simp [hq t (Nat.le_succ_of_le ht), Nat.not_lt.2 ht]
+    simp [carry, hq ((u, v) :: s) (Nat.le_refl _), e]
+
+/-- **With the timetable one copy is enough**: some rule with a single copy ends at `b` exactly
+    when a chain of meetings in time order leads from `a` to `b`. -/
+theorem one_copy_iff (a b : ι) (s : Meetings ι) :
+    (∃ R : Rule a, (∀ t, (R.holders t).length ≤ 1) ∧ b ∈ R.holders s) ↔ Journey a s b :=
+  ⟨fun ⟨R, _, h⟩ => R.journey_of_holds h, fun way =>
+    have ⟨p, h⟩ := exists_plan way
+    ⟨follow a [p], fun _ => Nat.le_refl 1, List.mem_singleton.2 (h p fun _ _ => rfl).symm⟩⟩
+
+/-! ## Without it: a limit on copies -/
+
+/-- **Pigeonhole principle**: if each member of a duplicate-free list `l` occurs at least `m` times
+    in `H`, then `m · |l| ≤ |H|`. -/
+theorem mul_length_le_of_count {m : Nat} : ∀ {l H : List ι}, l.Nodup →
+    (∀ u ∈ l, m ≤ H.count u) → m * l.length ≤ H.length
+  | [], _, _, _ => Nat.zero_le _
+  | x :: l, H, hl, all => by
+    have ⟨hx, hl⟩ := List.nodup_cons.1 hl
+    have rest := mul_length_le_of_count (H := H.filter fun z => ¬(z == x)) hl fun u hu => by
+      rw [List.count_filter (by simp; exact fun e => hx (e ▸ hu))]
+      exact all u (.tail _ hu)
+    have first := all x (.head _)
+    have : H.length = H.count x + _ :=
+      List.length_eq_countP_add_countP (p := (· == x)) (l := H)
+    rw [← List.countP_eq_length_filter] at rest
+    rw [List.length_cons, Nat.mul_succ]
+    omega
+
+theorem exists_not_mem_of_length_lt {l H : List ι} (hl : l.Nodup) (h : H.length < l.length) :
+    ∃ u ∈ l, ¬u ∈ H :=
+  Decidable.byContradiction fun no => by
+    have := mul_length_le_of_count (m := 1) (H := H) hl fun u hu =>
+      List.count_pos_iff.2 (Decidable.byContradiction fun c => no ⟨u, hu, c⟩)
+    omega
+
+/-- **One more meeting is a miss**: after any log that does not lead to `d`, but on which more
+    devices could hold a copy than do, some meeting `(u, d)` makes a way through to `d`, and `d`
+    never holds a copy. -/
+theorem one_more_meeting_misses (R : Rule a) (no : ¬Journey a s d) {l : List ι} (hl : l.Nodup)
+    (could : ∀ u ∈ l, Journey a s u) (more : (R.holders s).length < l.length) :
+    ∃ u ∈ l, Journey a ((u, d) :: s) d ∧ ¬R.reaches d ((u, d) :: s) :=
+  have ⟨u, hu, out⟩ := exists_not_mem_of_length_lt hl more
+  ⟨u, hu, .hop d (could u hu), fun h => out (R.holds_of_reaches no h)⟩
+
+end
+
+theorem exists_all {n : Nat} : ∀ m, m ≤ n →
+    ∃ l : List (Fin n), l.length = m ∧ l.Nodup ∧ ∀ x : Fin n, x ∈ l ↔ x.1 < m
+  | 0, _ => ⟨[], rfl, .nil, fun _ => ⟨nofun, fun h => absurd h (Nat.not_lt_zero _)⟩⟩
+  | m + 1, h => by
+    have ⟨l, size, hl, all⟩ := exists_all m (Nat.le_of_succ_le h)
+    refine ⟨⟨m, h⟩ :: l, by rw [List.length_cons, size],
+      List.nodup_cons.2 ⟨fun c => Nat.lt_irrefl m ((all _).1 c), hl⟩, fun x => ?_⟩
+    simp only [List.mem_cons, all, Fin.ext_iff]
+    constructor <;> intro h <;> omega
+
+section
+
+variable {ι : Type u} [DecidableEq ι] {a d : ι}
+
+theorem exists_others {l : List ι} (hl : l.Nodup) (had : a ≠ d) : ∀ L, L + 2 ≤ l.length →
+    ∃ met : List ι, met.length = L ∧ (d :: a :: met).Nodup
+  | 0, _ => ⟨[], rfl, by simp [had.symm]⟩
+  | L + 1, h => by
+    have ⟨met, size, hm⟩ := exists_others hl had L (Nat.le_of_succ_le h)
+    have ⟨x, _, new⟩ := exists_not_mem_of_length_lt (H := d :: a :: met) hl
+      (by simp only [List.length_cons]; omega)
+    refine ⟨x :: met, by rw [List.length_cons, size], ?_⟩
+    simp only [List.nodup_cons, List.mem_cons, not_or] at hm new ⊢
+    exact ⟨⟨hm.1.1, Ne.symm new.1, hm.1.2⟩, ⟨Ne.symm new.2.1, hm.2.1⟩, new.2.2, hm.2.2⟩
+
+/-- **Limited copies cannot promise**: if there are `L + 2` devices or more (`l` names that many),
+    then whoever sends and whoever else is to be reached, a rule that never has more than `L` copies
+    has a log of `L + 1` meetings with a way through to `d` on which `d` never holds a copy. -/
+theorem limited_copies_miss {L : Nat} {l : List ι} (hl : l.Nodup) (hn : L + 2 ≤ l.length)
+    (had : a ≠ d) (R : Rule a) (hR : ∀ s, (R.holders s).length ≤ L) :
+    ∃ s, s.length = L + 1 ∧ Journey a s d ∧ ¬R.reaches d s := by
+  have ⟨met, size, hm⟩ := exists_others hl had L hn
+  have ⟨out, hm⟩ := List.nodup_cons.1 hm
+  have ⟨u, _, way, missed⟩ := one_more_meeting_misses R (mt journey_star.1 out) hm
+    (fun _ => journey_star.2)
+    (by rw [List.length_cons, size]; exact Nat.lt_succ_of_le (hR _))
+  exact ⟨_, by simp [size], way, missed⟩
+
+end
+
+-- The same for the devices `0, …, n - 1`.
+example {n L : Nat} (hn : L + 2 ≤ n) {a d : Fin n} (had : a ≠ d) (R : Rule a)
+    (hR : ∀ s, (R.holders s).length ≤ L) :
+    ∃ s, s.length = L + 1 ∧ Journey a s d ∧ ¬R.reaches d s :=
+  have ⟨_, size, hl, _⟩ := exists_all n (Nat.le_refl n)
+  limited_copies_miss hl (size.symm ▸ hn) had R hR
+
+section
+
+variable {ι : Type u} [DecidableEq ι] {a d u : ι} {s : Meetings ι}
+
+/-! ## Copying at every meeting -/
+
+/-- The holders if a copy is made at every meeting, newest first. -/
+def flood (a : ι) : Meetings ι → List ι
+  | [] => [a]
+  | (u, v) :: s => let h := flood a s; if u ∈ h ∧ ¬v ∈ h then v :: h else h
+
+theorem mem_flood : ∀ {s : Meetings ι} {w : ι}, w ∈ flood a s ↔ Journey a s w
+  | [], w => by rw [journey_nil]; exact List.mem_singleton
+  | (u, v) :: s, w => by
+    rw [journey_cons, ← mem_flood, ← mem_flood]
+    simp only [flood]
+    split
+    · next c => simp [c.1, or_comm]
+    · next c =>
+      exact ⟨.inl, fun h => h.elim id fun h =>
+        Decidable.byContradiction fun n => c ⟨h.2, h.1 ▸ n⟩⟩
+
+theorem flood_nodup : ∀ s : Meetings ι, (flood a s).Nodup
+  | [] => by simp [flood]
+  | (u, v) :: s => by
+    simp only [flood]
+    split
+    · next c => exact List.nodup_cons.2 ⟨c.2, flood_nodup s⟩
+    · exact flood_nodup s
+
+/-- **Copying at every meeting misses nobody**: some rule has a copy with exactly the devices that
+    can be reached, after every log. -/
+theorem flood_misses_nobody (a : ι) :
+    ∃ R : Rule a, ∀ s u, u ∈ R.holders s ↔ Journey a s u := by
+  refine ⟨⟨flood a, fun _ => List.mem_singleton.1, fun u v s w h => ?_⟩, fun _ _ => mem_flood⟩
+  simpa only [mem_flood, journey_cons] using h
+
+/-- **It is the only sure way**: a rule that never misses `d` has a copy with exactly the devices
+    that can be reached, for as long as `d` is not one of them. -/
+theorem sure_rule_floods (R : Rule a) (never : ∀ s, Journey a s d → R.reaches d s)
+    (no : ¬Journey a s d) : u ∈ R.holders s ↔ Journey a s u :=
+  ⟨R.journey_of_holds, fun way => R.holds_of_reaches no (never _ (.hop d way))⟩
+
+/-! ## A small group -/
+
+/-- Copy at every meeting, but keep only the newest `L` copies. Among `L + 1` devices this is a
+    rule: no copy has to go before the last of them gets one. -/
+def keepNewest (a : ι) {L : Nat} (few : ∀ l : List ι, l.Nodup → l.length ≤ L + 1) : Rule a where
+  holders s := (flood a s).take L
+  start _ h := List.mem_singleton.1 (List.mem_of_mem_take h)
+  meet u v s w h := by
+    simp only [flood] at h
+    split at h
+    · next c =>
+      have room := Nat.le_of_succ_le_succ (few _ (List.nodup_cons.2 ⟨c.2, flood_nodup s⟩))
+      show w ∈ (flood a s).take L ∨ w = v ∧ u ∈ (flood a s).take L
+      rw [List.take_of_length_le room]
+      exact (List.mem_cons.1 (List.mem_of_mem_take h)).elim (fun e => .inr ⟨e, c.1⟩) .inl
+    · exact .inl h
+
+theorem keepNewest_reaches {L : Nat} (few : ∀ l : List ι, l.Nodup → l.length ≤ L + 2) :
+    ∀ {s : Meetings ι}, Journey a s d → (keepNewest a few).reaches d s
+  | [], h => decide_eq_true (journey_nil.1 h ▸ .head _ : d ∈ [a].take (L + 1))
+  | (u, v) :: s, h => (Rule.reaches_cons _).2 <| by
+    by_cases old : d ∈ flood a s
+    · exact .inr (keepNewest_reaches few (mem_flood.1 old))
+    · have ⟨e, hu⟩ := (journey_cons.1 h).resolve_left (mt mem_flood.2 old)
+      have : flood a ((u, v) :: s) = d :: flood a s := by
+        simp [flood, mem_flood.2 hu, ← e, old]
+      exact .inl (show d ∈ (flood a ((u, v) :: s)).take (L + 1) from this ▸ .head _)
+
+/-- **A smaller group is safe**: among `L + 1` devices or fewer, for `L ≥ 1`, some rule that
+    never has more than `L` copies reaches everything that can be reached, on every log. -/
+theorem small_group_misses_nobody {n L : Nat} (hn : n ≤ L + 1) (hL : 1 ≤ L) (a : Fin n) :
+    ∃ R : Rule a, (∀ s, (R.holders s).length ≤ L) ∧ ∀ s d, Journey a s d → R.reaches d s :=
+  have few (l : List (Fin n)) (h : l.Nodup) : l.length ≤ L + 1 := Nat.le_of_not_lt fun more =>
+    have ⟨_, size, _, all⟩ := exists_all n (Nat.le_refl n)
+    have ⟨x, _, out⟩ :=
+      exists_not_mem_of_length_lt h (size.symm ▸ Nat.lt_of_le_of_lt hn more)
+    out ((all x).2 x.2)
+  match L, hL with
+  | _ + 1, _ =>
+      ⟨keepNewest a few, fun _ => List.length_take_le .., fun _ _ => keepNewest_reaches few⟩
+
+/-! ## Dice
+
+A rule that throws dice is a list of rules, one for each way they can fall, all equally likely. -/
+
+/-- The plan for a copy meant for `u`: it goes to `u` or to `d` and to nobody else. -/
+def meantFor (d u : ι) : Meetings ι → Bool
+  | [] => false
+  | (_, v) :: _ => u = v ∨ d = v
+
+theorem carry_star : ∀ {met : List ι}, (d :: a :: met).Nodup →
+    carry a (meantFor d u) (met.map (a, ·)) = if u ∈ met then u else a
+  | [], _ => by simp [carry]
+  | x :: met, h => by
+    simp only [List.nodup_cons, List.mem_cons, not_or] at h
+    have ih : carry a (meantFor d u) (met.map (a, ·)) = _ := carry_star (by simp [h])
+    simp only [List.map_cons, carry, meantFor, decide_eq_true_eq, ih, List.mem_cons]
+    by_cases hu : u ∈ met <;> by_cases e : u = x <;> simp_all
+
+/-- Copies dealt round the list `l` like cards, `L` for each fall: who gets one in fall `j`. -/
+def hand (l : List ι) (L j : Nat) : List ι :=
+  (List.range L).filterMap fun i => l[(L * j + i) % l.length]?
+
+-- Dealing round is fair: with `L ≤ |l|` and `m · |l| ≤ L · N` each member of `l` is served in at
+-- least `m` of the first `N` falls.
+theorem hand_fair {l : List ι} {L m N : Nat} (hu : u ∈ l) (hL : L ≤ l.length)
+    (enough : m * l.length ≤ L * N) : m ≤ (List.range N).countP fun j => u ∈ hand l L j := by
+  have ⟨t, ht, here⟩ := List.getElem_of_mem hu
+  have turn : ∀ N, L * N ≤ t + l.length * (List.range N).countP fun j => u ∈ hand l L j := by
+    intro N
+    induction N with
+    | zero => exact Nat.zero_le _
+    | succ N ih =>
+      rw [List.range_succ, List.countP_append, List.countP_singleton, Nat.mul_succ]
+      generalize (List.range N).countP _ = c at ih ⊢
+      split
+      · rw [Nat.mul_succ]
+        omega
+      · next h =>
+        refine Nat.le_of_not_lt fun lt => h (decide_eq_true (List.mem_filterMap.2
+          ⟨t + l.length * c - L * N, List.mem_range.2 ?_, ?_⟩))
+        · rw [Nat.add_zero] at lt
+          omega
+        · rw [Nat.add_sub_cancel' ih, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt ht,
+            List.getElem?_eq_getElem ht, here]
+  refine Nat.le_of_not_lt fun lt => ?_
+  have := Nat.mul_le_mul_left l.length lt
+  have := turn N
+  rw [Nat.mul_succ, Nat.mul_comm _ m] at *
+  omega
+
+-- All the copies of all the falls in one list `H`: it names `u` at least as often as the meeting
+-- `(u, d)` delivers.
+theorem exists_heap (no : ¬Journey a s d) {L : Nat} : ∀ dice : List (Rule a),
+    (∀ R ∈ dice, (R.holders s).length ≤ L) → ∃ H : List ι, H.length ≤ L * dice.length ∧
+      ∀ u, dice.countP (·.reaches d ((u, d) :: s)) ≤ H.count u
+  | [], _ => ⟨[], Nat.zero_le _, fun _ => Nat.zero_le _⟩
+  | R :: dice, hR => by
+    have ⟨H, size, count⟩ := exists_heap no dice fun R h => hR R (.tail _ h)
+    refine ⟨R.holders s ++ H, ?_, fun u => ?_⟩
+    · have := hR R (.head _)
+      rw [List.length_append, List.length_cons, Nat.mul_succ]
+      omega
+    · have := count u
+      rw [List.countP_cons, List.count_append]
+      split
+      · next h =>
+        have := List.count_pos_iff.2 (R.holds_of_reaches no h)
+        omega
+      · omega
+
+/-- **With dice the best chance is `L` in `k + 1`**, for `L ≤ k + 1`: when `a` meets the `k` devices
+    of `met` in turn and then one of these `k + 1` meets `d`, where `d`, `a` and the `k` are all
+    different, some dice with `N` falls and at most `L` copies reach `d` in at least `m` of them,
+    whichever it is, exactly when `m · (k + 1) ≤ L · N`. -/
+theorem dice_chance_iff (met : List ι) (hm : (d :: a :: met).Nodup) {L : Nat}
+    (hL : L ≤ met.length + 1) (m N : Nat) :
+    (∃ dice : List (Rule a), dice.length = N ∧ (∀ R ∈ dice, ∀ s, (R.holders s).length ≤ L) ∧
+      ∀ u ∈ a :: met, m ≤ dice.countP (·.reaches d ((u, d) :: met.map (a, ·)))) ↔
+    m * (met.length + 1) ≤ L * N := by
+  constructor
+  · intro ⟨dice, size, hR, all⟩
+    have ⟨out, hm⟩ := List.nodup_cons.1 hm
+    have ⟨H, total, count⟩ :=
+      exists_heap (mt journey_star.1 out) dice fun R h => hR R h (met.map (a, ·))
+    exact size ▸ Nat.le_trans
+      (mul_length_le_of_count hm fun u hu => Nat.le_trans (all u hu) (count u)) total
+  · intro enough
+    refine ⟨(List.range N).map fun j => follow a ((hand (a :: met) L j).map (meantFor d)),
+      by simp, fun R h s => ?_, fun u hu => ?_⟩
+    · obtain ⟨j, _, rfl⟩ := List.mem_map.1 h
+      simpa [follow, hand] using List.length_filterMap_le
+        (fun i => (a :: met)[(L * j + i) % (a :: met).length]?) (List.range L)
+    · have carried : carry a (meantFor d u) (met.map (a, ·)) = u := by
+        rw [carry_star hm]
+        split
+        · rfl
+        · next c => exact ((List.mem_cons.1 hu).resolve_right c).symm
+      rw [List.countP_map]
+      refine Nat.le_trans (hand_fair hu hL enough)
+        (List.countP_mono_left fun j _ hj => Rule.reaches_of_holds _ ?_)
+      exact List.mem_map.2 ⟨_, List.mem_map.2 ⟨u, of_decide_eq_true hj, rfl⟩, by
+        simp [carry, meantFor, carried]⟩
+
+end
+
+/-- Example: `0` meets `1`, then `1` meets `2`, and the message gets through; in the other order it
+    does not reach `2`. -/
+theorem ex_order_matters :
+    flood 0 [((1 : Nat), 2), (0, 1)] = [2, 1, 0] ∧ flood 0 [((0 : Nat), 1), (1, 2)] = [1, 0] := by
+  decide
+
+end CosmicCovenant.Timetable
+
+-- ============================================================================
 -- Module CosmicCovenant.Applications.System
 -- ============================================================================
 
@@ -6005,12 +8941,14 @@ end CosmicCovenant.Relay
 The software in `system/` (kernel, messenger, witness) is ordinary code; these theorems are the
 rules it is tested against on every verification run.
 
-* **Kernel budgets** — rebalancing credits between accounts conserves the total, never pushes
-  an account below the floor, and with a complete schedule ends with every account holding
-  `⌊S/n⌋` or `⌊S/n⌋ + 1` credits: nobody starves.
-* **Copy grants** — a grant of `t` copies from a holder of `x` to a holder of `y` always keeps
-  one copy (`t ≤ x − 1`) and never passes the midpoint (`2t ≤ x − y`). The witness checks
-  exactly these two inequalities on every observed grant.
+* **Kernel budgets.** Rebalancing keeps the total of the credits (`rebalance_conserves`), and an
+  account at or above the floor stays there (`rebalance_floor`). If the schedule is complete and the
+  total `S` is at least `n` times the floor, rebalancing ends with `⌊S/n⌋` or `⌊S/n⌋ + 1` credits on
+  every account (`rebalance_fair`); so nobody starves if there is a credit for each account, `n ≤ S`
+  (`rebalance_no_starvation`). With fewer credits than accounts some account has none.
+* **Copy grants.** A grant of `t` copies from a holder of `x` to a holder of `y` leaves the giver
+  one copy if it had one (`t ≤ x − 1`) and does not pass the midpoint (`2 t ≤ x − y`). The witness
+  checks these two upper limits, among other conditions, on every grant it sees.
 -/
 
 namespace CosmicCovenant.System
@@ -6026,29 +8964,45 @@ theorem rebalance_conserves {L : List ι} (hL : L.Nodup) (floor : Nat) (pairs : 
     sumOver L (sweep floor pairs credits) = sumOver L credits :=
   sweep_sumOver hL floor pairs hS credits
 
-/-- **Kernel: the floor holds**: no account at or above the floor is pushed below it. -/
-theorem rebalance_floor (floor : Nat) (pairs : List (ι × ι)) (credits : ι → Nat)
-    (h : ∀ i, floor ≤ credits i) (i : ι) : floor ≤ sweep floor pairs credits i :=
-  sweep_lower_bound floor pairs credits h i
+/-- **Kernel: the floor holds**: an account at or above the floor stays there, whatever the other
+    accounts hold. -/
+theorem rebalance_floor (floor : Nat) (pairs : List (ι × ι)) (credits : ι → Nat) {i : ι}
+    (h : floor ≤ credits i) : floor ≤ sweep floor pairs credits i := by
+  have := sweep_floor floor pairs credits i
+  rwa [Nat.min_eq_left h] at this
 
-/-- **Kernel: nobody starves.** With a complete schedule, within `⌊E/2⌋` passes every account
-    holds `⌊S/n⌋` or `⌊S/n⌋ + 1` credits. -/
-theorem rebalance_fair {L : List ι} (hL : L.Nodup) (hne : L ≠ []) (pairs : List (ι × ι))
-    (hS : Supported L pairs) (hC : Complete L pairs) (credits : ι → Nat) :
-    ∃ k, k ≤ excessPotential L credits / 2 ∧ ∀ i ∈ L,
-      sumOver L credits / L.length ≤ iter (sweep 0 pairs) k credits i := by
-  obtain ⟨k, hk, hprof, _⟩ :=
-    sweep_reaches_profile hL hne 0 pairs hS hC credits (fun _ => Nat.zero_le _)
-  refine ⟨k, hk, fun i hi => ?_⟩
-  rcases hprof i hi with h | h <;> omega
+/-- **Kernel: fair shares.** With a complete schedule and a total `S` of at least `n` times the
+    floor, whatever each account starts with: after `⌊E/2⌋` passes or more, where
+    `E = Σ credits² − ⌊S²/n⌋` at the start (`excessPotential`), every account holds `⌊S/n⌋` or
+    `⌊S/n⌋ + 1` credits, and exactly `S mod n` accounts hold the larger amount. -/
+theorem rebalance_fair {L : List ι} (hL : L.Nodup) (floor : Nat) (pairs : List (ι × ι))
+    (hS : Supported L pairs) (hC : Complete L pairs) (credits : ι → Nat)
+    (hT : L.length * floor ≤ sumOver L credits) {k : Nat}
+    (hk : excessPotential L credits / 2 ≤ k) :
+    (∀ i ∈ L, iter (sweep floor pairs) k credits i = sumOver L credits / L.length ∨
+        iter (sweep floor pairs) k credits i = sumOver L credits / L.length + 1) ∧
+      countVal L (iter (sweep floor pairs) k credits) (sumOver L credits / L.length + 1) =
+        sumOver L credits % L.length :=
+  sweep_reaches_profile hL floor pairs hS hC credits hT hk
+
+/-- **Kernel: nobody starves**, if in addition there is a credit for each account: `n ≤ S`. -/
+theorem rebalance_no_starvation {L : List ι} (hL : L.Nodup) (floor : Nat) (pairs : List (ι × ι))
+    (hS : Supported L pairs) (hC : Complete L pairs) (credits : ι → Nat)
+    (hT : L.length * floor ≤ sumOver L credits) (hn : L.length ≤ sumOver L credits) {k : Nat}
+    (hk : excessPotential L credits / 2 ≤ k) :
+    ∀ i ∈ L, 1 ≤ iter (sweep floor pairs) k credits i := by
+  intro i hi
+  have h1 : 1 ≤ sumOver L credits / L.length :=
+    (Nat.le_div_iff_mul_le (length_pos_of_mem hi)).2 (by rw [Nat.one_mul]; exact hn)
+  rcases (rebalance_fair hL floor pairs hS hC credits hT hk).1 i hi with h | h <;> omega
 
 omit [DecidableEq ι] in
-/-- **Grant rule, part 1**: a grant always leaves the holder one copy. -/
+/-- **Grant rule, part 1**: a grant leaves the giver one copy, if it had one. -/
 theorem grant_keeps_one (f : ι → Nat) (u v : ι) : shiftAmount 1 f u v ≤ f u - 1 :=
   shiftAmount_le_surplus 1 f u v
 
 omit [DecidableEq ι] in
-/-- **Grant rule, part 2**: a grant never passes the midpoint between the two holders. -/
+/-- **Grant rule, part 2**: a grant does not pass the midpoint between the two holders. -/
 theorem grant_le_half_gap (f : ι → Nat) (u v : ι) : 2 * shiftAmount 1 f u v ≤ f u - f v :=
   two_shiftAmount_le_gap 1 f u v
 
@@ -6066,9 +9020,11 @@ end CosmicCovenant.System
 /-!
 # Parallel moves (Part VII)
 
-Guarded moves on disjoint pairs commute. So two transfers that touch four different holders may
-happen at the same time, or be observed in either order, with the same result: the earlier
-theorems, proved for one move at a time, extend to simultaneous moves on disjoint pairs.
+When no two pairs of a schedule share a holder, the pairs may all move at once. Computing every
+amount from the starting state and applying all of them together gives the same state as the sweep
+(`sweep_eq_allAtOnce`), in any order of the schedule (`sweep_perm_of_apart`). So the theorems about
+sweeps hold for such simultaneous moves too. In a longer schedule, two neighbouring steps that share
+no holder may be swapped wherever they stand (`sweep_swap`).
 -/
 
 namespace CosmicCovenant.Parallel
@@ -6122,13 +9078,116 @@ theorem guardedShift_comm (c : Nat) (f : ι → Nat) {u v a b : ι}
   · rw [guardedShift_other c _ a b hka hkb, guardedShift_other c f u v hku hkv,
       guardedShift_other c _ u v hku hkv, guardedShift_other c f a b hka hkb]
 
-/-- **Adjacent disjoint steps of a schedule may be swapped** without changing the outcome. -/
-theorem sweep_swap (c : Nat) {u v a b : ι} (hua : u ≠ a) (hub : u ≠ b) (hva : v ≠ a)
-    (hvb : v ≠ b) (rest : List (ι × ι)) (f : ι → Nat) :
-    sweep c ((u, v) :: (a, b) :: rest) f = sweep c ((a, b) :: (u, v) :: rest) f := by
-  show sweep c rest (guardedShift c (guardedShift c f u v) a b) =
-    sweep c rest (guardedShift c (guardedShift c f a b) u v)
-  rw [guardedShift_comm c f hua hub hva hvb]
+theorem sweep_append (c : Nat) : ∀ (xs ys : List (ι × ι)) (f : ι → Nat),
+    sweep c (xs ++ ys) f = sweep c ys (sweep c xs f)
+  | [], _, _ => rfl
+  | (u, v) :: xs, ys, f => sweep_append c xs ys (guardedShift c f u v)
+
+/-- **Neighbouring steps that share no holder may be swapped**, anywhere in a schedule. -/
+theorem sweep_swap (c : Nat) (pre : List (ι × ι)) {u v a b : ι} (hua : u ≠ a) (hub : u ≠ b)
+    (hva : v ≠ a) (hvb : v ≠ b) (rest : List (ι × ι)) (f : ι → Nat) :
+    sweep c (pre ++ (u, v) :: (a, b) :: rest) f = sweep c (pre ++ (a, b) :: (u, v) :: rest) f := by
+  rw [sweep_append, sweep_append]
+  show sweep c rest (guardedShift c (guardedShift c _ u v) a b) =
+    sweep c rest (guardedShift c (guardedShift c _ a b) u v)
+  rw [guardedShift_comm c _ hua hub hva hvb]
+
+/-- Two pairs share no holder. -/
+def Apart (p q : ι × ι) : Prop := p.1 ≠ q.1 ∧ p.1 ≠ q.2 ∧ p.2 ≠ q.1 ∧ p.2 ≠ q.2
+
+/-- What `k` gives when every pair acts at once on the state `f`. -/
+def gives (c : Nat) (f : ι → Nat) (pairs : List (ι × ι)) (k : ι) : Nat :=
+  sumOver pairs (fun e => if e.1 = k then shiftAmount c f e.1 e.2 else 0)
+
+/-- What `k` receives when every pair acts at once on the state `f`. -/
+def gets (c : Nat) (f : ι → Nat) (pairs : List (ι × ι)) (k : ι) : Nat :=
+  sumOver pairs (fun e => if e.2 = k then shiftAmount c f e.1 e.2 else 0)
+
+/-- All pairs move at the same time, each amount computed from the starting state. Meant for pairs
+    that share no holder: a giver in several pairs could hand out more than it has. -/
+def allAtOnce (c : Nat) (pairs : List (ι × ι)) (f : ι → Nat) : ι → Nat :=
+  fun k => f k - gives c f pairs k + gets c f pairs k
+
+/-- **Moves on disjoint pairs may all happen at once**: if no two pairs of the schedule share a
+    holder, moving them all at the same time is the same as the sweep. -/
+theorem sweep_eq_allAtOnce (c : Nat) : ∀ (pairs : List (ι × ι)) (f : ι → Nat),
+    pairs.Pairwise Apart → sweep c pairs f = allAtOnce c pairs f
+  | [], f, _ => by
+      funext k
+      show f k = f k - sumOver [] _ + sumOver [] _
+      rw [sumOver_nil, sumOver_nil, Nat.sub_zero, Nat.add_zero]
+  | (u, v) :: rest, f, h => by
+      rw [List.pairwise_cons] at h
+      obtain ⟨hap, hrest⟩ := h
+      show sweep c rest (guardedShift c f u v) = _
+      rw [sweep_eq_allAtOnce c rest _ hrest]
+      funext k
+      -- the later pairs see the same two holdings, so compute the same amounts
+      have hamt : ∀ e ∈ rest, shiftAmount c (guardedShift c f u v) e.1 e.2 =
+          shiftAmount c f e.1 e.2 := by
+        intro e he
+        obtain ⟨h1, h2, h3, h4⟩ := hap e he
+        exact shiftAmount_congr c (guardedShift_other c f u v (Ne.symm h1) (Ne.symm h3))
+          (guardedShift_other c f u v (Ne.symm h2) (Ne.symm h4))
+      have hg : gives c (guardedShift c f u v) rest k = gives c f rest k :=
+        sumOver_congr rest (fun e he => by rw [hamt e he])
+      have hr : gets c (guardedShift c f u v) rest k = gets c f rest k :=
+        sumOver_congr rest (fun e he => by rw [hamt e he])
+      show guardedShift c f u v k - gives c (guardedShift c f u v) rest k +
+          gets c (guardedShift c f u v) rest k =
+        f k - gives c f ((u, v) :: rest) k + gets c f ((u, v) :: rest) k
+      rw [hg, hr]
+      have e1 : gives c f ((u, v) :: rest) k =
+          (if u = k then shiftAmount c f u v else 0) + gives c f rest k := sumOver_cons _ _ _
+      have e2 : gets c f ((u, v) :: rest) k =
+          (if v = k then shiftAmount c f u v else 0) + gets c f rest k := sumOver_cons _ _ _
+      rw [e1, e2]
+      have none_gives : (k = u ∨ k = v) → gives c f rest k = 0 := by
+        intro hk
+        have hz : ∀ e ∈ rest, (if e.1 = k then shiftAmount c f e.1 e.2 else 0) = 0 := by
+          intro e he
+          obtain ⟨h1, h2, h3, h4⟩ := hap e he
+          exact if_neg' (fun h => hk.elim (fun h' => h1 (h'.symm.trans h.symm))
+            (fun h' => h3 (h'.symm.trans h.symm)))
+        unfold gives
+        rw [sumOver_congr rest (g := fun _ => 0) hz, sumOver_zero]
+      have none_gets : (k = u ∨ k = v) → gets c f rest k = 0 := by
+        intro hk
+        have hz : ∀ e ∈ rest, (if e.2 = k then shiftAmount c f e.1 e.2 else 0) = 0 := by
+          intro e he
+          obtain ⟨h1, h2, h3, h4⟩ := hap e he
+          exact if_neg' (fun h => hk.elim (fun h' => h2 (h'.symm.trans h.symm))
+            (fun h' => h4 (h'.symm.trans h.symm)))
+        unfold gets
+        rw [sumOver_congr rest (g := fun _ => 0) hz, sumOver_zero]
+      by_cases huv : u = v
+      · subst huv
+        rw [guardedShift_self, shiftAmount_self]
+        have z : ∀ p : Prop, [Decidable p] → (if p then 0 else 0) = 0 := by
+          intro p _; split <;> rfl
+        rw [z, Nat.zero_add, Nat.zero_add]
+      by_cases hku : k = u
+      · rw [none_gives (Or.inl hku), none_gets (Or.inl hku), if_pos' hku.symm,
+          if_neg' (fun h : v = k => huv (hku.symm.trans h.symm)), hku, guardedShift_source]
+        omega
+      by_cases hkv : k = v
+      · rw [none_gives (Or.inr hkv), none_gets (Or.inr hkv), if_pos' hkv.symm,
+          if_neg' (fun h : u = k => hku h.symm), hkv, guardedShift_target c f huv]
+        omega
+      · rw [if_neg' (fun h : u = k => hku h.symm), if_neg' (fun h : v = k => hkv h.symm),
+          guardedShift_other c f u v hku hkv]
+        omega
+
+/-- **Any order**: when no two pairs share a holder, every order of the schedule gives the same
+    state. -/
+theorem sweep_perm_of_apart (c : Nat) {pairs pairs' : List (ι × ι)} (hp : pairs.Perm pairs')
+    (h : pairs.Pairwise Apart) (f : ι → Nat) : sweep c pairs f = sweep c pairs' f := by
+  have h' : pairs'.Pairwise Apart := hp.pairwise h
+    (fun ⟨h1, h2, h3, h4⟩ => ⟨Ne.symm h1, Ne.symm h3, Ne.symm h2, Ne.symm h4⟩)
+  rw [sweep_eq_allAtOnce c pairs f h, sweep_eq_allAtOnce c pairs' f h']
+  funext k
+  show f k - sumOver pairs _ + sumOver pairs _ = f k - sumOver pairs' _ + sumOver pairs' _
+  rw [sumOver_perm hp, sumOver_perm hp]
 
 /-- Example: on `(40, 12, 20, 2)` the moves `0 → 1` and `2 → 3` give `(26, 26, 11, 11)` in
     either order. -/
@@ -6149,14 +9208,22 @@ end CosmicCovenant.Parallel
 /-!
 # Commons (Part VIII): lossy transfers and protected accounts
 
-Two extensions needed by real shared resources.
+* **Lossy transfers.** A power line or a pipe may deliver less than was sent. `lossyShift` sends
+  the guarded amount `t` and delivers some `d ≤ t`; the rest is gone. What is held afterwards and
+  what was lost add up to what was held before (`lossy_ledger`), and an account at or above the
+  floor stays there (`lossy_floor`, `lossyRun_floor`).
+* **Lossy sharing settles.** All that is ever sent, in any order and with any losses, is at most the
+  number of accounts times what they hold above the floor at the start (`lossySent_le_above`). So
+  however many rounds there are, at most that many of them send anything (`busyRounds_le_above`). A
+  round that sends nothing need not be the last, unless every round uses the same lines: then
+  nothing is sent after it (`lossy_rounds_settle`, `lossy_rest_is_for_good`). Much of the total may
+  be lost by then (`ex_lossy_settles`).
+* **Protected accounts.** A sweep never lowers an account that it does not schedule as a giver
+  (`protected_never_decreases`). A shock (Part II) or the levy of Part IX is not a sweep and can
+  lower it.
 
-* **Lossy transfers.** A power line or a pipe delivers less than was sent. `lossyShift` sends the
-  guarded amount `t` and delivers `d ≤ t`. The total is no longer conserved, but the ledger is
-  exact: `total after + lost = total before`. The floor still holds and each productive move
-  still lowers the pair's energy, so sharing still settles.
-* **Protected accounts.** An account that is never scheduled as a giver (an ecosystem's share of
-  a river, a reserve fund) never decreases, whatever else happens.
+**Credits.** `lossy_pair_descent` extends to transfers with loss the drop of `2 t²` in Lemma 1 of
+Dinitz, Dolev and Kumar (2020, arXiv:2010.02486).
 -/
 
 namespace CosmicCovenant.Commons
@@ -6173,60 +9240,336 @@ def lossyShift (c : Nat) (deliver : Nat → Nat) (f : ι → Nat) (u v : ι) : �
     else if k = v then f v + min (deliver (shiftAmount c f u v)) (shiftAmount c f u v)
     else f k
 
+theorem lossyShift_giver (c : Nat) (deliver : Nat → Nat) (f : ι → Nat) (u v : ι) :
+    lossyShift c deliver f u v u = f u - shiftAmount c f u v := if_pos' rfl
+
+theorem lossyShift_taker (c : Nat) (deliver : Nat → Nat) (f : ι → Nat) {u v : ι} (h : u ≠ v) :
+    lossyShift c deliver f u v v =
+      f v + min (deliver (shiftAmount c f u v)) (shiftAmount c f u v) :=
+  (if_neg' (Ne.symm h)).trans (if_pos' rfl)
+
+theorem lossyShift_other (c : Nat) (deliver : Nat → Nat) (f : ι → Nat) (u v : ι) {k : ι}
+    (hu : k ≠ u) (hv : k ≠ v) : lossyShift c deliver f u v k = f k :=
+  (if_neg' hu).trans (if_neg' hv)
+
+theorem lossyShift_rest (c : Nat) (deliver : Nat → Nat) (f : ι → Nat) (u v : ι)
+    (h : shiftAmount c f u v = 0) : lossyShift c deliver f u v = f := by
+  funext k
+  show (if k = u then f u - shiftAmount c f u v
+    else if k = v then f v + min (deliver (shiftAmount c f u v)) (shiftAmount c f u v)
+    else f k) = f k
+  rw [h, Nat.min_zero]
+  by_cases hu : k = u
+  · rw [if_pos' hu, hu]; exact Nat.sub_zero _
+  · rw [if_neg' hu]
+    by_cases hv : k = v
+    · rw [if_pos' hv, hv]; exact Nat.add_zero _
+    · rw [if_neg' hv]
+
 /-- What one lossy move loses in transit. -/
 def lost (c : Nat) (deliver : Nat → Nat) (f : ι → Nat) (u v : ι) : Nat :=
   shiftAmount c f u v - min (deliver (shiftAmount c f u v)) (shiftAmount c f u v)
 
-/-- **Exact loss ledger**: `total after + lost = total before`. -/
+/-- **Loss ledger**: `total after + lost = total before`. -/
 theorem lossy_ledger {L : List ι} (hL : L.Nodup) (c : Nat) (deliver : Nat → Nat) (f : ι → Nat)
-    {u v : ι} (hu : u ∈ L) (hv : v ∈ L) (huv : u ≠ v) :
+    {u v : ι} (hu : u ∈ L) (hv : v ∈ L) :
     sumOver L (lossyShift c deliver f u v) + lost c deliver f u v = sumOver L f := by
+  by_cases huv : u = v
+  · have h0 : shiftAmount c f u v = 0 := by rw [huv, shiftAmount_self]
+    unfold lost
+    rw [lossyShift_rest c deliver f u v h0, h0, Nat.zero_sub, Nat.add_zero]
   have hupd := sumOver_update_two (g := lossyShift c deliver f u v) hL hu hv huv
-    (fun k hku hkv => by
-      show (if k = u then _ else if k = v then _ else f k) = f k
-      rw [if_neg' hku, if_neg' hkv])
-  have gu : lossyShift c deliver f u v u = f u - shiftAmount c f u v := by
-    show (if u = u then _ else _) = _
-    rw [if_pos' rfl]
-  have gv : lossyShift c deliver f u v v =
-      f v + min (deliver (shiftAmount c f u v)) (shiftAmount c f u v) := by
-    show (if v = u then _ else if v = v then _ else _) = _
-    rw [if_neg' (Ne.symm huv), if_pos' rfl]
+    (fun k => lossyShift_other c deliver f u v)
   have ht := shiftAmount_le c f u v
   have hm := Nat.min_le_right (deliver (shiftAmount c f u v)) (shiftAmount c f u v)
   unfold lost
-  rw [gu, gv] at hupd
+  rw [lossyShift_giver, lossyShift_taker c deliver f huv] at hupd
   omega
 
-/-- A lossy network never gains: the total can only fall. -/
+/-- A lossy move never raises the total. -/
 theorem lossy_total_le {L : List ι} (hL : L.Nodup) (c : Nat) (deliver : Nat → Nat) (f : ι → Nat)
-    {u v : ι} (hu : u ∈ L) (hv : v ∈ L) (huv : u ≠ v) :
+    {u v : ι} (hu : u ∈ L) (hv : v ∈ L) :
     sumOver L (lossyShift c deliver f u v) ≤ sumOver L f := by
-  have := lossy_ledger hL c deliver f hu hv huv
+  have := lossy_ledger hL c deliver f hu hv
   omega
 
-/-- **The floor survives losses**: nobody at or above the floor is pushed below it. -/
-theorem lossy_floor (c : Nat) (deliver : Nat → Nat) (f : ι → Nat) (h : ∀ i, c ≤ f i) (u v k : ι) :
-    c ≤ lossyShift c deliver f u v k := by
+/-- **The floor survives losses**: a lossy move leaves an account at or above the floor if it was
+    there before, whatever the other accounts hold. -/
+theorem lossy_floor (c : Nat) (deliver : Nat → Nat) (f : ι → Nat) (u v : ι) {k : ι}
+    (h : c ≤ f k) : c ≤ lossyShift c deliver f u v k := by
   have hs := shiftAmount_le_surplus c f u v
-  have hu := h u
-  have hv := h v
-  have hk := h k
   show c ≤ (if k = u then _ else if k = v then _ else f k)
   by_cases hku : k = u
-  · rw [if_pos' hku]; omega
+  · rw [if_pos' hku]; rw [hku] at h; omega
   · rw [if_neg' hku]
     by_cases hkv : k = v
-    · rw [if_pos' hkv]; omega
-    · rw [if_neg' hkv]; exact hk
+    · rw [if_pos' hkv]; rw [hkv] at h; omega
+    · rw [if_neg' hkv]; exact h
 
-/-- **Losses do not stop convergence**: a productive lossy move still lowers the pair's energy. -/
-theorem lossy_pair_descent {x y t d : Nat} (ht : 0 < t) (h : 2 * t ≤ x - y) (hd : d ≤ t) :
-    (x - t) * (x - t) + (y + d) * (y + d) < x * x + y * y := by
-  have h1 := sq_shift_lt ht h
+/-- Sending `t`, at most half the gap, lowers the sum of the two squares by at least `2 t²`, whatever
+    part `d ≤ t` arrives. -/
+theorem lossy_pair_descent {x y t d : Nat} (h : 2 * t ≤ x - y) (hd : d ≤ t) :
+    (x - t) * (x - t) + (y + d) * (y + d) + 2 * t * t ≤ x * x + y * y := by
+  have h1 := sq_shift_identity x y t h
   have h2 : (y + d) * (y + d) ≤ (y + t) * (y + t) :=
     Nat.mul_le_mul (Nat.add_le_add_left hd y) (Nat.add_le_add_left hd y)
   omega
+
+/-! ## Lossy sharing settles
+
+The measure is `Σ_i Σ_j max (g i) (g j)`, where `g` is what each account holds above the floor. A
+transfer of `t` lowers it by at least `2 t`, and it is at most `2 n Σ g`. -/
+
+/-- Lossy moves one after another, each with its own loss. -/
+def lossyRun (c : Nat) : List (ι × ι × (Nat → Nat)) → (ι → Nat) → (ι → Nat)
+  | [], f => f
+  | (u, v, deliver) :: rest, f => lossyRun c rest (lossyShift c deliver f u v)
+
+/-- All that is sent along a lossy run, what is lost included. -/
+def lossySent (c : Nat) : List (ι × ι × (Nat → Nat)) → (ι → Nat) → Nat
+  | [], _ => 0
+  | (u, v, deliver) :: rest, f =>
+      shiftAmount c f u v + lossySent c rest (lossyShift c deliver f u v)
+
+/-- Every line of the list joins two accounts of `L`. -/
+def Within (L : List ι) (es : List (ι × ι × (Nat → Nat))) : Prop := ∀ e ∈ es, e.1 ∈ L ∧ e.2.1 ∈ L
+
+omit [DecidableEq ι] in
+theorem Within.head {L : List ι} {u v : ι} {deliver : Nat → Nat}
+    {rest : List (ι × ι × (Nat → Nat))} (h : Within L ((u, v, deliver) :: rest)) :
+    (u ∈ L ∧ v ∈ L) ∧ Within L rest :=
+  ⟨h (u, v, deliver) (List.mem_cons.mpr (Or.inl rfl)),
+    fun e he => h e (List.mem_cons.mpr (Or.inr he))⟩
+
+/-- An account at or above the floor stays there along a whole lossy run. -/
+theorem lossyRun_floor (c : Nat) {i : ι} : ∀ (es : List (ι × ι × (Nat → Nat))) (f : ι → Nat),
+    c ≤ f i → c ≤ lossyRun c es f i
+  | [], _, h => h
+  | (u, v, deliver) :: rest, f, h => lossyRun_floor c rest _ (lossy_floor c deliver f u v h)
+
+/-- `Σ_i Σ_j max (g i) (g j)`, over all ordered pairs. -/
+def pairMax (L : List ι) (g : ι → Nat) : Nat :=
+  sumOver L (fun j => sumOver L (fun i => max (g i) (g j)))
+
+theorem sum_two_drop {L : List ι} (hL : L.Nodup) (F G : ι → Nat) (r : Nat) {u v : ι}
+    (hu : u ∈ L) (hv : v ∈ L) (huv : u ≠ v) (away : ∀ k, k ≠ u → k ≠ v → G k ≤ F k)
+    (two : G u + G v + r ≤ F u + F v) : sumOver L G + r ≤ sumOver L F := by
+  have key : ∀ H : ι → Nat, H u = F u → H v = F v → (∀ k, k ≠ u → k ≠ v → H k = G k) →
+      (∀ k, H k ≤ F k) → sumOver L G + r ≤ sumOver L F := by
+    intro H e1 e2 e3 e4
+    have h := sumOver_update_two hL hu hv huv (f := H) (g := G) (fun k a b => (e3 k a b).symm)
+    have le := sumOver_le L (f := H) (g := F) (fun k _ => e4 k)
+    rw [e1, e2] at h
+    omega
+  refine key (fun k => if k = u then F u else if k = v then F v else G k) (if_pos' rfl)
+    ((if_neg' (Ne.symm huv)).trans (if_pos' rfl))
+    (fun k a b => (if_neg' a).trans (if_neg' b)) (fun k => ?_)
+  show (if k = u then F u else if k = v then F v else G k) ≤ F k
+  by_cases hku : k = u
+  · rw [if_pos' hku, hku]; exact Nat.le_refl _
+  · rw [if_neg' hku]
+    by_cases hkv : k = v
+    · rw [if_pos' hkv, hkv]; exact Nat.le_refl _
+    · rw [if_neg' hkv]; exact away k hku hkv
+
+-- Two values `p, q` become `p', q'`, where `p' + t = p` and `q' ≤ p'` and `q' ≤ q + t`.
+theorem pairMax_drop {L : List ι} (hL : L.Nodup) {f g : ι → Nat} {u v : ι} {t : Nat}
+    (hu : u ∈ L) (hv : v ∈ L) (huv : u ≠ v) (ho : ∀ k, k ≠ u → k ≠ v → g k = f k)
+    (h1 : g u + t = f u) (h2 : g v ≤ g u) (h3 : g v ≤ f v + t) :
+    pairMax L g + 2 * t ≤ pairMax L f := by
+  have closer : ∀ z, max (g u) z + max (g v) z ≤ max (f u) z + max (f v) z := fun z => by
+    simp only [Nat.max_def]
+    repeat' split
+    all_goals omega
+  have row : ∀ z r, max (g u) z + max (g v) z + r ≤ max (f u) z + max (f v) z →
+      sumOver L (fun i => max (g i) z) + r ≤ sumOver L (fun i => max (f i) z) := fun z r h =>
+    sum_two_drop hL _ _ r hu hv huv (fun k hku hkv => by
+      show max (g k) z ≤ max (f k) z
+      rw [ho k hku hkv]; exact Nat.le_refl _) h
+  have r1 := row (g u) t (by simp only [Nat.max_def]; repeat' split
+                             all_goals omega)
+  have r2 := row (g v) t (by simp only [Nat.max_def]; repeat' split
+                             all_goals omega)
+  have cols : sumOver L (fun i => max (f i) (g u)) + sumOver L (fun i => max (f i) (g v)) ≤
+      sumOver L (fun i => max (f i) (f u)) + sumOver L (fun i => max (f i) (f v)) := by
+    rw [← sumOver_add, ← sumOver_add]
+    refine sumOver_le L (fun i _ => ?_)
+    show max (f i) (g u) + max (f i) (g v) ≤ max (f i) (f u) + max (f i) (f v)
+    rw [Nat.max_comm (f i), Nat.max_comm (f i), Nat.max_comm (f i), Nat.max_comm (f i)]
+    exact closer (f i)
+  exact sum_two_drop hL (fun j => sumOver L (fun i => max (f i) (f j)))
+    (fun j => sumOver L (fun i => max (g i) (g j))) (2 * t) hu hv huv
+    (fun k hku hkv => by
+      show sumOver L (fun i => max (g i) (g k)) ≤ sumOver L (fun i => max (f i) (f k))
+      rw [ho k hku hkv]; exact row (f k) 0 (closer (f k)))
+    (by
+      show sumOver L (fun i => max (g i) (g u)) + sumOver L (fun i => max (g i) (g v)) + 2 * t ≤
+        sumOver L (fun i => max (f i) (f u)) + sumOver L (fun i => max (f i) (f v))
+      omega)
+
+omit [DecidableEq ι] in
+theorem pairMax_le (L : List ι) (g : ι → Nat) : pairMax L g ≤ 2 * (L.length * sumOver L g) := by
+  have h : pairMax L g ≤ sumOver L (fun j => sumOver L g + L.length * g j) := by
+    refine sumOver_le L (fun j _ => ?_)
+    rw [← sumOver_const L (g j), ← sumOver_add]
+    exact sumOver_le L (fun i _ => Nat.max_le.mpr ⟨Nat.le_add_right _ _, Nat.le_add_left _ _⟩)
+  rw [sumOver_add, sumOver_const, sumOver_mul_left] at h
+  omega
+
+/-- **One lossy move of `t` lowers `Σ_i Σ_j max` by at least `2 t`**, counted on what each account
+    holds above the floor. -/
+theorem pairMax_lossyShift {L : List ι} (hL : L.Nodup) (c : Nat) (deliver : Nat → Nat)
+    (f : ι → Nat) {u v : ι} (hu : u ∈ L) (hv : v ∈ L) :
+    pairMax L (fun i => lossyShift c deliver f u v i - c) + 2 * shiftAmount c f u v ≤
+      pairMax L (fun i => f i - c) := by
+  rcases Nat.eq_zero_or_pos (shiftAmount c f u v) with h0 | hp
+  · rw [lossyShift_rest c deliver f u v h0, h0]; exact Nat.le_refl _
+  · have huv : u ≠ v := fun e => by rw [e, shiftAmount_self] at hp; exact Nat.lt_irrefl 0 hp
+    have ht := two_shiftAmount_le_gap c f u v
+    have hs := shiftAmount_le_surplus c f u v
+    have hd := Nat.min_le_right (deliver (shiftAmount c f u v)) (shiftAmount c f u v)
+    refine pairMax_drop hL hu hv huv (fun k a b => ?_) ?_ ?_ ?_
+    · show lossyShift c deliver f u v k - c = f k - c
+      rw [lossyShift_other c deliver f u v a b]
+    · show lossyShift c deliver f u v u - c + shiftAmount c f u v = f u - c
+      rw [lossyShift_giver]; omega
+    · show lossyShift c deliver f u v v - c ≤ lossyShift c deliver f u v u - c
+      rw [lossyShift_giver, lossyShift_taker c deliver f huv]; omega
+    · show lossyShift c deliver f u v v - c ≤ f v - c + shiftAmount c f u v
+      rw [lossyShift_taker c deliver f huv]; omega
+
+theorem lossyRun_linear {L : List ι} (hL : L.Nodup) (c : Nat) :
+    ∀ (es : List (ι × ι × (Nat → Nat))) (f : ι → Nat), Within L es →
+      2 * lossySent c es f + pairMax L (fun i => lossyRun c es f i - c) ≤
+        pairMax L (fun i => f i - c)
+  | [], f, _ => by
+      show 2 * 0 + pairMax L (fun i => f i - c) ≤ pairMax L (fun i => f i - c)
+      omega
+  | (u, v, deliver) :: rest, f, h => by
+      have ih := lossyRun_linear hL c rest (lossyShift c deliver f u v) h.head.2
+      have hd := pairMax_lossyShift hL c deliver f h.head.1.1 h.head.1.2
+      show 2 * (shiftAmount c f u v + lossySent c rest (lossyShift c deliver f u v)) +
+        pairMax L (fun i => lossyRun c rest (lossyShift c deliver f u v) i - c) ≤ _
+      omega
+
+/-- **All that is ever sent is at most `n · Σ (f i ∸ c)`**, in any order and whatever is lost: the
+    number of accounts times what they hold above the floor at the start. -/
+theorem lossySent_le_above {L : List ι} (hL : L.Nodup) (c : Nat)
+    (es : List (ι × ι × (Nat → Nat))) (f : ι → Nat) (h : Within L es) :
+    lossySent c es f ≤ L.length * sumOver L (fun i => f i - c) := by
+  have h1 := lossyRun_linear hL c es f h
+  have h2 := pairMax_le L (fun i => f i - c)
+  omega
+
+/-- The state after `k` rounds, each of them a list of lossy moves. -/
+def lossyAfter (c : Nat) (rounds : Nat → List (ι × ι × (Nat → Nat))) (f : ι → Nat) :
+    Nat → (ι → Nat)
+  | 0 => f
+  | k + 1 => lossyRun c (rounds k) (lossyAfter c rounds f k)
+
+/-- All that is sent in the first `k` rounds. -/
+def sentSoFar (c : Nat) (rounds : Nat → List (ι × ι × (Nat → Nat))) (f : ι → Nat) : Nat → Nat
+  | 0 => 0
+  | k + 1 => sentSoFar c rounds f k + lossySent c (rounds k) (lossyAfter c rounds f k)
+
+theorem sentSoFar_linear {L : List ι} (hL : L.Nodup) (c : Nat)
+    (rounds : Nat → List (ι × ι × (Nat → Nat))) (f : ι → Nat) (h : ∀ k, Within L (rounds k)) :
+    ∀ k, 2 * sentSoFar c rounds f k + pairMax L (fun i => lossyAfter c rounds f k i - c) ≤
+      pairMax L (fun i => f i - c)
+  | 0 => by
+      show 2 * 0 + pairMax L (fun i => f i - c) ≤ pairMax L (fun i => f i - c)
+      omega
+  | k + 1 => by
+      have ih := sentSoFar_linear hL c rounds f h k
+      have g := lossyRun_linear hL c (rounds k) (lossyAfter c rounds f k) (h k)
+      show 2 * (sentSoFar c rounds f k + lossySent c (rounds k) (lossyAfter c rounds f k)) +
+        pairMax L (fun i => lossyRun c (rounds k) (lossyAfter c rounds f k) i - c) ≤ _
+      omega
+
+/-- How many of the first `k` rounds send anything. -/
+def busyRounds (c : Nat) (rounds : Nat → List (ι × ι × (Nat → Nat))) (f : ι → Nat) : Nat → Nat
+  | 0 => 0
+  | k + 1 => busyRounds c rounds f k +
+      (if 0 < lossySent c (rounds k) (lossyAfter c rounds f k) then 1 else 0)
+
+theorem busyRounds_le_sentSoFar (c : Nat) (rounds : Nat → List (ι × ι × (Nat → Nat)))
+    (f : ι → Nat) : ∀ k, busyRounds c rounds f k ≤ sentSoFar c rounds f k
+  | 0 => Nat.le_refl 0
+  | k + 1 => by
+      have ih := busyRounds_le_sentSoFar c rounds f k
+      show busyRounds c rounds f k +
+        (if 0 < lossySent c (rounds k) (lossyAfter c rounds f k) then 1 else 0) ≤
+        sentSoFar c rounds f k + lossySent c (rounds k) (lossyAfter c rounds f k)
+      by_cases h : 0 < lossySent c (rounds k) (lossyAfter c rounds f k)
+      · rw [if_pos' h]; omega
+      · rw [if_neg' h]; omega
+
+/-- **Lossy sharing settles**: however many rounds there are, and whatever each of them does and
+    loses, at most `n · Σ (f i ∸ c)` of them send anything. -/
+theorem busyRounds_le_above {L : List ι} (hL : L.Nodup) (c : Nat)
+    (rounds : Nat → List (ι × ι × (Nat → Nat))) (f : ι → Nat) (h : ∀ k, Within L (rounds k))
+    (k : Nat) : busyRounds c rounds f k ≤ L.length * sumOver L (fun i => f i - c) := by
+  have h1 := busyRounds_le_sentSoFar c rounds f k
+  have h2 := sentSoFar_linear hL c rounds f h k
+  have h3 := pairMax_le L (fun i => f i - c)
+  omega
+
+theorem lossyRun_of_sent_zero (c : Nat) : ∀ (es : List (ι × ι × (Nat → Nat))) (f : ι → Nat),
+    lossySent c es f = 0 → lossyRun c es f = f ∧ ∀ e ∈ es, shiftAmount c f e.1 e.2.1 = 0
+  | [], _, _ => ⟨rfl, fun _ he => nomatch he⟩
+  | (u, v, deliver) :: rest, f, h => by
+      have h' : shiftAmount c f u v + lossySent c rest (lossyShift c deliver f u v) = 0 := h
+      have hs : shiftAmount c f u v = 0 := by omega
+      have e := lossyShift_rest c deliver f u v hs
+      have ih := lossyRun_of_sent_zero c rest f (by rw [e] at h'; omega)
+      refine ⟨(show lossyRun c rest (lossyShift c deliver f u v) = f by rw [e]; exact ih.1),
+        fun x hx => ?_⟩
+      rcases List.mem_cons.mp hx with rfl | hx
+      · exact hs
+      · exact ih.2 x hx
+
+theorem lossyRun_of_idle (c : Nat) : ∀ (es : List (ι × ι × (Nat → Nat))) (f : ι → Nat),
+    (∀ e ∈ es, shiftAmount c f e.1 e.2.1 = 0) → lossyRun c es f = f
+  | [], _, _ => rfl
+  | (u, v, deliver) :: rest, f, h => by
+      show lossyRun c rest (lossyShift c deliver f u v) = f
+      rw [lossyShift_rest c deliver f u v (h (u, v, deliver) (List.mem_cons.mpr (Or.inl rfl)))]
+      exact lossyRun_of_idle c rest f (fun e he => h e (List.mem_cons.mpr (Or.inr he)))
+
+/-- **A round that sends nothing comes soon**: whatever each round does and loses, one of the first
+    `n · Σ (f i ∸ c) + 1` rounds is such a round. Later rounds on other lines may send again. -/
+theorem lossy_rounds_settle {L : List ι} (hL : L.Nodup) (c : Nat)
+    (rounds : Nat → List (ι × ι × (Nat → Nat))) (f : ι → Nat) (h : ∀ k, Within L (rounds k)) :
+    ∃ k, k ≤ L.length * sumOver L (fun i => f i - c) ∧
+      ∀ e ∈ rounds k, shiftAmount c (lossyAfter c rounds f k) e.1 e.2.1 = 0 := by
+  have hb := sentSoFar_linear hL c rounds f h (L.length * sumOver L (fun i => f i - c) + 1)
+  have hp := pairMax_le L (fun i => f i - c)
+  obtain ⟨k, hk, hs⟩ := exists_stall (sentSoFar c rounds f) (fun _ => Nat.le_add_right _ _)
+    (L.length * sumOver L (fun i => f i - c) + 1) (by show _ < 0 + _; omega)
+  refine ⟨k, Nat.le_of_lt_succ hk, (lossyRun_of_sent_zero c (rounds k) _ ?_).2⟩
+  have : sentSoFar c rounds f k + lossySent c (rounds k) (lossyAfter c rounds f k) =
+    sentSoFar c rounds f k := hs
+  omega
+
+/-- **With the same lines it is the end**: if every round goes through the same lines, with whatever
+    losses, the state no longer changes after some round `k ≤ n · Σ (f i ∸ c)`. -/
+theorem lossy_rest_is_for_good {L : List ι} (hL : L.Nodup) (c : Nat)
+    (rounds : Nat → List (ι × ι × (Nat → Nat))) (f : ι → Nat) (h : ∀ k, Within L (rounds k))
+    (same : ∀ j k, ∀ e ∈ rounds j, ∃ e' ∈ rounds k, e'.1 = e.1 ∧ e'.2.1 = e.2.1) :
+    ∃ k, k ≤ L.length * sumOver L (fun i => f i - c) ∧
+      ∀ m, lossyAfter c rounds f (k + m) = lossyAfter c rounds f k := by
+  obtain ⟨k, hk, q⟩ := lossy_rounds_settle hL c rounds f h
+  refine ⟨k, hk, fun m => ?_⟩
+  induction m with
+  | zero => rfl
+  | succ m ih =>
+      show lossyRun c (rounds (k + m)) (lossyAfter c rounds f (k + m)) = _
+      rw [ih]
+      refine lossyRun_of_idle c _ _ (fun e he => ?_)
+      obtain ⟨e', he', h1, h2⟩ := same (k + m) k e he
+      rw [← h1, ← h2]; exact q e' he'
+
+/-! ## Protected accounts -/
 
 /-- One guarded move never lowers anyone but its giver. -/
 theorem guardedShift_ge_of_ne (c : Nat) (f : ι → Nat) (u v : ι) {e : ι} (he : e ≠ u) :
@@ -6238,7 +9581,7 @@ theorem guardedShift_ge_of_ne (c : Nat) (f : ι → Nat) (u v : ι) {e : ι} (he
   · rw [guardedShift_other c f u v he hev]
     exact Nat.le_refl _
 
-/-- **Protected accounts**: an account that is never scheduled as a giver never decreases. -/
+/-- **Protected accounts**: a sweep never lowers an account that it does not schedule as a giver. -/
 theorem protected_never_decreases (c : Nat) (e : ι) :
     ∀ (pairs : List (ι × ι)) (f : ι → Nat), (∀ p ∈ pairs, p.1 ≠ e) → f e ≤ sweep c pairs f e
   | [], _, _ => Nat.le_refl _
@@ -6256,6 +9599,14 @@ theorem ex_lossy :
     lost 10 (fun t => t - t / 7) (fun i => if i = 0 then 40 else 12) (0 : Nat) 1 = 2 := by
   decide
 
+/-- Example: a line that delivers nothing. `(40, 12)` settles at `(13, 12)`, and 27 units are
+    lost. -/
+theorem ex_lossy_settles :
+    [0, 1].map (lossyRun 0 (List.replicate 5 ((0 : Nat), 1, fun _ => 0))
+      (fun i => if i = 0 then 40 else 12)) = [13, 12] ∧
+    [0, 1].map (lossyRun 0 (List.replicate 6 ((0 : Nat), 1, fun _ => 0))
+      (fun i => if i = 0 then 40 else 12)) = [13, 12] := by decide
+
 end CosmicCovenant.Commons
 
 -- ============================================================================
@@ -6265,48 +9616,46 @@ end CosmicCovenant.Commons
 /-!
 # Reserve (Part IX): who pays for the floor
 
-Every floor theorem in this library has the form "if everyone starts at or above `c`, everyone
-stays at or above `c`". None says what happens when someone starts below. This file answers
-that, and states the cost exactly.
+A sweep keeps every account that is at the floor `c` at the floor (`sweep_floor`). This file is
+about accounts that start below it. Here `L` is a list of `n` accounts; it should name each account
+once, since the sums count a repeated entry twice.
 
-* **Sharing alone cannot create a floor.** If the total is below `n · c`, someone is below `c`
-  however the total is arranged (`floor_requires_total`, `short_total_leaves_someone_below`).
-* **The shortfall is the exact price.** `shortfall L c f = Σ (c ∸ f i)`. Paying each account
-  what it lacks (`topUp`) costs exactly the shortfall, puts everyone at the floor, and takes
-  from no account (`topUp_ledger`, `topUp_floor`, `topUp_ge`).
-* **Nothing cheaper works.** Any arrangement that takes from no account and puts everyone at the
-  floor adds at least the shortfall (`shortfall_least`); with less, someone stays below
-  (`short_reserve_leaves_someone_below`).
-* **The reserve discharges the standing hypothesis.** After `topUp`, every sweep keeps the floor
-  (`topUp_then_sweep_floor`), so the rest of the library applies.
+* **When sharing is enough.** Where every pair may share, repeated sweeps bring everyone to the
+  floor, from any start, exactly when the total is at least `n · c`
+  (`Abstract.sweep_reaches_floor_iff`), and nobody outside pays. In the end everyone is level, to
+  within one unit (`Abstract.sweep_reaches_profile`), though the floor may be reached before
+  that (`ex_sharing`). Where only some pairs may share, but chains of them join everyone, a
+  larger total is enough (`Abstract.sweep_reaches_floor_of_total`). With a total below `n · c`,
+  someone is below `c` however it is shared (`short_total_leaves_someone_below`).
+* **The price if nobody gives.** `shortfall L c f = Σ (c ∸ f i)`. Paying each account what it lacks
+  (`topUp`) costs the shortfall and puts everyone at the floor (`topUp_ledger`, `topUp_floor`).
+  Whatever takes from no account and puts everyone at the floor costs at least as much
+  (`shortfall_least`, `short_reserve_leaves_someone_below`).
+* **A levy.** Those above the floor pay in proportion to what they hold above it, rounded down
+  (`levy`), and an outside backstop pays the rest (`backstopDraw`). Nobody is taken below the floor
+  (`levy_le_excess`), everyone ends at or above it (`fund_floor`), and what is added to the total is
+  what the backstop pays (`fund_ledger`). In a group whose total is below `n · c` those above the
+  floor give up all they hold above it, and the backstop pays the missing `n · c ∸ total`
+  (`levy_total_of_short`, `backstopDraw_of_short_total`).
+* **Rounding.** A group whose total reaches `n · c` holds enough for its own floor
+  (`self_sufficient_iff`), but because every share is rounded down the backstop may still have to
+  pay: at most one unit less than there are payers (`levy_total_ge`, `backstopDraw_le`). That can be
+  the whole shortfall (`ex_rounding`).
+* **Reserves and promises.** Without a levy, a reserve has a greatest floor that it pays in full
+  (`largest_kept_floor`), and one unit above that the promise fails (`next_floor_breaks`). With the
+  levy the same money can keep a higher floor (`ex_largest_floor`). How long a backstop lasts:
+  `backstop_lasts`, `backstop_runs_out`, `backstop_covers_rounds`.
+* **Goods that can be copied.** If giving takes nothing from the giver, and an account that copies
+  ends with the larger of the two amounts, one holder at the floor is enough, and without one no
+  copying from a single holder reaches it (`spread_floor_iff`).
 
-* **Filling the reserve.** Those above the floor pay a levy in proportion to what they hold
-  above it, rounded down (`levy`). No payer is pushed below the floor (`levy_le_excess`); the
-  levy never collects more than is needed (`levy_total_le`); rounding costs at most one unit per
-  account (`levy_total_ge`). An outside backstop pays the rest (`backstopDraw`): the group's
-  own gap plus that rounding (`backstopDraw_le`), and exactly the gap when the group as a whole
-  is short (`backstopDraw_of_short`). After the round everyone is at the floor (`fund_floor`)
-  and the ledger is exact (`fund_ledger`).
-* **When a group can pay for itself.** `total + shortfall = n · c + excess`
-  (`total_add_shortfall`), so a group covers its own floor exactly when its total reaches
-  `n · c` (`self_sufficient_iff`); below that the backstop pays exactly the missing total
-  (`backstopDraw_of_short_total`). Funding then sharing keeps the floor and an exact ledger
-  (`fund_then_sweep_floor`, `fund_then_sweep_total`).
-* **Goods that can be copied.** A message, a method or a proof is not used up when given.
-  For such a good the floor is reachable exactly when one holder already has it
-  (`spread_floor_iff`), and nothing is paid (`spread_self`, `spread_total_ge`).
-* **The largest promise a reserve can keep.** Raising the floor never lowers its price
-  (`shortfall_mono`), so a smaller promise is kept whenever a larger one is (`kept_of_le`), and
-  no reserve keeps a floor above what a member holds plus the whole reserve (`kept_floor_le`).
-  Every reserve therefore has a greatest floor it pays in full (`largestFloor`,
-  `largest_kept_floor`), and one unit above it the promise fails (`next_floor_breaks`). A
-  promise that cannot be kept can always be restated at a size that can.
-* **How long a backstop lasts.** `backstop_lasts` and `backstop_runs_out`; over many rounds
-  with shocks between them, `backstop_covers_rounds`. With no new shock a second round draws
-  nothing (`backstopDraw_fund`), and the rule is idle when no one is in need (`fund_of_floor`).
+Where the backstop's money comes from is outside this file.
 
-The floor is therefore a promise kept by named payers (the levy, then the backstop), not a
-consequence of the sharing rule. Where the backstop comes from is outside this file.
+**Credits.** The shortfall is the total poverty gap; the poverty gap index is a member of the family
+of Foster, Greer and Thorbecke (Econometrica 52, 761, 1984). The levy is the tax on what is held
+above the line that pays the gap (Ravallion 2009, World Bank Policy Research Working Paper 5046,
+equation (1), after Anand and Kakwani 1977). Sharing in proportion is the proportional rule of
+claims problems (Thomson 2015).
 -/
 
 namespace CosmicCovenant.Reserve
@@ -6328,18 +9677,20 @@ theorem exists_lt_of_sumOver_lt (g h : ι → Nat) :
         obtain ⟨i, hi, hgi⟩ := exists_lt_of_sumOver_lt g h rest hrest
         exact ⟨i, List.mem_cons.mpr (Or.inr hi), hgi⟩
 
-/-- **A floor needs enough in total**: if everyone listed has at least `c`, the total is at
-    least `n · c`. -/
-theorem floor_requires_total (L : List ι) (c : Nat) (f : ι → Nat) (h : ∀ i ∈ L, c ≤ f i) :
-    L.length * c ≤ sumOver L f := by
-  rw [← sumOver_const L c]
-  exact sumOver_le L h
-
-/-- **Sharing alone cannot create a floor**: with total below `n · c`, someone is below `c`. -/
+/-- **A short total leaves someone below the floor**: if the total is below `n · c`, some account
+    holds less than `c`, however the total is shared. -/
 theorem short_total_leaves_someone_below (L : List ι) (c : Nat) (f : ι → Nat)
     (h : sumOver L f < L.length * c) : ∃ i, i ∈ L ∧ f i < c := by
   rw [← sumOver_const L c] at h
   exact exists_lt_of_sumOver_lt f (fun _ => c) L h
+
+/-- Example: floor 10, accounts `(40, 3, 12)`. One guarded move, from the first to the second, puts
+    everyone at the floor: `(22, 21, 12)`. -/
+theorem ex_sharing :
+    [0, 1, 2].map (sweep 10 [((0 : Nat), 1)]
+      (fun i => if i = 0 then 40 else if i = 1 then 3 else 12))
+      = [22, 21, 12] := by
+  decide
 
 /-- What the listed accounts lack, in total: `Σ (c ∸ f i)`. -/
 def shortfall (L : List ι) (c : Nat) (f : ι → Nat) : Nat := sumOver L (fun i => c - f i)
@@ -6359,7 +9710,7 @@ theorem topUp_ge (c : Nat) (f : ι → Nat) (i : ι) : f i ≤ topUp c f i := by
 theorem topUp_of_le (c : Nat) (f : ι → Nat) {i : ι} (h : c ≤ f i) : topUp c f i = f i := by
   unfold topUp; omega
 
-/-- **Exact cost**: `total after = total before + shortfall`. -/
+/-- **What the top-up costs**: `total after = total before + shortfall`. -/
 theorem topUp_ledger (L : List ι) (c : Nat) (f : ι → Nat) :
     sumOver L (topUp c f) = sumOver L f + shortfall L c f :=
   sumOver_add L f (fun i => c - f i)
@@ -6401,16 +9752,12 @@ theorem short_reserve_leaves_someone_below (L : List ι) (c : Nat) (f g : ι →
   have h1 := hfg i hi
   unfold topUp at hgi; omega
 
-/-- **The reserve discharges the standing hypothesis**: after the top-up, any sweep of guarded
-    moves keeps everyone at the floor. -/
+/-- **After the top-up everyone stays at the floor**, whatever sweeps of guarded moves follow. -/
 theorem topUp_then_sweep_floor [DecidableEq ι] (c : Nat) (pairs : List (ι × ι)) (f : ι → Nat)
     (i : ι) : c ≤ sweep c pairs (topUp c f) i :=
   sweep_lower_bound c pairs (topUp c f) (topUp_floor c f) i
 
-/-! ## Filling the reserve: a levy in proportion to what each holds above the floor
-
-Chosen by Phil on 2026-12-01: those above the floor pay in proportion to their excess over it;
-an outside backstop pays whatever that cannot. -/
+/-! ## A levy in proportion to what each holds above the floor -/
 
 /-- What the listed accounts hold above the floor, in total: `Σ (f i ∸ c)`. -/
 def excess (L : List ι) (c : Nat) (f : ι → Nat) : Nat := sumOver L (fun i => f i - c)
@@ -6438,22 +9785,6 @@ theorem sumOver_div_le (L : List ι) (g : ι → Nat) (E : Nat) :
         exact Nat.add_le_add (Nat.div_mul_le_self _ _) (Nat.div_mul_le_self _ _)
       exact Nat.le_trans (Nat.add_le_add_left ih _) ((Nat.le_div_iff_mul_le hE).mpr h1)
 
-/-- Rounding down loses less than one unit per account. -/
-theorem sumOver_le_mul_div_add (L : List ι) (g : ι → Nat) (E : Nat) (hE : 0 < E) :
-    sumOver L g ≤ E * (sumOver L (fun i => g i / E) + L.length) := by
-  induction L with
-  | nil => simp [sumOver_nil]
-  | cons x rest ih =>
-    rw [sumOver_cons, sumOver_cons, List.length_cons]
-    have hx : g x ≤ E * (g x / E) + E := by
-      have h1 := Nat.div_add_mod (g x) E
-      have h2 := Nat.mod_lt (g x) hE
-      omega
-    have e : E * (g x / E + sumOver rest (fun i => g i / E) + (rest.length + 1)) =
-        (E * (g x / E) + E) + E * (sumOver rest (fun i => g i / E) + rest.length) := by
-      simp only [Nat.mul_add, Nat.mul_one]; omega
-    rw [e]; exact Nat.add_le_add hx ih
-
 /-- The levy: each account's share of `min shortfall excess`, in proportion to its excess,
     rounded down. Accounts at or below the floor pay nothing. -/
 def levy (L : List ι) (c : Nat) (f : ι → Nat) : ι → Nat :=
@@ -6467,7 +9798,7 @@ theorem levy_le_excess (L : List ι) (c : Nat) (f : ι → Nat) (i : ι) :
   rw [Nat.mul_comm (excess L c f)]
   exact Nat.mul_le_mul_left _ (Nat.min_le_right _ _)
 
-/-- **The levy never collects more than is needed, or more than there is.** -/
+/-- The levy never collects more than is needed, or more than there is above the floor. -/
 theorem levy_total_le (L : List ι) (c : Nat) (f : ι → Nat) :
     sumOver L (levy L c f) ≤ min (shortfall L c f) (excess L c f) := by
   have h := sumOver_div_le L (fun i => (f i - c) * min (shortfall L c f) (excess L c f))
@@ -6484,19 +9815,75 @@ theorem levy_total_le (L : List ι) (c : Nat) (f : ι → Nat) :
         excess L c f * min (shortfall L c f) (excess L c f) / excess L c f := h
     rw [e] at h'; exact h'
 
-/-- **Rounding costs less than one unit per account**: the levy falls short of
-    `min shortfall excess` by at most the number of accounts. -/
-theorem levy_total_ge (L : List ι) (c : Nat) (f : ι → Nat) :
-    min (shortfall L c f) (excess L c f) ≤ sumOver L (levy L c f) + L.length := by
-  rcases Nat.eq_zero_or_pos (excess L c f) with h0 | hE
-  · have : min (shortfall L c f) (excess L c f) ≤ excess L c f := Nat.min_le_right _ _
-    omega
-  · have h := sumOver_le_mul_div_add L
-      (fun i => (f i - c) * min (shortfall L c f) (excess L c f)) (excess L c f) hE
-    rw [sumOver_mul_right] at h
-    exact Nat.le_of_mul_le_mul_left h hE
+/-- How many listed accounts hold more than the floor: those who can be asked to pay. -/
+def payers (L : List ι) (c : Nat) (f : ι → Nat) : Nat :=
+  sumOver L (fun i => if c < f i then 1 else 0)
 
-/-- **When the group as a whole is short, the levy takes exactly everything above the floor.** -/
+theorem payers_le (L : List ι) (c : Nat) (f : ι → Nat) : payers L c f ≤ L.length := by
+  have h : ∀ i ∈ L, (if c < f i then 1 else 0) ≤ 1 := fun i _ => by
+    by_cases hc : c < f i
+    · rw [if_pos' hc]; exact Nat.le_refl 1
+    · rw [if_neg' hc]; exact Nat.zero_le 1
+  have := sumOver_le L h
+  rwa [sumOver_const, Nat.mul_one] at this
+
+theorem levy_total_lt (L : List ι) (c : Nat) (f : ι → Nat)
+    (hpos : 0 < min (shortfall L c f) (excess L c f)) :
+    min (shortfall L c f) (excess L c f) < sumOver L (levy L c f) + payers L c f := by
+  have hE : 0 < excess L c f := Nat.lt_of_lt_of_le hpos (Nat.min_le_right _ _)
+  have hpt : ∀ i ∈ L, (f i - c) * min (shortfall L c f) (excess L c f) +
+      (if c < f i then 1 else 0) ≤
+        (levy L c f i + (if c < f i then 1 else 0)) * excess L c f := by
+    intro i _
+    unfold levy
+    have h1 := Nat.div_add_mod ((f i - c) * min (shortfall L c f) (excess L c f)) (excess L c f)
+    have h2 := Nat.mod_lt ((f i - c) * min (shortfall L c f) (excess L c f)) hE
+    rw [Nat.mul_comm] at h1
+    by_cases hc : c < f i
+    · rw [if_pos' hc, Nat.add_mul, Nat.one_mul]; omega
+    · rw [if_neg' hc, Nat.add_zero, Nat.add_zero]
+      have : f i - c = 0 := by omega
+      rw [this, Nat.zero_mul]; exact Nat.zero_le _
+  have hs := sumOver_le L hpt
+  rw [sumOver_add, sumOver_mul_right, sumOver_mul_right, sumOver_add] at hs
+  have hp : 0 < payers L c f := by
+    rcases Nat.eq_zero_or_pos (payers L c f) with h0 | h
+    · exfalso
+      have hz : ∀ i ∈ L, f i - c = 0 := by
+        intro i hi
+        have h3 : (if c < f i then 1 else 0) ≤ payers L c f :=
+          le_sumOver_of_mem (fun i => if c < f i then 1 else 0) hi
+        rw [h0] at h3
+        by_cases hc : c < f i
+        · rw [if_pos' hc] at h3; omega
+        · omega
+      have : excess L c f = 0 := by
+        unfold excess
+        rw [sumOver_congr L (f := fun i => f i - c) (g := fun _ => 0) hz]
+        exact sumOver_zero L
+      omega
+    · exact h
+  rcases Nat.lt_or_ge (min (shortfall L c f) (excess L c f))
+      (sumOver L (levy L c f) + payers L c f) with h | h
+  · exact h
+  · exfalso
+    have h4 := Nat.mul_le_mul_right (excess L c f) h
+    have h5 : sumOver L (fun i => f i - c) = excess L c f := rfl
+    rw [h5, Nat.mul_comm (excess L c f)] at hs
+    have h6 : sumOver L (fun i => if c < f i then 1 else 0) = payers L c f := rfl
+    rw [h6] at hs
+    omega
+
+/-- **What rounding costs**: the levy falls short of `min shortfall excess` by at most one unit less
+    than there are payers. -/
+theorem levy_total_ge (L : List ι) (c : Nat) (f : ι → Nat) :
+    min (shortfall L c f) (excess L c f) ≤ sumOver L (levy L c f) + (payers L c f - 1) := by
+  rcases Nat.eq_zero_or_pos (min (shortfall L c f) (excess L c f)) with h0 | hp
+  · rw [h0]; exact Nat.zero_le _
+  · have := levy_total_lt L c f hp
+    omega
+
+/-- **When the group is short as a whole, the levy takes all that is held above the floor.** -/
 theorem levy_total_of_short (L : List ι) (c : Nat) (f : ι → Nat)
     (h : excess L c f ≤ shortfall L c f) : sumOver L (levy L c f) = excess L c f := by
   rcases Nat.eq_zero_or_pos (excess L c f) with h0 | hE
@@ -6508,7 +9895,8 @@ theorem levy_total_of_short (L : List ι) (c : Nat) (f : ι → Nat)
       unfold levy; rw [hm]; exact Nat.mul_div_cancel _ hE
     exact sumOver_congr L hp
 
-/-- One funding round: payers pay the levy, everyone below the floor is lifted to it. -/
+/-- One funding round: payers pay the levy, everyone below the floor is lifted to it.
+    An account that is not in `L` should be left out of it: the ledger counts only `L`. -/
 def fund (L : List ι) (c : Nat) (f : ι → Nat) : ι → Nat :=
   fun i => f i - levy L c f i + (c - f i)
 
@@ -6534,10 +9922,10 @@ theorem fund_ledger (L : List ι) (c : Nat) (f : ι → Nat) :
   have h3 : min (shortfall L c f) (excess L c f) ≤ shortfall L c f := Nat.min_le_left _ _
   unfold backstopDraw; omega
 
-/-- **What the backstop must cover**: the group's own gap `shortfall ∸ excess`, plus at most
-    one unit of rounding per account. -/
+/-- **What the backstop must cover**: the group's own gap `shortfall ∸ excess`, plus rounding, which
+    is at most one unit less than there are payers. -/
 theorem backstopDraw_le (L : List ι) (c : Nat) (f : ι → Nat) :
-    backstopDraw L c f ≤ (shortfall L c f - excess L c f) + L.length := by
+    backstopDraw L c f ≤ (shortfall L c f - excess L c f) + (payers L c f - 1) := by
   have h := levy_total_ge L c f
   unfold backstopDraw
   simp only [Nat.min_def] at h
@@ -6559,8 +9947,8 @@ theorem backstop_lasts {κ : Type u} (rounds : List κ) (draw : κ → Nat) (d R
   rw [sumOver_const] at h
   exact Nat.le_trans h hR
 
-/-- **And no longer**: if every round draws at least `d` and `R < rounds · d`, the backstop is
-    exhausted before the last round. -/
+/-- **And no longer**: if every round draws at least `d` and `R < rounds · d`, the backstop cannot
+    pay every round in full. -/
 theorem backstop_runs_out {κ : Type u} (rounds : List κ) (draw : κ → Nat) (d R : Nat)
     (hd : ∀ t ∈ rounds, d ≤ draw t) (hR : R < rounds.length * d) : R < sumOver rounds draw := by
   have h := sumOver_le rounds (f := fun _ => d) (g := draw) hd
@@ -6594,7 +9982,12 @@ theorem backstop_covers_rounds (L : List ι) (c : Nat) (states : List (ι → Na
     (hR : states.length * (g + L.length) ≤ R) :
     sumOver states (fun f => backstopDraw L c f) ≤ R :=
   backstop_lasts states (fun f => backstopDraw L c f) (g + L.length) R
-    (fun f hf => Nat.le_trans (backstopDraw_le L c f) (Nat.add_le_add_right (hg f hf) _)) hR
+    (fun f hf => by
+      have h1 := backstopDraw_le L c f
+      have h2 := payers_le L c f
+      have h3 := hg f hf
+      show backstopDraw L c f ≤ g + L.length
+      omega) hR
 
 /-- **A group that is never short as a whole needs only rounding money**: one unit per account
     per round is enough. -/
@@ -6605,7 +9998,7 @@ theorem backstop_covers_rounds_of_not_short (L : List ι) (c : Nat) (states : Li
   backstop_covers_rounds L c states 0 R
     (fun f hf => by have := hs f hf; omega) (by rw [Nat.zero_add]; exact hR)
 
-/-! ## When a group can pay for its own floor -/
+/-! ## When a group holds enough for its own floor -/
 
 /-- **The floor ledger**: `total + shortfall = n · c + excess`. -/
 theorem total_add_shortfall (L : List ι) (c : Nat) (f : ι → Nat) :
@@ -6616,7 +10009,8 @@ theorem total_add_shortfall (L : List ι) (c : Nat) (f : ι → Nat) :
     show f i + (c - f i) = c + (f i - c)
     omega)
 
-/-- **A group can pay for its own floor exactly when its total is at least `n · c`.** -/
+/-- **A group holds enough for its own floor exactly when its total is at least `n · c`**: what is
+    held above the floor then covers what is missing below it. -/
 theorem self_sufficient_iff (L : List ι) (c : Nat) (f : ι → Nat) :
     shortfall L c f ≤ excess L c f ↔ L.length * c ≤ sumOver L f := by
   have h := total_add_shortfall L c f
@@ -6624,9 +10018,10 @@ theorem self_sufficient_iff (L : List ι) (c : Nat) (f : ι → Nat) :
   · intro hs; omega
   · intro ht; omega
 
-/-- A group whose total reaches `n · c` needs only rounding money from the backstop. -/
-theorem backstopDraw_le_length_of_total (L : List ι) (c : Nat) (f : ι → Nat)
-    (h : L.length * c ≤ sumOver L f) : backstopDraw L c f ≤ L.length := by
+/-- A group whose total reaches `n · c` needs only rounding money from the backstop, at most one
+    unit less than there are payers. -/
+theorem backstopDraw_le_of_total (L : List ι) (c : Nat) (f : ι → Nat)
+    (h : L.length * c ≤ sumOver L f) : backstopDraw L c f ≤ payers L c f - 1 := by
   have h1 := backstopDraw_le L c f
   have h2 := (self_sufficient_iff L c f).mpr h
   omega
@@ -6645,8 +10040,8 @@ theorem fund_then_sweep_floor [DecidableEq ι] (L : List ι) (c : Nat) (pairs : 
     (f : ι → Nat) (i : ι) : c ≤ sweep c pairs (fund L c f) i :=
   sweep_lower_bound c pairs (fund L c f) (fund_floor L c f) i
 
-/-- **Funding then sharing has an exact ledger**: the only thing that entered is the backstop
-    draw. -/
+/-- **Funding, then sharing**: the total has grown by what the backstop paid, and by nothing
+    else. -/
 theorem fund_then_sweep_total [DecidableEq ι] {L : List ι} (hL : L.Nodup) (c : Nat)
     (pairs : List (ι × ι)) (hS : Supported L pairs) (f : ι → Nat) :
     sumOver L (sweep c pairs (fund L c f)) = sumOver L f + backstopDraw L c f := by
@@ -6663,6 +10058,16 @@ theorem ex_levy :
       = [34, 10, 12] := by
   decide
 
+/-- Example: rounding can leave the whole shortfall to the backstop. Floor 3, accounts
+    `(4, 4, 4, 4, 0)`: the group holds 4 above the floor and lacks 3, every share rounds down to 0,
+    and the backstop pays 3, one less than there are payers. -/
+theorem ex_rounding :
+    [0, 1, 2, 3, 4].map (levy [0, 1, 2, 3, 4] 3 (fun i : Nat => if i = 4 then 0 else 4))
+      = [0, 0, 0, 0, 0] ∧
+    payers [0, 1, 2, 3, 4] 3 (fun i : Nat => if i = 4 then 0 else 4) = 4 ∧
+    backstopDraw [0, 1, 2, 3, 4] 3 (fun i : Nat => if i = 4 then 0 else 4) = 3 := by
+  decide
+
 /-- Example: floor 10, accounts `(40, 3, 12)`. The shortfall is 7; after the top-up the accounts
     are `(40, 10, 12)`; a reserve of 20 keeps 13. -/
 theorem ex_reserve :
@@ -6676,9 +10081,10 @@ theorem ex_reserve :
 /-! ## Goods that can be copied
 
 Everything above concerns a good that is used up when it is given: what one account gains,
-another account or the backstop has paid. A message, a method or a proof is different. The
-giver keeps what was given. For such a good the floor needs no payer: one holder at the floor
-is enough, and without one no amount of copying helps. -/
+another account or the backstop has paid. Here giving takes nothing from the giver, and what copying
+costs is not counted. An account that copies ends with the larger of the two amounts. That fits
+copies of one thing in different states of completeness. It does not fit collections of different
+things, where what several holders have can add up: they are not treated here. -/
 
 /-- Everyone copies from holder `i`: each account ends with the larger of its own and `i`'s. -/
 def spread (f : ι → Nat) (i : ι) : ι → Nat := fun k => max (f k) (f i)
@@ -6696,15 +10102,15 @@ theorem spread_floor (c : Nat) (f : ι → Nat) (i : ι) (h : c ≤ f i) (k : ι
     c ≤ spread f i k :=
   Nat.le_trans h (Nat.le_max_right _ _)
 
-/-- **Copying cannot create what nobody holds**: a bound on every account still holds after. -/
+/-- A bound on every account still holds after copying. -/
 theorem spread_le (f : ι → Nat) (i : ι) (m : Nat) (h : ∀ k, f k ≤ m) (k : ι) :
     spread f i k ≤ m := by
   have h1 := h k
   have h2 := h i
   unfold spread; simp only [Nat.max_def]; split <;> omega
 
-/-- **A copyable floor is reachable exactly when someone already holds it.** Compare
-    `floor_requires_total`: there the whole group's total must reach `n · c`. -/
+/-- **Copying from one holder can put everyone at the floor exactly when someone is at it
+    already.** -/
 theorem spread_floor_iff (L : List ι) (c : Nat) (f : ι → Nat) :
     (∃ i, i ∈ L ∧ ∀ k, k ∈ L → c ≤ spread f i k) ↔ (∃ i, i ∈ L ∧ c ≤ f i) := by
   constructor
@@ -6715,23 +10121,22 @@ theorem spread_floor_iff (L : List ι) (c : Nat) (f : ι → Nat) :
   · rintro ⟨i, hi, hc⟩
     exact ⟨i, hi, fun k _ => spread_floor c f i hc k⟩
 
-/-- **The ledger does not balance, and nothing was paid**: copying never lowers the total. -/
+/-- Copying never lowers the total. -/
 theorem spread_total_ge (L : List ι) (f : ι → Nat) (i : ι) :
     sumOver L f ≤ sumOver L (spread f i) :=
   sumOver_le L (fun k _ => spread_ge f i k)
 
 /-- Example: floor 10, accounts `(40, 3, 12)`. Copying from the first puts everyone at 40: the
-    total goes from 55 to 120, the first still holds 40, and no backstop is drawn. -/
+    total goes from 55 to 120, and the first still holds 40. -/
 theorem ex_spread :
     [0, 1, 2].map (spread (fun i : Nat => if i = 0 then 40 else if i = 1 then 3 else 12) 0)
       = [40, 40, 40] := by
   decide
 
-/-! ## The largest promise a reserve can keep
+/-! ## The largest floor a reserve can pay for by itself, with no levy
 
-A floor is a promise, and the reserve is what stands behind it. When the reserve is too small
-for the floor that was announced, the choice is not between that floor and none. The price of a
-floor grows with the floor, so there is always a greatest floor the reserve pays in full. -/
+The price of a floor never falls when the floor is raised, so a reserve that is too small for one
+floor still has a greatest floor that it pays in full. -/
 
 /-- **Raising the floor never lowers its price.** -/
 theorem shortfall_mono (L : List ι) {c c' : Nat} (h : c ≤ c') (f : ι → Nat) :
@@ -6804,8 +10209,8 @@ theorem largestFloor_greatest (L : List ι) (f : ι → Nat) (r : Nat) (B : Nat)
     · have e : largestFloor L f r (B + 1) = B + 1 := if_pos' h
       rw [e]; exact hc
 
-/-- **Every reserve has a largest promise it can keep.** For a group with at least one member,
-    the floor found below the bound `f i + r` is paid in full, and no kept floor of any size
+/-- **Every reserve has a largest floor it pays for by itself.** For a group with at least one
+    member, the floor found below the bound `f i + r` is paid in full, and no kept floor of any size
     is greater. -/
 theorem largest_kept_floor (L : List ι) (f : ι → Nat) (r : Nat) {i : ι} (hi : i ∈ L) :
     shortfall L (largestFloor L f r (f i + r)) f ≤ r ∧
@@ -6822,12 +10227,15 @@ theorem next_floor_breaks (L : List ι) (f : ι → Nat) (r : Nat) {i : ι} (hi 
     omega
 
 /-- Example: accounts `(40, 3, 12)` and a reserve of 5. A floor of 10 needs 7 and cannot be
-    kept. The largest floor the reserve keeps is 8, which costs exactly 5; a floor of 9 costs 6. -/
+    kept. The largest floor the reserve keeps is 8, which costs exactly 5; a floor of 9 costs 6.
+    With the levy, a backstop of 5 keeps a floor of 20. -/
 theorem ex_largest_floor :
     largestFloor [0, 1, 2] (fun i : Nat => if i = 0 then 40 else if i = 1 then 3 else 12) 5 (3 + 5)
       = 8 ∧
     shortfall [0, 1, 2] 8 (fun i : Nat => if i = 0 then 40 else if i = 1 then 3 else 12) = 5 ∧
-    shortfall [0, 1, 2] 9 (fun i : Nat => if i = 0 then 40 else if i = 1 then 3 else 12) = 6 := by
+    shortfall [0, 1, 2] 9 (fun i : Nat => if i = 0 then 40 else if i = 1 then 3 else 12) = 6 ∧
+    backstopDraw [0, 1, 2] 20 (fun i : Nat => if i = 0 then 40 else if i = 1 then 3 else 12)
+      = 5 := by
   decide
 
 end CosmicCovenant.Reserve
@@ -6837,1372 +10245,1640 @@ end CosmicCovenant.Reserve
 -- ============================================================================
 
 /-!
-# Sandpile (Part X): toppling on a grid always stops
+# The sandpile on a square grid (Part X)
 
-The Bak-Tang-Wiesenfeld sandpile on the `N × N` grid `{1..N} × {1..N}`. A cell holding four or
-more grains may topple: it loses four, each neighbour inside the grid gains one, and grains
-sent over the edge are lost. This file is self-contained and uses nothing from Parts I to IX.
+Grains of sand lie on the cells of an `N × N` grid. A cell that holds four grains or more may
+topple: it loses four, and each of its neighbours on the grid gains one. Grains sent over the edge
+are gone. A run is a list of cells that topple in that order. It is legal if each of them is on
+the grid and holds at least four grains when its turn comes, and it settles the pile if it ends
+with fewer than four grains on every cell.
 
-* **A potential that pays for every topple.** `h N r c = r (N + 1 - r) + c (N + 1 - c)` inside
-  the grid. Its discrete Laplacian is exactly `4` plus a boundary term
-  (`invariant2_laplacian_exact`), so the weighted sum `psiH` drops by at least 4 with each
-  legal topple, and a run of `S` topples satisfies `S ≤ psiH / 4` (`cert01_lyapunov_descent`).
-* **Order does not matter.** Legal topples at two sites commute (`topple_comm`). For whole runs:
-  no legal run topples a cell more often than a legal run that settles the pile
-  (`least_action`); two legal runs that settle a pile topple every cell equally often and end
-  in the same configuration (`stabilization_unique`); and that configuration is `stabilize N z`
-  (`settles_to_stabilize`).
-* **A stabiliser that is proved to stop.** `stabilize` runs with fuel `psiH / 4` and ends in a
-  stable configuration reached by legal topples (`stabilize_sound`).
-* **The burning test.** A configuration that passes the test here returns to itself after the
-  boundary seed is added and every cell topples once (`cert03_dhar_burning_soundness`), and a
-  configuration above one that passes also burns completely
-  (`cert03_burning_monotone_closure`). `IsRecurrent` is defined in this file by that return;
-  it is not proved equal to the usual definition of a recurrent state of the sandpile Markov
-  chain.
-* **No overflow.** From at most `4 N² + 1` grains on a grid with `N ≤ 2^29`, no cell reaches
-  `2^62 - 1` during any run (`cert02_dynamic_overflow_immunity`).
+For every `N` and every pile:
 
-`stat01_numeric_bound` is one inequality between two explicit numbers, checked by evaluation.
-It carries a constant from an estimate that this file does not prove.
+* **Every run ends.** From `G` grains, no legal run has more than `G (N + 1)² / 8` topples
+  (`legal_run_length_le`). The reason is an equation, `potential_ledger`: each grain counts with a
+  weight that depends on its cell, and every topple takes at least four from the total.
+* **Grains are never made.** What a legal run leaves on the grid and what it sends over the edge
+  add up to what was there (`grain_ledger`), so no cell ever holds more than the whole pile held at
+  the start (`cell_le_start`).
+* **Least action.** Choose a number of topples for each cell. If these topples, legal or not, would
+  leave every cell with fewer than four grains, then no legal run topples any cell more often than
+  the number chosen for it (`least_action`, and `least_action_forced` for a list of topples).
+* **The pile settles one way.** Two legal runs that settle the same pile topple every cell equally
+  often and end in the same pile (`stabilization_unique`).
+* **A program settles it.** `stabilize N z` is stable and a legal run leads to it
+  (`stabilize_sound`), so every legal run that settles `z` ends there (`settles_to_stabilize`).
+  Grains may be added before or after settling (`stabilize_add`), and in any order (`drops_comm`).
 
-Source: an uncompiled file of 2026, repaired on 2026-12-01 (six statements were false as first
-written and are corrected here) and freed of `Classical.choice` on 2026-12-03.
+`SandpileRecurrence.lean` goes on to the burning test. `Tests/SandpileTests.lean` has small
+examples, and cases that show why some of the hypotheses are needed.
+
+**Credits.** The mathematics is known. The model is by Bak, Tang and Wiesenfeld (Phys. Rev. Lett.
+59, 381, 1987). That the order of topples does not matter goes back to Dhar (Phys. Rev. Lett. 64,
+1613, 1990) and to Björner, Lovász and Shor (European J. Combin. 12, 283, 1991). Least action
+against topples that need not be legal is Lemma 2.3 of Fey, Levine and Peres (2010,
+arXiv:0901.3805) on the infinite grid, and Lemma 1.1 of Gabrielov ("Asymmetric Abelian avalanches
+and sandpiles", preprint, 1994) for any finite set of sites. The bound on the length of a run uses
+the argument of Proposition 4.8 of Holroyd, Levine, Mészáros, Peres, Propp and Wilson (2008,
+arXiv:0801.3306), who credit the result to van den Heuvel (Combin. Probab. Comput. 10, 505, 2001):
+every topple lowers a weighted count of the grains. Their weight is the expected time in which a
+random walk reaches the sink; the weight here is a polynomial that is never smaller, so the
+constant 1/8 is not sharp. Tardos (SIAM J. Discrete Math. 1, 397, 1988) had an earlier polynomial
+bound, for a game without a sink.
+
+Others have machine-checked proofs of the main facts, in greater generality. Bou-Rabee's
+`laplacian-growth-lean` (github.com/nitromannitol/laplacian-growth-lean, Lean 4 with Mathlib, after
+a textbook draft by Bou-Rabee, Levine and Peres) proves least action, against topples that need not
+be legal, and that the order does not matter, for directed graphs with finite out-degrees; and,
+where there is a global sink, the bound by hitting times. Mavani and Pflueger (2026,
+arXiv:2606.16679, Lean 4 with Mathlib) formalized chip-firing on graphs up to the Riemann–Roch
+theorem. The proofs here are for the square grid; they use no library beyond core Lean, and not the
+axiom of choice.
+
+Only square grids are treated here. The argument that a pile settles one way does not need a grid:
+`SandpileGraph.lean` gives it for any graph. These files use nothing from Parts I to IX.
 -/
 
 namespace CosmicCovenant.Sandpile
 
-/- `if_pos` under a name that is stable across Lean versions. -/
+/-! ## The grid, a pile, a topple -/
+
+/-- The cell in row `r` and column `c` is on the grid. Rows and columns run from 1 to `N`. -/
+def OnGrid (N r c : Nat) : Prop := (1 ≤ r ∧ r ≤ N) ∧ (1 ≤ c ∧ c ≤ N)
+
+/-- The cells `(r, c)` and `(i, j)` share an edge. -/
+def Next (r c i j : Nat) : Prop :=
+  (i = r ∧ (j + 1 = c ∨ c + 1 = j)) ∨ (j = c ∧ (i + 1 = r ∨ r + 1 = i))
+
+instance (N r c : Nat) : Decidable (OnGrid N r c) := inferInstanceAs (Decidable (_ ∧ _))
+instance (r c i j : Nat) : Decidable (Next r c i j) := inferInstanceAs (Decidable (_ ∨ _))
+
+/-- A pile: how many grains lie on each cell. -/
+abbrev Pile := Nat → Nat → Nat
+
+/-- One pile on top of another. -/
+instance : Add Pile := ⟨fun x y r c => x r c + y r c⟩
+
+/-- All the grains lie on the grid. -/
+def AllOnGrid (N : Nat) (z : Pile) : Prop := ∀ r c, ¬ OnGrid N r c → z r c = 0
+
+/-- Every cell of the grid holds fewer than four grains: the pile has settled. -/
+def IsStable (N : Nat) (z : Pile) : Prop := ∀ r c, OnGrid N r c → z r c < 4
+
+/-- Cell `(r, c)` topples: it loses four grains, and each neighbour on the grid gains one. Nothing
+is kept off the grid. -/
+def topple (N r c : Nat) (z : Pile) : Pile := fun i j =>
+  if ¬ OnGrid N i j then 0
+  else if i = r ∧ j = c then z i j - 4
+  else if Next r c i j then z i j + 1
+  else z i j
+
+/-! ## Runs -/
+
+/-- Topple the listed cells in order. -/
+def runTopples (N : Nat) : List (Nat × Nat) → Pile → Pile
+  | [], z => z
+  | (r, c) :: t, z => runTopples N t (topple N r c z)
+
+/-- Each listed cell is on the grid and holds at least four grains when its turn comes. -/
+def Legal (N : Nat) : List (Nat × Nat) → Pile → Prop
+  | [], _ => True
+  | (r, c) :: t, z => OnGrid N r c ∧ 4 ≤ z r c ∧ Legal N t (topple N r c z)
+
+/-- How often the cell `(i, j)` is listed. -/
+def countSite : List (Nat × Nat) → Nat → Nat → Nat
+  | [], _, _ => 0
+  | (r, c) :: t, i, j => (if i = r ∧ j = c then 1 else 0) + countSite t i j
+
+/-- The sum of `g` over the listed cells. -/
+def sumAlong (g : Nat → Nat → Nat) : List (Nat × Nat) → Nat
+  | [] => 0
+  | (r, c) :: t => g r c + sumAlong g t
+
+/-! ## The ledger of one cell
+
+Everything below rests on one equation: a cell loses four grains each time it topples and gains one
+each time a neighbour does. It is `topple_ledger` for one topple and `run_ledger` for a run. -/
+
+/-- The pile with one grain, on the cell `(r, c)`. -/
+def grain (r c : Nat) : Pile := fun i j => if i = r ∧ j = c then 1 else 0
+
+/-- The sum of `u` over the four neighbours of `(i, j)`. -/
+def nbrSum (u : Nat → Nat → Nat) (i j : Nat) : Nat :=
+  u (i - 1) j + u (i + 1) j + u i (j - 1) + u i (j + 1)
+
+/- `if_pos` and `if_neg` under names that are the same in every Lean version. -/
 theorem ifP {p : Prop} [inst : Decidable p] {α : Sort _} {a b : α} (hp : p) :
     (if p then a else b) = a := by
   cases inst with
   | isTrue _ => rfl
   | isFalse hn => exact absurd hp hn
 
-/- `if_neg` under a name that is stable across Lean versions. -/
 theorem ifN {p : Prop} [inst : Decidable p] {α : Sort _} {a b : α} (hn : ¬ p) :
     (if p then a else b) = b := by
   cases inst with
   | isTrue hp => exact absurd hp hn
   | isFalse _ => rfl
 
-/- From `¬ (a ∧ b)` to `¬ a ∨ ¬ b` when `a` is decidable. `omega` uses classical logic on a
-negated conjunction; given the disjunction it does not. -/
-theorem nac {a b : Prop} [inst : Decidable a] (h : ¬ (a ∧ b)) : ¬ a ∨ ¬ b := by
-  cases inst with
-  | isTrue ha => exact Or.inr (fun hb => h ⟨ha, hb⟩)
-  | isFalse hna => exact Or.inl hna
+theorem nbrSum_add (u v : Pile) (i j : Nat) : nbrSum (u + v) i j = nbrSum u i j + nbrSum v i j := by
+  show u (i - 1) j + v (i - 1) j + (u (i + 1) j + v (i + 1) j) + (u i (j - 1) + v i (j - 1)) +
+    (u i (j + 1) + v i (j + 1)) = _
+  simp only [nbrSum]; omega
 
-/- Two `if`s with equivalent conditions and the same branches are equal. -/
-theorem ite_iff {p q : Prop} [ip : Decidable p] [Decidable q] (h1 : p → q) (h2 : q → p)
-    (a b : Nat) : (if p then a else b) = (if q then a else b) := by
-  rcases Decidable.em p with hp | hp
-  · rw [ifP hp, ifP (h1 hp)]
-  · rw [ifN hp, ifN (fun hq => hp (h2 hq))]
+theorem nbrSum_mul (k : Nat) (u : Pile) (i j : Nat) :
+    nbrSum (fun a b => k * u a b) i j = k * nbrSum u i j := by
+  simp only [nbrSum, Nat.mul_add]
 
-/-! ## 1. Unified Domain & Discrete Harmonic Potential -/
+theorem nbrSum_le {u v : Pile} (h : ∀ i j, u i j ≤ v i j) (i j : Nat) :
+    nbrSum u i j ≤ nbrSum v i j :=
+  Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (h _ _) (h _ _)) (h _ _)) (h _ _)
 
-/-- Interior grid domain Omega = {1, ..., N}^2 with automatic decidability. -/
-def InOmega (N r c : Nat) : Prop :=
-  1 <= r ∧ r <= N ∧ 1 <= c ∧ c <= N
+theorem nbrSum_grain (r c : Nat) {i j : Nat} (hi : 1 ≤ i) (hj : 1 ≤ j) :
+    nbrSum (grain r c) i j = if Next r c i j then 1 else 0 := by
+  unfold nbrSum grain
+  by_cases h : Next r c i j
+  · rw [ifP h]
+    rcases h with ⟨h1, h2 | h2⟩ | ⟨h1, h2 | h2⟩
+    · rw [ifN (fun e => by have := e.1; omega), ifN (fun e => by have := e.1; omega),
+        ifN (fun e => by have := e.2; omega), ifP ⟨h1, h2⟩]
+    · rw [ifN (fun e => by have := e.1; omega), ifN (fun e => by have := e.1; omega),
+        ifP ⟨h1, by omega⟩, ifN (fun e => by have := e.2; omega)]
+    · rw [ifN (fun e => by have := e.1; omega), ifP ⟨h2, h1⟩,
+        ifN (fun e => by have := e.1; omega), ifN (fun e => by have := e.1; omega)]
+    · rw [ifP ⟨by omega, h1⟩, ifN (fun e => by have := e.1; omega),
+        ifN (fun e => by have := e.1; omega), ifN (fun e => by have := e.1; omega)]
+  · rw [ifN h, ifN (fun e => h (Or.inr ⟨e.2, Or.inr (by have := e.1; omega)⟩)),
+      ifN (fun e => h (Or.inr ⟨e.2, Or.inl e.1⟩)),
+      ifN (fun e => h (Or.inl ⟨e.1, Or.inr (by have := e.2; omega)⟩)),
+      ifN (fun e => h (Or.inl ⟨e.1, Or.inl e.2⟩))]
 
-instance (N r c : Nat) : Decidable (InOmega N r c) :=
-  inferInstanceAs (Decidable (1 <= r ∧ r <= N ∧ 1 <= c ∧ c <= N))
+theorem not_next_self {r c i j : Nat} (h : i = r ∧ j = c) : ¬ Next r c i j := by
+  rintro (⟨_, e | e⟩ | ⟨_, e | e⟩) <;> (have := h.1; have := h.2; omega)
 
-/-- 1D parabolic profile f(x) = x * (N + 1 - x) on {1, ..., N}, 0 outside. -/
-def f1D (N x : Nat) : Nat :=
-  if 1 <= x ∧ x <= N then x * (N + 1 - x) else 0
+theorem topple_ledger {N r c i j : Nat} {z : Pile} (h4 : 4 ≤ z r c) (hij : OnGrid N i j) :
+    topple N r c z i j + 4 * grain r c i j = z i j + nbrSum (grain r c) i j := by
+  rw [nbrSum_grain r c hij.1.1 hij.2.1]
+  unfold topple grain
+  rw [ifN (fun h : ¬ OnGrid N i j => h hij)]
+  by_cases h : i = r ∧ j = c
+  · have : 4 ≤ z i j := by rw [h.1, h.2]; exact h4
+    rw [ifP h, ifP h, ifN (not_next_self h)]; omega
+  · rw [ifN h, ifN h]
+    by_cases hn : Next r c i j
+    · rw [ifP hn, ifP hn]
+    · rw [ifN hn, ifN hn]
 
-/-- 2D discrete harmonic potential h(r, c) = f1D(r) + f1D(c) on Omega, 0 outside. -/
-def h (N r c : Nat) : Nat :=
-  if InOmega N r c then f1D N r + f1D N c else 0
+/-- **The ledger of one cell.** What a cell holds after a legal run, plus four for each time it
+toppled, is what it held before, plus one for each time a neighbour toppled. -/
+theorem run_ledger {N i j : Nat} (hij : OnGrid N i j) :
+    ∀ {t : List (Nat × Nat)} {z : Pile}, Legal N t z →
+      runTopples N t z i j + 4 * countSite t i j = z i j + nbrSum (countSite t) i j
+  | [], _, _ => rfl
+  | (r, c) :: t, z, h => by
+    have ih := run_ledger hij h.2.2
+    have h1 := topple_ledger h.2.1 hij
+    show runTopples N t (topple N r c z) i j + 4 * (grain r c i j + countSite t i j) =
+      z i j + nbrSum (grain r c + countSite t) i j
+    rw [nbrSum_add]; omega
 
-theorem f1D_outside (N x : Nat) (hx : ¬ (1 <= x ∧ x <= N)) : f1D N x = 0 := by
-  simp [f1D, hx]
+theorem count_off_grid {N i j : Nat} (hij : ¬ OnGrid N i j) :
+    ∀ {t : List (Nat × Nat)} {z : Pile}, Legal N t z → countSite t i j = 0
+  | [], _, _ => rfl
+  | (r, c) :: t, z, h => by
+    show (if i = r ∧ j = c then 1 else 0) + countSite t i j = 0
+    rw [count_off_grid hij h.2.2, ifN (fun e => hij (by rw [e.1, e.2]; exact h.1))]
 
-theorem h_outside (N r c : Nat) (h_out : ¬ InOmega N r c) : h N r c = 0 := by
-  simp [h, h_out]
+/-! ## Sums over the grid -/
 
-/- `4ab ≤ (a + b)²`. -/
-theorem four_mul_le_sq_add (a b : Nat) : 4 * (a * b) <= (a + b) * (a + b) := by
-  have key : ∀ a d : Nat, 4 * (a * (a + d)) <= (a + (a + d)) * (a + (a + d)) := by
-    intro a d
-    have h : (a + (a + d)) * (a + (a + d)) = 4 * (a * a) + 4 * (a * d) + d * d := by
-      simp only [Nat.add_mul, Nat.mul_add, Nat.mul_comm d a]; omega
-    rw [h, Nat.mul_add]; omega
-  rcases Nat.le_total a b with h | h
-  · obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le h; exact key a d
-  · obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le h
-    rw [Nat.mul_comm (b + d) b, Nat.add_comm (b + d) b]; exact key b d
-
-/-- The closed form holds on `{0, ..., N + 1}`: both end points give zero. -/
-theorem f1D_eq (N x : Nat) (hx : x <= N + 1) : f1D N x = x * (N + 1 - x) := by
-  unfold f1D
-  split
-  · rfl
-  · next hn =>
-    have hn' := nac hn
-    rcases Nat.eq_zero_or_pos x with h0 | hpos
-    · subst h0; simp
-    · have : x = N + 1 := by omega
-      subst this; simp
-
-/-- Helper lemma: 4 * f1D(N, x) <= (N + 1)^2 for all N, x : Nat. -/
-theorem f1D_bound (N x : Nat) : 4 * f1D N x <= (N + 1) ^ 2 := by
-  unfold f1D
-  split
-  case isTrue h_in =>
-    obtain ⟨_, hxN⟩ := h_in
-    have h := four_mul_le_sq_add x (N + 1 - x)
-    have e : x + (N + 1 - x) = N + 1 := by omega
-    rw [e] at h
-    rw [Nat.pow_two]; exact h
-  case isFalse =>
-    omega
-
-/-- Invariant 1: Universal Discrete Harmonic Potential Bound h(r, c) <= ((N + 1)^2) / 2. -/
-theorem invariant1_potential_bound (N r c : Nat) :
-    h N r c <= ((N + 1) ^ 2) / 2 := by
-  unfold h
-  split
-  case isTrue =>
-    have hfr := f1D_bound N r
-    have hfc := f1D_bound N c
-    omega
-  case isFalse =>
-    exact Nat.zero_le _
-
-/-! ## 2. Separable Discrete Negative Laplacian & Strict Superharmonicity -/
-
-def laplacianH (N r c : Nat) : Int :=
-  4 * (h N r c : Int)
-    - (h N (r - 1) c : Int)
-    - (h N (r + 1) c : Int)
-    - (h N r (c - 1) : Int)
-    - (h N r (c + 1) : Int)
-
-def boundaryExcess (N r c : Nat) : Nat :=
-  (if r = 1 then f1D N c else 0) +
-  (if r = N then f1D N c else 0) +
-  (if c = 1 then f1D N r else 0) +
-  (if c = N then f1D N r else 0)
-
-/-- 1D discrete second difference identity on {1, ..., N}. -/
-theorem discrete_second_diff_1d (N x : Nat) (hx1 : 1 <= x) (hxN : x <= N) :
-    2 * f1D N x = f1D N (x - 1) + f1D N (x + 1) + 2 := by
-  rw [f1D_eq N x (by omega), f1D_eq N (x - 1) (by omega), f1D_eq N (x + 1) (by omega)]
-  obtain ⟨a, rfl⟩ : ∃ a, x = a + 1 := ⟨x - 1, by omega⟩
-  obtain ⟨b, rfl⟩ : ∃ b, N = a + 1 + b := ⟨N - (a + 1), by omega⟩
-  have e0 : a + 1 + b + 1 - (a + 1) = b + 1 := by omega
-  have e1 : a + 1 + b + 1 - (a + 1 - 1) = b + 2 := by omega
-  have e2 : a + 1 + b + 1 - (a + 1 + 1) = b := by omega
-  have e3 : a + 1 - 1 = a := by omega
-  rw [e0, e1, e2, e3]
-  simp only [Nat.add_mul, Nat.mul_add]
-  omega
-
-/-- Helper decomposing neighbor potential values cleanly along rows and columns. -/
-theorem h_neighbor_r (N r' c : Nat) (hc : 1 <= c ∧ c <= N) :
-    (h N r' c : Int) = (f1D N r' : Int) + (if 1 <= r' ∧ r' <= N then (f1D N c : Int) else 0) := by
-  unfold h InOmega f1D
-  by_cases hr : 1 <= r' ∧ r' <= N <;> simp [hr, hc]
-
-theorem h_neighbor_c (N r c' : Nat) (hr : 1 <= r ∧ r <= N) :
-    (h N r c' : Int) = (f1D N c' : Int) + (if 1 <= c' ∧ c' <= N then (f1D N r : Int) else 0) := by
-  by_cases hc : 1 <= c' ∧ c' <= N
-  · have hin : InOmega N r c' := ⟨hr.1, hr.2, hc.1, hc.2⟩
-    have e : h N r c' = f1D N r + f1D N c' := by unfold h; rw [ifP hin]
-    rw [e, ifP hc]; omega
-  · have hout : ¬ InOmega N r c' := fun hin => hc ⟨hin.2.2.1, hin.2.2.2⟩
-    rw [h_outside N r c' hout, f1D_outside N c' hc, ifN hc]; rfl
-
-/-- Invariant 2: Exact Boundary-Aware Discrete Negative Laplacian Identity. -/
-theorem invariant2_laplacian_exact (N r c : Nat) (h_in : InOmega N r c) :
-    laplacianH N r c = 4 + (boundaryExcess N r c : Int) := by
-  obtain ⟨hr1, hrN, hc1, hcN⟩ := h_in
-  have d_r := discrete_second_diff_1d N r hr1 hrN
-  have d_c := discrete_second_diff_1d N c hc1 hcN
-  have h_center : h N r c = f1D N r + f1D N c := by
-    unfold h; rw [ifP ⟨hr1, hrN, hc1, hcN⟩]
-  have n1 : h N (r - 1) c + (if r = 1 then f1D N c else 0) = f1D N (r - 1) + f1D N c := by
-    by_cases h1 : r = 1
-    · have hout : ¬ InOmega N (r - 1) c := by unfold InOmega; omega
-      have hz : f1D N (r - 1) = 0 := f1D_outside N (r - 1) (by omega)
-      rw [h_outside N (r - 1) c hout, ifP h1, hz]
-    · have hin : InOmega N (r - 1) c := ⟨by omega, by omega, hc1, hcN⟩
-      have e : h N (r - 1) c = f1D N (r - 1) + f1D N c := by unfold h; rw [ifP hin]
-      rw [e, ifN h1]; omega
-  have n2 : h N (r + 1) c + (if r = N then f1D N c else 0) = f1D N (r + 1) + f1D N c := by
-    by_cases h1 : r = N
-    · have hout : ¬ InOmega N (r + 1) c := by unfold InOmega; omega
-      have hz : f1D N (r + 1) = 0 := f1D_outside N (r + 1) (by omega)
-      rw [h_outside N (r + 1) c hout, ifP h1, hz]
-    · have hin : InOmega N (r + 1) c := ⟨by omega, by omega, hc1, hcN⟩
-      have e : h N (r + 1) c = f1D N (r + 1) + f1D N c := by unfold h; rw [ifP hin]
-      rw [e, ifN h1]; omega
-  have n3 : h N r (c - 1) + (if c = 1 then f1D N r else 0) = f1D N r + f1D N (c - 1) := by
-    by_cases h1 : c = 1
-    · have hout : ¬ InOmega N r (c - 1) := by unfold InOmega; omega
-      have hz : f1D N (c - 1) = 0 := f1D_outside N (c - 1) (by omega)
-      rw [h_outside N r (c - 1) hout, ifP h1, hz]; omega
-    · have hin : InOmega N r (c - 1) := ⟨hr1, hrN, by omega, by omega⟩
-      have e : h N r (c - 1) = f1D N r + f1D N (c - 1) := by unfold h; rw [ifP hin]
-      rw [e, ifN h1]; omega
-  have n4 : h N r (c + 1) + (if c = N then f1D N r else 0) = f1D N r + f1D N (c + 1) := by
-    by_cases h1 : c = N
-    · have hout : ¬ InOmega N r (c + 1) := by unfold InOmega; omega
-      have hz : f1D N (c + 1) = 0 := f1D_outside N (c + 1) (by omega)
-      rw [h_outside N r (c + 1) hout, ifP h1, hz]; omega
-    · have hin : InOmega N r (c + 1) := ⟨hr1, hrN, by omega, by omega⟩
-      have e : h N r (c + 1) = f1D N r + f1D N (c + 1) := by unfold h; rw [ifP hin]
-      rw [e, ifN h1]; omega
-  unfold laplacianH boundaryExcess
-  omega
-
-theorem invariant2_superharmonic (N r c : Nat) (h_in : InOmega N r c) :
-    4 <= laplacianH N r c := by
-  rw [invariant2_laplacian_exact N r c h_in]
-  omega
-
-/-! ## 3. Sandpile State Space, Pointwise Algebra & Abelian Commutativity -/
-
-abbrev Config := Nat → Nat → Nat
-
-/-- Pointwise addition of two configurations (superposition of grain piles). -/
-def Config.add (z1 z2 : Config) : Config :=
-  fun r c => z1 r c + z2 r c
-
-/-- Pointwise ordering of configurations. -/
-def Config.le (z1 z2 : Config) : Prop :=
-  ∀ r c, z1 r c <= z2 r c
-
-/-- A configuration is valid when all cells outside Omega carry zero grains. -/
-def ValidConfig (N : Nat) (z : Config) : Prop :=
-  ∀ r c, ¬ InOmega N r c → z r c = 0
-
-/-- A configuration is stable (quiescent) when every cell inside Omega holds < 4 grains. -/
-def IsStable (N : Nat) (z : Config) : Prop :=
-  ∀ r c, InOmega N r c → z r c < 4
-
-/-- Count how many cardinal neighbors of (i, j) lie inside Omega. -/
-def interiorDegree (N i j : Nat) : Nat :=
-  (if InOmega N (i - 1) j then 1 else 0) +
-  (if InOmega N (i + 1) j then 1 else 0) +
-  (if InOmega N i (j - 1) then 1 else 0) +
-  (if InOmega N i (j + 1) then 1 else 0)
-
-/-- Count how many cardinal neighbors of (i, j) lie outside Omega (connected to the sink). -/
-def boundaryDegree (N i j : Nat) : Nat :=
-  4 - interiorDegree N i j
-
-theorem interiorDegree_le_four (N i j : Nat) : interiorDegree N i j <= 4 := by
-  unfold interiorDegree
-  split <;> split <;> split <;> split <;> omega
-
-/-- Neighbor indicator between two grid sites. -/
-def adjWeight (r c i j : Nat) : Nat :=
-  (if i + 1 = r ∧ j = c then 1 else 0) +
-  (if i = r + 1 ∧ j = c then 1 else 0) +
-  (if i = r ∧ j + 1 = c then 1 else 0) +
-  (if i = r ∧ j = c + 1 then 1 else 0)
-
-theorem adjWeight_symm (r c i j : Nat) :
-    adjWeight r c i j = adjWeight i j r c := by
-  unfold adjWeight
-  have e1 : (if i + 1 = r ∧ j = c then 1 else 0) = (if r = i + 1 ∧ c = j then 1 else 0) :=
-    ite_iff (fun hh => ⟨hh.1.symm, hh.2.symm⟩) (fun hh => ⟨hh.1.symm, hh.2.symm⟩) 1 0
-  have e2 : (if i = r + 1 ∧ j = c then 1 else 0) = (if r + 1 = i ∧ c = j then 1 else 0) :=
-    ite_iff (fun hh => ⟨hh.1.symm, hh.2.symm⟩) (fun hh => ⟨hh.1.symm, hh.2.symm⟩) 1 0
-  have e3 : (if i = r ∧ j + 1 = c then 1 else 0) = (if r = i ∧ c = j + 1 then 1 else 0) :=
-    ite_iff (fun hh => ⟨hh.1.symm, hh.2.symm⟩) (fun hh => ⟨hh.1.symm, hh.2.symm⟩) 1 0
-  have e4 : (if i = r ∧ j = c + 1 then 1 else 0) = (if r = i ∧ c + 1 = j then 1 else 0) :=
-    ite_iff (fun hh => ⟨hh.1.symm, hh.2.symm⟩) (fun hh => ⟨hh.1.symm, hh.2.symm⟩) 1 0
-  rw [e1, e2, e3, e4]
-  omega
-
-theorem adjWeight_le_one (r c i j : Nat) : adjWeight r c i j <= 1 := by
-  unfold adjWeight
-  split <;> split <;> split <;> split <;> omega
-
-theorem adjWeight_self (r c : Nat) : adjWeight r c r c = 0 := by
-  unfold adjWeight
-  have h1 : ¬ (r + 1 = r ∧ c = c) := by omega
-  have h2 : ¬ (r = r + 1 ∧ c = c) := by omega
-  have h3 : ¬ (r = r ∧ c + 1 = c) := by omega
-  have h4 : ¬ (r = r ∧ c = c + 1) := by omega
-  rw [ifN h1, ifN h2, ifN h3, ifN h4]
-
-/-- Single-site toppling operator at (r, c). -/
-def topple (N r c : Nat) (z : Config) : Config :=
-  fun i j =>
-    if ¬ InOmega N i j then 0
-    else if i = r ∧ j = c then z i j - 4
-    else z i j + adjWeight r c i j
-
-theorem topple_preserves_valid (N r c : Nat) (z : Config) :
-    ValidConfig N (topple N r c z) := by
-  intro i j h_out
-  simp [topple, h_out]
-
-/-- Monotonicity of toppling: adding grains never prevents or reduces post-topple counts. -/
-theorem topple_mono (N r c : Nat) {z1 z2 : Config} (hle : Config.le z1 z2) :
-    Config.le (topple N r c z1) (topple N r c z2) := by
-  intro i j
-  have hij := hle i j
-  simp only [topple]
-  repeat' split
-  all_goals omega
-
-/-- Linear additivity of toppling when the firing site (r, c) has at least 4 grains in z1. -/
-theorem topple_add_left (N r c : Nat) (z1 z2 : Config) (hz1 : 4 <= z1 r c)
-    (hv2 : ValidConfig N z2) :
-    topple N r c (Config.add z1 z2) = Config.add (topple N r c z1) z2 := by
-  funext i j
-  have hz : ¬ (i = r ∧ j = c) ∨ 4 <= z1 i j := by
-    by_cases hh : i = r ∧ j = c
-    · right; obtain ⟨rfl, rfl⟩ := hh; exact hz1
-    · left; exact hh
-  simp only [topple, Config.add]
-  by_cases hin : InOmega N i j
-  · have e1 : ∀ a b : Nat, (if ¬ InOmega N i j then a else b) = b :=
-      fun a b => ifN (fun hn => hn hin)
-    by_cases hs : (i = r ∧ j = c)
-    · have h4 : 4 <= z1 i j := by
-        rcases hz with hz | hz
-        · exact absurd hs hz
-        · exact hz
-      clear hz
-      simp only [e1, ifP hs] <;> omega
-    · clear hz
-      simp only [e1, ifN hs] <;> omega
-  · have hz0 : z2 i j = 0 := hv2 i j hin
-    clear hz
-    simp only [ifP hin] <;> omega
-
-/-- Invariant 3: Unconditional Abelian Commutativity of distinct site topplings. -/
-theorem invariant3_abelian_commutativity (N r1 c1 r2 c2 : Nat)
-    (hne : ¬ (r1 = r2 ∧ c1 = c2)) (z : Config)
-    (hz1 : 4 <= z r1 c1) (hz2 : 4 <= z r2 c2) :
-    topple N r1 c1 (topple N r2 c2 z) = topple N r2 c2 (topple N r1 c1 z) := by
-  funext i j
-  have h1 : ¬ (i = r1 ∧ j = c1) ∨ 4 <= z i j := by
-    by_cases hh : i = r1 ∧ j = c1
-    · right; obtain ⟨rfl, rfl⟩ := hh; exact hz1
-    · left; exact hh
-  have h2 : ¬ (i = r2 ∧ j = c2) ∨ 4 <= z i j := by
-    by_cases hh : i = r2 ∧ j = c2
-    · right; obtain ⟨rfl, rfl⟩ := hh; exact hz2
-    · left; exact hh
-  simp only [topple]
-  by_cases hin : InOmega N i j
-  · have e1 : ∀ a b : Nat, (if ¬ InOmega N i j then a else b) = b :=
-      fun a b => ifN (fun hn => hn hin)
-    by_cases hs1 : (i = r1 ∧ j = c1) <;> by_cases hs2 : (i = r2 ∧ j = c2)
-    · exact absurd ⟨hs1.1.symm.trans hs2.1, hs1.2.symm.trans hs2.2⟩ hne
-    · have h4 : 4 <= z i j := by
-        rcases h1 with h1 | h1
-        · exact absurd hs1 h1
-        · exact h1
-      clear h1 h2
-      simp only [e1, ifP hs1, ifN hs2] <;> omega
-    · have h4 : 4 <= z i j := by
-        rcases h2 with h2 | h2
-        · exact absurd hs2 h2
-        · exact h2
-      clear h1 h2
-      simp only [e1, ifN hs1, ifP hs2] <;> omega
-    · clear h1 h2
-      simp only [e1, ifN hs1, ifN hs2] <;> omega
-  · simp only [ifP hin]
-
-/-- Unconditional commutativity for arbitrary pairs of sites (including equal sites). -/
-theorem topple_comm (N r1 c1 r2 c2 : Nat) (z : Config)
-    (hz1 : 4 <= z r1 c1) (hz2 : 4 <= z r2 c2) :
-    topple N r1 c1 (topple N r2 c2 z) = topple N r2 c2 (topple N r1 c1 z) := by
-  by_cases h_eq : r1 = r2 ∧ c1 = c2
-  · obtain ⟨rfl, rfl⟩ := h_eq; rfl
-  · exact invariant3_abelian_commutativity N r1 c1 r2 c2 h_eq z hz1 hz2
-
-def toppleBatch (N r c k : Nat) (z : Config) : Config :=
-  fun i j =>
-    if ¬ InOmega N i j then 0
-    else if i = r ∧ j = c then z i j - 4 * k
-    else z i j + k * adjWeight r c i j
-
-theorem batch_eq_iterated_topple (N r c k : Nat) (z : Config) (h_valid : ValidConfig N z) :
-    toppleBatch N r c k z = Nat.repeat (topple N r c) k z := by
-  induction k with
-  | zero =>
-    funext i j
-    show toppleBatch N r c 0 z i j = z i j
-    have hv := h_valid i j
-    by_cases h_in : InOmega N i j
-    · simp only [toppleBatch]
-      rw [ifN (fun hn : ¬ InOmega N i j => hn h_in)]
-      split <;> omega
-    · simp only [toppleBatch]
-      rw [ifP h_in]; exact (hv h_in).symm
-  | succ k ih =>
-    show toppleBatch N r c (k + 1) z = topple N r c (Nat.repeat (topple N r c) k z)
-    rw [← ih]
-    funext i j
-    have hmul : (k + 1) * adjWeight r c i j = k * adjWeight r c i j + adjWeight r c i j := by
-      rw [Nat.add_mul, Nat.one_mul]
-    simp only [toppleBatch, topple]
-    by_cases hin : InOmega N i j
-    · have e1 : ∀ a b : Nat, (if ¬ InOmega N i j then a else b) = b :=
-        fun a b => ifN (fun hn => hn hin)
-      by_cases hs : (i = r ∧ j = c)
-      · simp only [e1, ifP hs] <;> omega
-      · simp only [e1, ifN hs] <;> omega
-    · simp only [ifP hin]
-
-/-! ## 4. Fast Recursive Summation on Omega -/
-
+/-- `f 1 + f 2 + … + f n`. -/
 def sumRange : Nat → (Nat → Nat) → Nat
   | 0, _ => 0
   | n + 1, f => sumRange n f + f (n + 1)
 
-def sumOmega (N : Nat) (g : Nat → Nat → Nat) : Nat :=
-  sumRange N (fun r => sumRange N (fun c => g r c))
+/-- The sum of `g` over the cells of the grid. -/
+def gridSum (N : Nat) (g : Nat → Nat → Nat) : Nat :=
+  sumRange N fun r => sumRange N fun c => g r c
+
+/-- All the grains on the grid. -/
+def totalGrains (N : Nat) (z : Pile) : Nat := gridSum N z
 
 theorem sumRange_add (n : Nat) (f g : Nat → Nat) :
     sumRange n (fun x => f x + g x) = sumRange n f + sumRange n g := by
   induction n with
   | zero => rfl
-  | succ n ih => simp [sumRange, ih]; omega
+  | succ n ih => simp only [sumRange]; omega
 
-theorem sumOmega_add (N : Nat) (f g : Nat → Nat → Nat) :
-    sumOmega N (fun r c => f r c + g r c) = sumOmega N f + sumOmega N g := by
-  unfold sumOmega
-  have e : (fun r => sumRange N (fun c => f r c + g r c)) =
-      (fun r => sumRange N (fun c => f r c) + sumRange N (fun c => g r c)) := by
-    funext r; exact sumRange_add N _ _
-  rw [e]
-  exact sumRange_add N _ _
-
-theorem sumRange_congr (n : Nat) (f g : Nat → Nat) (hfg : ∀ x, 1 <= x ∧ x <= n → f x = g x) :
-    sumRange n f = sumRange n g := by
-  induction n with
-  | zero => rfl
-  | succ n ih =>
+theorem sumRange_congr {f g : Nat → Nat} : ∀ n : Nat, (∀ x, 1 ≤ x ∧ x ≤ n → f x = g x) →
+    sumRange n f = sumRange n g
+  | 0, _ => rfl
+  | n + 1, h => by
     simp only [sumRange]
-    rw [ih (fun x hx => hfg x ⟨hx.1, by omega⟩), hfg (n + 1) ⟨by omega, by omega⟩]
+    rw [sumRange_congr n (fun x hx => h x ⟨hx.1, Nat.le_succ_of_le hx.2⟩),
+      h (n + 1) ⟨Nat.succ_le_succ (Nat.zero_le n), Nat.le_refl _⟩]
 
-theorem sumOmega_congr (N : Nat) (f g : Nat → Nat → Nat)
-    (hfg : ∀ r c, InOmega N r c → f r c = g r c) :
-    sumOmega N f = sumOmega N g := by
-  unfold sumOmega
-  apply sumRange_congr
-  intro r hr
-  apply sumRange_congr
-  intro c hc
-  exact hfg r c ⟨hr.1, hr.2, hc.1, hc.2⟩
+theorem sumRange_le_mul (K : Nat) {f g : Nat → Nat} : ∀ n : Nat,
+    (∀ x, 1 ≤ x ∧ x ≤ n → f x ≤ K * g x) → sumRange n f ≤ K * sumRange n g
+  | 0, _ => Nat.zero_le _
+  | n + 1, h => by
+    simp only [sumRange]
+    rw [Nat.mul_add]
+    exact Nat.add_le_add (sumRange_le_mul K n (fun x hx => h x ⟨hx.1, Nat.le_succ_of_le hx.2⟩))
+      (h (n + 1) ⟨Nat.succ_le_succ (Nat.zero_le n), Nat.le_refl _⟩)
 
 theorem sumRange_zero (n : Nat) : sumRange n (fun _ => 0) = 0 := by
   induction n with
   | zero => rfl
-  | succ n ih => simp only [sumRange, ih]
+  | succ n ih => simp only [sumRange]; exact ih
 
-theorem sumRange_delta (n k val : Nat) :
-    sumRange n (fun x => if x = k then val else 0) = if 1 <= k ∧ k <= n then val else 0 := by
-  induction n with
-  | zero =>
-    have hn : ¬ (1 <= k ∧ k <= 0) := by omega
-    rw [ifN hn]; rfl
-  | succ n ih =>
+theorem sumRange_single (k v : Nat) : ∀ n : Nat,
+    sumRange n (fun x => if x = k then v else 0) = if 1 ≤ k ∧ k ≤ n then v else 0
+  | 0 => (ifN (fun h => by have := h.1; have := h.2; omega)).symm
+  | n + 1 => by
     simp only [sumRange]
-    rw [ih]
-    by_cases hk : n + 1 = k
-    · have hn : ¬ (1 <= k ∧ k <= n) := by omega
-      have hp : 1 <= k ∧ k <= n + 1 := ⟨by omega, by omega⟩
-      rw [ifP hk, ifN hn, ifP hp, Nat.zero_add]
-    · rw [ifN hk, Nat.add_zero]
-      exact ite_iff (fun hh => ⟨hh.1, by omega⟩) (fun hh => ⟨hh.1, by omega⟩) val 0
+    rw [sumRange_single k v n]
+    by_cases h : n + 1 = k
+    · rw [ifP h, ifN (fun e => by have := e.2; omega), ifP ⟨by omega, by omega⟩, Nat.zero_add]
+    · rw [ifN h, Nat.add_zero]
+      by_cases h1 : 1 ≤ k ∧ k ≤ n
+      · rw [ifP h1, ifP ⟨h1.1, Nat.le_succ_of_le h1.2⟩]
+      · rw [ifN h1, ifN (fun e => h1 ⟨e.1, Nat.le_of_lt_succ
+          (Nat.lt_of_le_of_ne e.2 (fun e => h e.symm))⟩)]
 
-theorem sumOmega_delta (N r c val : Nat) :
-    sumOmega N (fun i j => if i = r ∧ j = c then val else 0) =
-      if InOmega N r c then val else 0 := by
-  unfold sumOmega
-  have inner : (fun i => sumRange N (fun j => if i = r ∧ j = c then val else 0)) =
-      (fun i => if i = r then (if 1 <= c ∧ c <= N then val else 0) else 0) := by
-    funext i
+theorem le_sumRange (f : Nat → Nat) {k : Nat} (h1 : 1 ≤ k) : ∀ {n : Nat}, k ≤ n → f k ≤ sumRange n f
+  | 0, h => by omega
+  | n + 1, h => by
+    simp only [sumRange]
+    rcases Nat.lt_or_ge n k with hk | hk
+    · have : k = n + 1 := by omega
+      rw [this]; exact Nat.le_add_left _ _
+    · exact Nat.le_trans (le_sumRange f h1 hk) (Nat.le_add_right _ _)
+
+theorem gridSum_add (N : Nat) (f g : Nat → Nat → Nat) :
+    gridSum N (fun r c => f r c + g r c) = gridSum N f + gridSum N g := by
+  unfold gridSum
+  rw [← sumRange_add]
+  exact sumRange_congr N (fun r _ => sumRange_add N _ _)
+
+theorem gridSum_congr {N : Nat} {f g : Nat → Nat → Nat} (h : ∀ r c, OnGrid N r c → f r c = g r c) :
+    gridSum N f = gridSum N g :=
+  sumRange_congr N (fun r hr => sumRange_congr N (fun c hc => h r c ⟨hr, hc⟩))
+
+theorem le_gridSum {N r c : Nat} (g : Nat → Nat → Nat) (h : OnGrid N r c) : g r c ≤ gridSum N g :=
+  Nat.le_trans (le_sumRange (fun c => g r c) h.2.1 h.2.2)
+    (le_sumRange (fun r => sumRange N fun c => g r c) h.1.1 h.1.2)
+
+theorem gridSum_single (N r c v : Nat) :
+    gridSum N (fun i j => if i = r ∧ j = c then v else 0) = if OnGrid N r c then v else 0 := by
+  have e : ∀ i, sumRange N (fun j => if i = r ∧ j = c then v else 0) =
+      if i = r then (if 1 ≤ c ∧ c ≤ N then v else 0) else 0 := by
+    intro i
     by_cases hi : i = r
-    · have e : (fun j => if i = r ∧ j = c then val else 0) = (fun j => if j = c then val else 0) := by
-        funext j
-        by_cases hj : j = c
-        · rw [ifP ⟨hi, hj⟩, ifP hj]
-        · rw [ifN (fun hh => hj hh.2), ifN hj]
-      rw [e, sumRange_delta, ifP hi]
-    · have e : (fun j => if i = r ∧ j = c then val else 0) = (fun _ => 0) := by
-        funext j; rw [ifN (fun hh => hi hh.1)]
-      rw [e, sumRange_zero, ifN hi]
-  rw [inner, sumRange_delta]
-  by_cases hall : InOmega N r c
-  · rw [ifP hall, ifP ⟨hall.1, hall.2.1⟩, ifP hall.2.2]
-  · rw [ifN hall]
-    by_cases hr : (1 <= r ∧ r <= N)
-    · rw [ifP hr, ifN (fun hc => hall ⟨hr.1, hr.2, hc.1, hc.2⟩)]
-    · rw [ifN hr]
+    · rw [ifP hi, ← sumRange_single c v N]
+      refine sumRange_congr N (fun j _ => ?_)
+      by_cases hj : j = c
+      · rw [ifP hj, ifP ⟨hi, hj⟩]
+      · rw [ifN hj, ifN (fun e => hj e.2)]
+    · rw [ifN hi]
+      exact (sumRange_congr N (fun j _ => ifN (fun e => hi e.1))).trans (sumRange_zero N)
+  unfold gridSum
+  rw [sumRange_congr N (fun i _ => e i), sumRange_single]
+  by_cases hr : 1 ≤ r ∧ r ≤ N
+  · rw [ifP hr]
+    by_cases hc : 1 ≤ c ∧ c ≤ N
+    · rw [ifP hc, ifP ⟨hr, hc⟩]
+    · rw [ifN hc, ifN (fun e => hc e.2)]
+  · rw [ifN hr, ifN (fun e => hr e.1)]
 
-theorem ite_one_mul (p : Prop) [Decidable p] (x : Nat) :
-    (if p then 1 else 0) * x = if p then x else 0 := by
-  split
-  · exact Nat.one_mul x
-  · exact Nat.zero_mul x
+/-! ## Weights
 
-theorem sumOmega_delta_val (N r c : Nat) (f : Nat → Nat → Nat)
-    (hf_out : ∀ i j, ¬ InOmega N i j → f i j = 0) :
-    sumOmega N (fun i j => if i = r ∧ j = c then f r c else 0) = f r c := by
-  rw [sumOmega_delta]
-  by_cases hin : InOmega N r c
-  · rw [ifP hin]
-  · rw [ifN hin]; exact (hf_out r c hin).symm
+Let each grain count with a weight `w` that depends on its cell. If four times the weight of every
+cell is `d` more than the weights of its neighbours together, then a topple there takes `d` from
+the total (`run_weighed`). The potential and the number of grains are the two cases used below. -/
 
-theorem sumOmega_neighbor_sum (N r c : Nat) (f : Nat → Nat → Nat) (hf_out : ∀ i j, ¬ InOmega N i j → f i j = 0) :
-    sumOmega N (fun i j => adjWeight r c i j * f i j) =
-      f (r - 1) c + f (r + 1) c + f r (c - 1) + f r (c + 1) := by
-  have h_decomp :
-      sumOmega N (fun i j => adjWeight r c i j * f i j) =
-      sumOmega N (fun i j =>
-        (if i = r - 1 ∧ j = c then f (r - 1) c else 0) +
-        (if i = r + 1 ∧ j = c then f (r + 1) c else 0) +
-        (if i = r ∧ j = c - 1 then f r (c - 1) else 0) +
-        (if i = r ∧ j = c + 1 then f r (c + 1) else 0)) := by
-    apply sumOmega_congr
-    intro i j hin
-    obtain ⟨hi1, _, hj1, _⟩ := hin
-    unfold adjWeight
-    rw [Nat.add_mul, Nat.add_mul, Nat.add_mul, ite_one_mul, ite_one_mul, ite_one_mul, ite_one_mul]
-    have c1 : (if i + 1 = r ∧ j = c then f i j else 0) = (if i = r - 1 ∧ j = c then f (r - 1) c else 0) := by
-      by_cases hh : i + 1 = r ∧ j = c
-      · have hi : i = r - 1 := by omega
-        rw [ifP hh, ifP ⟨hi, hh.2⟩, hi, hh.2]
-      · have hh' := nac hh
-        have hn : ¬ (i = r - 1 ∧ j = c) := by omega
-        rw [ifN hh, ifN hn]
-    have c2 : (if i = r + 1 ∧ j = c then f i j else 0) = (if i = r + 1 ∧ j = c then f (r + 1) c else 0) := by
-      by_cases hh : i = r + 1 ∧ j = c
-      · rw [ifP hh, ifP hh, hh.1, hh.2]
-      · rw [ifN hh, ifN hh]
-    have c3 : (if i = r ∧ j + 1 = c then f i j else 0) = (if i = r ∧ j = c - 1 then f r (c - 1) else 0) := by
-      by_cases hh : i = r ∧ j + 1 = c
-      · have hj : j = c - 1 := by omega
-        rw [ifP hh, ifP ⟨hh.1, hj⟩, hh.1, hj]
-      · have hh' := nac hh
-        have hn : ¬ (i = r ∧ j = c - 1) := by omega
-        rw [ifN hh, ifN hn]
-    have c4 : (if i = r ∧ j = c + 1 then f i j else 0) = (if i = r ∧ j = c + 1 then f r (c + 1) else 0) := by
-      by_cases hh : i = r ∧ j = c + 1
-      · rw [ifP hh, ifP hh, hh.1, hh.2]
-      · rw [ifN hh, ifN hh]
-    rw [c1, c2, c3, c4]
-  rw [h_decomp, sumOmega_add, sumOmega_add, sumOmega_add,
-    sumOmega_delta_val N (r - 1) c f hf_out, sumOmega_delta_val N (r + 1) c f hf_out,
-    sumOmega_delta_val N r (c - 1) f hf_out, sumOmega_delta_val N r (c + 1) f hf_out]
+theorem grain_comm (r c i j : Nat) : grain r c i j = grain i j r c := by
+  unfold grain
+  by_cases h : i = r ∧ j = c
+  · rw [ifP h, ifP ⟨h.1.symm, h.2.symm⟩]
+  · rw [ifN h, ifN (fun e => h ⟨e.1.symm, e.2.symm⟩)]
 
-/-! ## 5. Single-Step & Multi-Step Lyapunov Descent (CERT-01) -/
+theorem nbrSum_grain_comm {r c i j : Nat} (hr : 1 ≤ r) (hc : 1 ≤ c) (hi : 1 ≤ i) (hj : 1 ≤ j) :
+    nbrSum (grain r c) i j = nbrSum (grain i j) r c := by
+  have key : ∀ a b x y : Nat, Next a b x y → Next x y a b := by
+    rintro a b x y (⟨h, h1 | h1⟩ | ⟨h, h1 | h1⟩)
+    · exact Or.inl ⟨h.symm, Or.inr h1⟩
+    · exact Or.inl ⟨h.symm, Or.inl h1⟩
+    · exact Or.inr ⟨h.symm, Or.inr h1⟩
+    · exact Or.inr ⟨h.symm, Or.inl h1⟩
+  rw [nbrSum_grain r c hi hj, nbrSum_grain i j hr hc]
+  by_cases h : Next r c i j
+  · rw [ifP h, ifP (key _ _ _ _ h)]
+  · rw [ifN h, ifN (fun e => h (key _ _ _ _ e))]
 
-def psiH (N : Nat) (z : Config) : Nat :=
-  sumOmega N (fun r c => h N r c * z r c)
+theorem gridSum_pick {N : Nat} {w : Nat → Nat → Nat} (hw : AllOnGrid N w) (a b : Nat) :
+    gridSum N (fun i j => w i j * grain i j a b) = w a b := by
+  have e : gridSum N (fun i j => w i j * grain i j a b) =
+      gridSum N (fun i j => if i = a ∧ j = b then w a b else 0) := gridSum_congr (fun i j _ => by
+    unfold grain
+    by_cases h : i = a ∧ j = b
+    · rw [ifP h, ifP ⟨h.1.symm, h.2.symm⟩, h.1, h.2, Nat.mul_one]
+    · rw [ifN h, ifN (fun e => h ⟨e.1.symm, e.2.symm⟩), Nat.mul_zero])
+  rw [e, gridSum_single]
+  by_cases h : OnGrid N a b
+  · rw [ifP h]
+  · rw [ifN h, hw a b h]
 
-theorem single_topple_potential_drop (N r c : Nat) (h_in_rc : InOmega N r c)
-    (z : Config) (hz : 4 <= z r c) :
-    psiH N (topple N r c z) + 4 + boundaryExcess N r c = psiH N z := by
-  have h_eq :
-      psiH N (topple N r c z) + 4 * h N r c =
-      psiH N z + h N (r - 1) c + h N (r + 1) c + h N r (c - 1) + h N r (c + 1) := by
-    unfold psiH
-    have h_lhs :
-        sumOmega N (fun i j => h N i j * topple N r c z i j) +
-        sumOmega N (fun i j => if i = r ∧ j = c then 4 * h N r c else 0) =
-        sumOmega N (fun i j => h N i j * z i j + adjWeight r c i j * h N i j) := by
-      rw [← sumOmega_add]
-      apply sumOmega_congr
-      intro i j h_in
-      unfold topple
-      simp only [h_in, not_true_eq_false, reduceIte]
-      by_cases h_self : i = r ∧ j = c
-      · obtain ⟨rfl, rfl⟩ := h_self
-        simp only [true_and, reduceIte, adjWeight_self, Nat.zero_mul, Nat.add_zero]
-        rw [Nat.mul_sub_left_distrib]
-        have : 4 * h N i j <= h N i j * z i j := by
-          calc 4 * h N i j = h N i j * 4 := Nat.mul_comm 4 _
-          _ <= h N i j * z i j := Nat.mul_le_mul_left _ hz
-        omega
-      · simp only [h_self, reduceIte]
-        rw [Nat.left_distrib, Nat.mul_comm (h N i j) (adjWeight r c i j)]
-        omega
-    rw [sumOmega_delta, ifP h_in_rc, sumOmega_add, sumOmega_neighbor_sum N r c (h N) (h_outside N)] at h_lhs
+theorem topple_weighed {N r c : Nat} {z : Pile} {w : Nat → Nat → Nat} (hw : AllOnGrid N w)
+    (hrc : OnGrid N r c) (h4 : 4 ≤ z r c) :
+    gridSum N (fun i j => w i j * topple N r c z i j) + 4 * w r c =
+      gridSum N (fun i j => w i j * z i j) + nbrSum w r c := by
+  have e : gridSum N (fun i j => w i j * topple N r c z i j + 4 * w i j * grain i j r c) =
+      gridSum N (fun i j => w i j * z i j + (w i j * grain i j (r - 1) c +
+        w i j * grain i j (r + 1) c + w i j * grain i j r (c - 1) + w i j * grain i j r (c + 1))) :=
+    gridSum_congr (fun i j hij => by
+      have h := congrArg (w i j * ·) (topple_ledger h4 hij)
+      simp only [nbrSum_grain_comm hrc.1.1 hrc.2.1 hij.1.1 hij.2.1, grain_comm r c i j] at h
+      rw [Nat.mul_comm 4 (w i j), Nat.mul_assoc, ← Nat.mul_add, h]
+      simp only [nbrSum, Nat.mul_add])
+  rw [gridSum_add, gridSum_add, gridSum_add, gridSum_add, gridSum_add] at e
+  rw [gridSum_pick hw, gridSum_pick hw, gridSum_pick hw, gridSum_pick hw,
+    gridSum_pick (w := fun i j => 4 * w i j) (fun i j h => congrArg (4 * ·) (hw i j h))] at e
+  exact e
+
+theorem run_weighed {N : Nat} {w d : Nat → Nat → Nat} (hw : AllOnGrid N w)
+    (hd : ∀ r c, OnGrid N r c → 4 * w r c = nbrSum w r c + d r c) :
+    ∀ {t : List (Nat × Nat)} {z : Pile}, Legal N t z →
+      gridSum N (fun i j => w i j * runTopples N t z i j) + sumAlong d t =
+        gridSum N (fun i j => w i j * z i j)
+  | [], _, _ => rfl
+  | (r, c) :: t, z, h => by
+    have ih := run_weighed hw hd h.2.2
+    have h1 := topple_weighed hw h.1 h.2.1
+    have h2 := hd r c h.1
+    simp only [runTopples, sumAlong]
     omega
-  have h_lap := invariant2_laplacian_exact N r c h_in_rc
-  unfold laplacianH at h_lap
+
+/- The neighbours of a cell are on the grid or just outside it. -/
+theorem nbrSum_onGrid {N r c : Nat} (g : Nat → Nat → Nat) (h : OnGrid N r c) :
+    nbrSum (fun i j => if OnGrid N i j then g i j else 0) r c +
+      ((if r = 1 then g 0 c else 0) + (if r = N then g (N + 1) c else 0) +
+        (if c = 1 then g r 0 else 0) + (if c = N then g r (N + 1) else 0)) = nbrSum g r c := by
+  obtain ⟨⟨h1, h2⟩, h3, h4⟩ := h
+  have e1 : (if OnGrid N (r - 1) c then g (r - 1) c else 0) + (if r = 1 then g 0 c else 0) =
+      g (r - 1) c := by
+    by_cases e : r = 1
+    · rw [ifP e, ifN (fun k => by have := k.1.1; omega), Nat.zero_add, e]
+    · rw [ifN e, ifP ⟨⟨by omega, by omega⟩, h3, h4⟩, Nat.add_zero]
+  have e2 : (if OnGrid N (r + 1) c then g (r + 1) c else 0) + (if r = N then g (N + 1) c else 0) =
+      g (r + 1) c := by
+    by_cases e : r = N
+    · rw [ifP e, ifN (fun k => by have := k.1.2; omega), Nat.zero_add, e]
+    · rw [ifN e, ifP ⟨⟨by omega, by omega⟩, h3, h4⟩, Nat.add_zero]
+  have e3 : (if OnGrid N r (c - 1) then g r (c - 1) else 0) + (if c = 1 then g r 0 else 0) =
+      g r (c - 1) := by
+    by_cases e : c = 1
+    · rw [ifP e, ifN (fun k => by have := k.2.1; omega), Nat.zero_add, e]
+    · rw [ifN e, ifP ⟨⟨h1, h2⟩, by omega, by omega⟩, Nat.add_zero]
+  have e4 : (if OnGrid N r (c + 1) then g r (c + 1) else 0) + (if c = N then g r (N + 1) else 0) =
+      g r (c + 1) := by
+    by_cases e : c = N
+    · rw [ifP e, ifN (fun k => by have := k.2.2; omega), Nat.zero_add, e]
+    · rw [ifN e, ifP ⟨⟨h1, h2⟩, by omega, by omega⟩, Nat.add_zero]
+  simp only [nbrSum]
   omega
 
-/-- Inductive Multi-Step Avalanche Transition Relation using unified InOmega. -/
-inductive StepStar (N : Nat) : Config → Config → Nat → Nat → Prop where
-  | refl (z : Config) : StepStar N z z 0 0
-  | step {z1 z2 z3 : Config} {S loss r c : Nat}
-      (h_in : InOmega N r c)
-      (hz : 4 <= z1 r c)
-      (h_eq : z2 = topple N r c z1)
-      (h_rest : StepStar N z2 z3 S loss) :
-      StepStar N z1 z3 (S + 1) (loss + boundaryExcess N r c)
+/-! ## How long a run can be
 
-/-- Multi-step preservation of boundary zero-clamping (ValidConfig). -/
-theorem stepStar_preserves_valid {N : Nat} {z_init z_final : Config} {S loss : Nat}
-    (h_valid : ValidConfig N z_init)
-    (h_run : StepStar N z_init z_final S loss) :
-    ValidConfig N z_final := by
-  induction h_run with
-  | refl _ => exact h_valid
-  | step _ _ h_eq _ ih =>
-    subst h_eq
-    exact ih (topple_preserves_valid N _ _ _)
+The weight is chosen so that four times the weight of a cell is at least four more than the weights
+of its neighbours together (`weight_eq`). So every topple lowers the potential by four or more. -/
 
-/-- Theorem 1 / CERT-01: End-to-End Inductive Lyapunov Descent & Universal Termination Bound. -/
-theorem cert01_lyapunov_descent {N : Nat} {z_init z_final : Config} {S boundary_loss : Nat}
-    (h_run : StepStar N z_init z_final S boundary_loss) :
-    psiH N z_final + 4 * S + boundary_loss <= psiH N z_init ∧ S <= psiH N z_init / 4 := by
-  have h_exact : psiH N z_final + 4 * S + boundary_loss = psiH N z_init := by
-    induction h_run with
-    | refl _ => omega
-    | step h_in hz h_eq _ ih =>
-      subst h_eq
-      have h_drop := single_topple_potential_drop N _ _ h_in _ hz
-      omega
-  exact ⟨by omega, by omega⟩
+/-- The weight of a cell: `r (N + 1 - r) + c (N + 1 - c)` on the grid, 0 off it. -/
+def weight (N r c : Nat) : Nat := if OnGrid N r c then r * (N + 1 - r) + c * (N + 1 - c) else 0
 
-/-! ## 6. Dhar's Burning Algorithm & Recurrent Configuration Certification (CERT-03) -/
+/-- The potential of a pile: each grain counts with the weight of its cell. -/
+def potential (N : Nat) (z : Pile) : Nat := gridSum N fun r c => weight N r c * z r c
 
-/--
-  Dhar's Burning Configuration `burnSeed N`:
-  A wave of fire enters from the exterior sink. Every cell on the boundary receives
-  one grain per edge shared with the sink (`boundaryDegree N r c = 4 - interiorDegree N r c`),
-  while strictly interior cells receive 0 grains.
+/-- What a topple of `(r, c)` takes from the potential besides four; 0 away from the edge. This is
+weight, not grains: `edgeGrains N r c` grains leave the grid. -/
+def edgeDrop (N r c : Nat) : Nat :=
+  (if r = 1 then c * (N + 1 - c) else 0) + (if r = N then c * (N + 1 - c) else 0) +
+    (if c = 1 then r * (N + 1 - r) else 0) + (if c = N then r * (N + 1 - r) else 0)
 
-  Physically, `burnSeed N` represents one full toppling of the sink node itself!
--/
-def burnSeed (N : Nat) : Config :=
-  fun r c => if InOmega N r c then boundaryDegree N r c else 0
-
-theorem burnSeed_valid (N : Nat) : ValidConfig N (burnSeed N) := by
-  intro r c h_out
-  simp [burnSeed, h_out]
-
-/--
-  Exact Identity of the Full-Grid Toppling:
-  If every cell in Omega topples once (`toppleAll N z`), each interior cell (r, c)
-  loses 4 grains and receives 1 grain from each of its `interiorDegree N r c`
-  neighbors inside Omega. Thus:
-      toppleAll N z r c = z r c - boundaryDegree N r c
--/
-def toppleAll (N : Nat) (z : Config) : Config :=
-  fun r c => if InOmega N r c then z r c + interiorDegree N r c - 4 else 0
-
-/--
-  Fundamental Burning Fixed-Point Lemma:
-  Adding the sink's burning wave `burnSeed N` to any configuration `z` and toppling
-  every site in Omega once (`toppleAll`) restores `z` identically!
-  In algebraic terms, `burnSeed N` is the exact inverse of a full-grid topple.
--/
-theorem toppleAll_add_burnSeed (N : Nat) (z : Config) (h_valid : ValidConfig N z) :
-    toppleAll N (Config.add z (burnSeed N)) = z := by
-  funext r c
-  unfold toppleAll Config.add burnSeed boundaryDegree
-  by_cases h_in : InOmega N r c
-  · simp only [h_in, reduceIte]
-    have h_deg := interiorDegree_le_four N r c
-    omega
-  · simp only [h_in, reduceIte]
-    exact (h_valid r c h_in).symm
-
-/--
-  Sequential Burning Wave over a List of Grid Sites:
-  Given an ordering `script : List (Nat × Nat)` of distinct sites in Omega,
-  `burnWave N script z` applies `topple N r c` sequentially along `script`.
--/
-def burnWave (N : Nat) : List (Nat × Nat) → Config → Config
-  | [], z => z
-  | (r, c) :: rest, z => burnWave N rest (topple N r c z)
-
-/--
-  Soundness of Sequential Burning Execution (`ValidBurnScript`):
-  A burning script `script` is valid for `z` if every site `(r, c)` in `script` lies in
-  Omega and has at least 4 grains at the exact moment it is toppled during the wave.
--/
-inductive ValidBurnScript (N : Nat) : List (Nat × Nat) → Config → Prop where
-  | nil (z : Config) : ValidBurnScript N [] z
-  | cons {r c : Nat} {rest : List (Nat × Nat)} {z : Config}
-      (h_in : InOmega N r c)
-      (hz : 4 <= z r c)
-      (h_rest : ValidBurnScript N rest (topple N r c z)) :
-      ValidBurnScript N ((r, c) :: rest) z
-
-/-- Every valid burning script induces a certified `StepStar` avalanche execution. -/
-theorem validBurnScript_to_stepStar {N : Nat} {script : List (Nat × Nat)} {z : Config}
-    (h_script : ValidBurnScript N script z) :
-    ∃ loss, StepStar N z (burnWave N script z) script.length loss := by
-  induction h_script with
-  | nil z =>
-    exact ⟨0, StepStar.refl z⟩
-  | @cons r c rest z h_in hz h_rest ih =>
-    obtain ⟨loss, h_star⟩ := ih
-    refine ⟨loss + boundaryExcess N r c, ?_⟩
-    simpa [burnWave] using StepStar.step h_in hz rfl h_star
-
-/--
-  Dhar's Burning Test Criterion (`PassesDharBurningTest`):
-  A stable, valid configuration `z` passes Dhar's burning test if there exists a valid
-  burning script `script` of length `N * N` starting from `z + burnSeed N` that topples
-  every cell in Omega exactly once, returning the pile identically to `z`.
--/
-def PassesDharBurningTest (N : Nat) (z : Config) : Prop :=
-  ValidConfig N z ∧
-  IsStable N z ∧
-  ∃ script : List (Nat × Nat),
-    script.length = N * N ∧
-    ValidBurnScript N script (Config.add z (burnSeed N)) ∧
-    burnWave N script (Config.add z (burnSeed N)) = z
-
-/--
-  Recurrent State Characterization (`IsRecurrent`):
-  A stable configuration `z` is recurrent if it can be reached from an unstable state
-  strictly above `z` (specifically, `z + burnSeed N` via a valid avalanche) and remains
-  invariant under the sink's burning operator.
--/
-def IsRecurrent (N : Nat) (z : Config) : Prop :=
-  ValidConfig N z ∧
-  IsStable N z ∧
-  ∃ (S loss : Nat), 0 < S ∧ StepStar N (Config.add z (burnSeed N)) z S loss
-
-/--
-  Theorem 3 / CERT-03a (Soundness of Dhar's Burning Algorithm):
-  For any non-empty grid (`1 <= N`), if a stable configuration `z` passes Dhar's burning
-  test (every cell burns once and returns `z` to itself), then `z` is certified recurrent
-  and the burning avalanche takes exactly `S = N * N` steps.
--/
-theorem cert03_dhar_burning_soundness {N : Nat} (hN : 1 <= N) {z : Config}
-    (h_burn : PassesDharBurningTest N z) :
-    IsRecurrent N z ∧ ∃ loss, StepStar N (Config.add z (burnSeed N)) z (N * N) loss := by
-  obtain ⟨h_valid, h_stable, script, h_len, h_script, h_fix⟩ := h_burn
-  obtain ⟨loss, h_star⟩ := validBurnScript_to_stepStar h_script
-  rw [h_len, h_fix] at h_star
-  have h_pos : 0 < N * N := Nat.mul_pos hN hN
-  exact ⟨⟨h_valid, h_stable, N * N, loss, h_pos, h_star⟩, ⟨loss, h_star⟩⟩
-
-/--
-  Theorem 4 / CERT-03b (Superposition Closure & Transitivity of Burning):
-  If `z1` passes Dhar's burning test with script `script`, and `z2` is any valid
-  configuration with `z1 <= z2` pointwise, then the exact same burning script `script`
-  is valid on `z2 + burnSeed N` and produces a configuration bounding `z2` from below.
-  In particular, recurrent configurations are closed upward under grain addition!
--/
-theorem validBurnScript_mono {N : Nat} {script : List (Nat × Nat)} {w1 w2 : Config}
-    (h_script : ValidBurnScript N script w1)
-    (hle : Config.le w1 w2) :
-    ValidBurnScript N script w2 ∧ Config.le (burnWave N script w1) (burnWave N script w2) := by
-  induction h_script generalizing w2 with
-  | nil w1 =>
-    exact ⟨ValidBurnScript.nil w2, hle⟩
-  | @cons r c rest w1 h_in hz h_rest ih =>
-    have hw2 : 4 <= w2 r c := Nat.le_trans hz (hle r c)
-    have hle_next : Config.le (topple N r c w1) (topple N r c w2) := topple_mono N r c hle
-    obtain ⟨h_script_next, hle_wave⟩ := ih hle_next
-    exact ⟨ValidBurnScript.cons h_in hw2 h_script_next, hle_wave⟩
-
-theorem burnWave_add {N : Nat} {script : List (Nat × Nat)} {w : Config}
-    (h_script : ValidBurnScript N script w) (d : Config) (hd : ValidConfig N d) :
-    burnWave N script (Config.add w d) = Config.add (burnWave N script w) d := by
-  induction h_script with
-  | nil w => rfl
-  | @cons r c rest w h_in hz h_rest ih =>
-    show burnWave N rest (topple N r c (Config.add w d)) =
-      Config.add (burnWave N rest (topple N r c w)) d
-    rw [topple_add_left N r c w d hz hd]
-    exact ih
-
-theorem cert03_burning_monotone_closure {N : Nat} {z1 z2 : Config}
-    (h_burn1 : PassesDharBurningTest N z1)
-    (hle : Config.le z1 z2) (h_valid2 : ValidConfig N z2) :
-    ∃ script : List (Nat × Nat),
-      script.length = N * N ∧
-      ValidBurnScript N script (Config.add z2 (burnSeed N)) ∧
-      Config.le z2 (burnWave N script (Config.add z2 (burnSeed N))) := by
-  obtain ⟨h_valid1, _, script, h_len, h_script1, h_fix1⟩ := h_burn1
-  have hle_seed : Config.le (Config.add z1 (burnSeed N)) (Config.add z2 (burnSeed N)) := by
-    intro r c
-    unfold Config.add
-    have := hle r c
-    omega
-  obtain ⟨h_script2, _⟩ := validBurnScript_mono h_script1 hle_seed
-  refine ⟨script, h_len, h_script2, ?_⟩
-  have hd : ValidConfig N (fun r c => z2 r c - z1 r c) := by
-    intro r c h_out
-    have := h_valid2 r c h_out
-    show z2 r c - z1 r c = 0
-    omega
-  have h_split : Config.add z2 (burnSeed N) =
-      Config.add (Config.add z1 (burnSeed N)) (fun r c => z2 r c - z1 r c) := by
-    funext r c
-    have := hle r c
-    show z2 r c + burnSeed N r c = z1 r c + burnSeed N r c + (z2 r c - z1 r c)
-    omega
-  intro r c
-  rw [h_split, burnWave_add h_script1 _ hd, h_fix1]
-  have := hle r c
-  show z2 r c <= z1 r c + (z2 r c - z1 r c)
+theorem second_difference {N x : Nat} (h1 : 1 ≤ x) (h2 : x ≤ N) :
+    (x - 1) * (N + 1 - (x - 1)) + (x + 1) * (N + 1 - (x + 1)) + 2 = 2 * (x * (N + 1 - x)) := by
+  obtain ⟨a, rfl⟩ : ∃ a, x = a + 1 := ⟨x - 1, by omega⟩
+  obtain ⟨b, rfl⟩ : ∃ b, N = a + 1 + b := ⟨N - (a + 1), by omega⟩
+  have e0 : a + 1 + b + 1 - (a + 1) = b + 1 := by omega
+  have e1 : a + 1 + b + 1 - (a + 1 - 1) = b + 2 := by omega
+  have e2 : a + 1 + b + 1 - (a + 1 + 1) = b := by omega
+  rw [e0, e1, e2, Nat.add_sub_cancel]
+  simp only [Nat.add_mul, Nat.mul_add]
   omega
 
-/-! ## 7. Bitwise Equivalence & Dynamic 62-Bit Integer Overflow Immunity (CERT-02) -/
-
-theorem invariant4_bitwise_equivalence (v : Nat) :
-    (v >>> 2 = v / 4) ∧ (v - ((v >>> 2) <<< 2) = v % 4) := by
-  have h_shr : v >>> 2 = v / 4 := Nat.shiftRight_eq_div_pow v 2
-  have h_shl : (v / 4) <<< 2 = (v / 4) * 4 := Nat.shiftLeft_eq (v / 4) 2
-  rw [h_shr, h_shl]
-  exact ⟨rfl, by omega⟩
-
-def totalGrains (N : Nat) (z : Config) : Nat :=
-  sumOmega N z
-
-theorem cell_le_sumRange (n k : Nat) (f : Nat → Nat) (hk1 : 1 <= k) (hkn : k <= n) :
-    f k <= sumRange n f := by
-  induction n with
-  | zero => omega
-  | succ n ih =>
-    simp only [sumRange]
-    by_cases heq : k = n + 1
-    · subst heq; omega
-    · have : k <= n := by omega
-      have := ih this
-      omega
-
-theorem cell_le_totalGrains (N r c : Nat) (z : Config) (h_in : InOmega N r c) :
-    z r c <= totalGrains N z := by
-  obtain ⟨hr1, hrN, hc1, hcN⟩ := h_in
-  unfold totalGrains sumOmega
-  have h1 : z r c <= sumRange N (fun j => z r j) := cell_le_sumRange N c (fun j => z r j) hc1 hcN
-  have h2 : sumRange N (fun j => z r j) <= sumRange N (fun i => sumRange N (fun j => z i j)) :=
-    cell_le_sumRange N r (fun i => sumRange N (fun j => z i j)) hr1 hrN
-  exact Nat.le_trans h1 h2
-
-theorem topple_totalGrains_le (N r c : Nat) (h_in_rc : InOmega N r c) (z : Config)
-    (hz : 4 <= z r c) :
-    totalGrains N (topple N r c z) <= totalGrains N z := by
-  have h_eq :
-      totalGrains N (topple N r c z) + 4 =
-      totalGrains N z + interiorDegree N r c := by
-    unfold totalGrains
-    have h_lhs :
-        sumOmega N (topple N r c z) +
-        sumOmega N (fun i j => if i = r ∧ j = c then 4 else 0) =
-        sumOmega N (fun i j => z i j + adjWeight r c i j * (if InOmega N i j then 1 else 0)) := by
-      rw [← sumOmega_add]
-      apply sumOmega_congr
-      intro i j h_in
-      have hzz : ¬ (i = r ∧ j = c) ∨ (4 <= z i j ∧ adjWeight r c i j = 0) := by
-        by_cases hh : i = r ∧ j = c
-        · right; obtain ⟨rfl, rfl⟩ := hh; exact ⟨hz, adjWeight_self i j⟩
-        · left; exact hh
-      simp only [topple]
-      rw [ifP h_in, ifN (fun hn : ¬ InOmega N i j => hn h_in)]
-      by_cases hs : i = r ∧ j = c
-      · have h4 : 4 <= z i j ∧ adjWeight r c i j = 0 := by
-          rcases hzz with hzz | hzz
-          · exact absurd hs hzz
-          · exact hzz
-        clear hzz
-        rw [ifP hs, ifP hs, h4.2]
-        have h5 := h4.1
-        omega
-      · clear hzz
-        rw [ifN hs, ifN hs]
-        omega
-    rw [sumOmega_delta, ifP h_in_rc, sumOmega_add,
-        sumOmega_neighbor_sum N r c (fun i j => if InOmega N i j then 1 else 0)
-          (fun i j hn => ifN hn)] at h_lhs
-    unfold interiorDegree
-    omega
-  have h_deg := interiorDegree_le_four N r c
+theorem weight_eq {N r c : Nat} (h : OnGrid N r c) :
+    4 * weight N r c = nbrSum (weight N) r c + (4 + edgeDrop N r c) := by
+  have e : weight N r c = r * (N + 1 - r) + c * (N + 1 - c) := ifP h
+  have h1 := nbrSum_onGrid (fun r c => r * (N + 1 - r) + c * (N + 1 - c)) h
+  have h2 := second_difference h.1.1 h.1.2
+  have h3 := second_difference h.2.1 h.2.2
+  simp only [Nat.zero_mul, Nat.sub_self, Nat.mul_zero, Nat.zero_add, Nat.add_zero] at h1
+  have h4 : nbrSum (weight N) r c + edgeDrop N r c =
+      nbrSum (fun r c => r * (N + 1 - r) + c * (N + 1 - c)) r c := h1
+  simp only [nbrSum] at h4 ⊢
   omega
 
-theorem stepStar_totalGrains_le {N : Nat} {z_init z_final : Config} {S loss : Nat}
-    (h_run : StepStar N z_init z_final S loss) :
-    totalGrains N z_final <= totalGrains N z_init := by
-  induction h_run with
-  | refl _ => exact Nat.le_refl _
-  | step h_in hz h_eq _ ih =>
-    subst h_eq
-    exact Nat.le_trans ih (topple_totalGrains_le N _ _ h_in _ hz)
-
-/-- Theorem 5 / CERT-02: Dynamic + Static Overflow Immunity across all cells (interior and boundary). -/
-theorem cert02_dynamic_overflow_immunity {N : Nat} (hN : N <= 2 ^ 29)
-    {z_init z_final : Config} {S loss : Nat}
-    (h_valid : ValidConfig N z_init)
-    (h_init_mass : totalGrains N z_init <= 4 * N ^ 2 + 1)
-    (h_run : StepStar N z_init z_final S loss) :
-    ∀ r c, z_final r c < 2 ^ 62 - 1 := by
-  have h_static : 4 * N ^ 2 + 1 < 2 ^ 62 - 1 := by
-    have h1 : N ^ 2 <= (2 ^ 29) ^ 2 := Nat.pow_le_pow_left hN 2
-    have h2 : (2 ^ 29) ^ 2 = 2 ^ 58 := by decide
-    have h3 : 4 * (2 ^ 58) + 1 < 2 ^ 62 - 1 := by decide
-    omega
-  have h_monotone : totalGrains N z_final <= totalGrains N z_init :=
-    stepStar_totalGrains_le h_run
-  intro r c
-  by_cases h_in : InOmega N r c
-  · have h_cell := cell_le_totalGrains N r c z_final h_in
-    omega
-  · have h_zero := stepStar_preserves_valid h_valid h_run r c h_in
+theorem sumAlong_four_add (g : Nat → Nat → Nat) : ∀ t : List (Nat × Nat),
+    sumAlong (fun r c => 4 + g r c) t = 4 * t.length + sumAlong g t
+  | [] => rfl
+  | (r, c) :: t => by
+    have := sumAlong_four_add g t
+    simp only [sumAlong, List.length_cons]
     omega
 
-/-! ## 8. STAT-01: one numeric inequality, checked by evaluation -/
+/-- **The ledger of the potential.** What a legal run leaves of the potential, four for each topple
+and the `edgeDrop` of each topple add up to the potential at the start. -/
+theorem potential_ledger {N : Nat} {t : List (Nat × Nat)} {z : Pile} (h : Legal N t z) :
+    potential N (runTopples N t z) + 4 * t.length + sumAlong (edgeDrop N) t = potential N z := by
+  have h1 := run_weighed (w := weight N) (fun _ _ h => ifN h) (fun _ _ h => weight_eq h) h
+  rw [sumAlong_four_add] at h1
+  rw [Nat.add_assoc]
+  exact h1
 
-theorem stat01_numeric_bound :
-    (9 * 11 * 13 * 15 * 17 * 19 * 21) * (10 ^ 15) < (2 ^ 7) * 40320 * 30 * (24 ^ 11) * 4 := by
-  decide
-
-/-! ## 9. Computable Executable Kernel & Decidable Dhar Burning Verifier -/
-
-/-- Decidable check for whether a site (r, c) is currently unstable in Omega. -/
-def isUnstableAt (N r c : Nat) (z : Config) : Bool :=
-  decide (InOmega N r c ∧ 4 <= z r c)
-
-/-- Execute a burning wave while verifying at every step that the toppled cell is in Omega and has >= 4 grains. -/
-def runVerifiedBurnScript (N : Nat) : List (Nat × Nat) → Config → Option Config
-  | [], z => some z
-  | (r, c) :: rest, z =>
-    if isUnstableAt N r c z then
-      runVerifiedBurnScript N rest (topple N r c z)
-    else
-      none
-
-/-- Soundness theorem bridging the executable `runVerifiedBurnScript` checker to `ValidBurnScript` and `burnWave`. -/
-theorem runVerifiedBurnScript_sound {N : Nat} {script : List (Nat × Nat)} {z z' : Config}
-    (h_exec : runVerifiedBurnScript N script z = some z') :
-    ValidBurnScript N script z ∧ burnWave N script z = z' := by
-  induction script generalizing z with
-  | nil =>
-    simp [runVerifiedBurnScript] at h_exec
-    subst h_exec
-    exact ⟨ValidBurnScript.nil z, rfl⟩
-  | cons hd rest ih =>
-    obtain ⟨r, c⟩ := hd
-    simp only [runVerifiedBurnScript, isUnstableAt, decide_eq_true_eq] at h_exec
-    split at h_exec
-    case isTrue h_cond =>
-      obtain ⟨h_in, hz⟩ := h_cond
-      obtain ⟨h_rest_valid, h_rest_wave⟩ := ih h_exec
-      exact ⟨ValidBurnScript.cons h_in hz h_rest_valid, h_rest_wave⟩
-    case isFalse =>
-      contradiction
-
-/-- Exact grid equality check on Omega. -/
-def eqOnOmega (N : Nat) (z1 z2 : Config) : Bool :=
-  (List.range N).all fun r0 =>
-    (List.range N).all fun c0 =>
-      decide (z1 (r0 + 1) (c0 + 1) = z2 (r0 + 1) (c0 + 1))
-
-theorem eqOnOmega_sound {N : Nat} {z1 z2 : Config}
-    (hv1 : ValidConfig N z1) (hv2 : ValidConfig N z2)
-    (heq : eqOnOmega N z1 z2 = true) :
-    z1 = z2 := by
-  funext r c
-  by_cases h_in : InOmega N r c
-  · obtain ⟨hr1, hrN, hc1, hcN⟩ := h_in
-    simp only [eqOnOmega, List.all_eq_true, List.mem_range, decide_eq_true_eq] at heq
-    have h_res := heq (r - 1) (by omega) (c - 1) (by omega)
-    have hr_rw : r - 1 + 1 = r := by omega
-    have hc_rw : c - 1 + 1 = c := by omega
-    rw [hr_rw, hc_rw] at h_res
-    exact h_res
-  · rw [hv1 r c h_in, hv2 r c h_in]
-
-/-- Computable certificate checker for Dhar's burning test on valid, stable configurations. -/
-def checkDharBurning (N : Nat) (z : Config) (script : List (Nat × Nat)) : Bool :=
-  decide (script.length = N * N) &&
-  match runVerifiedBurnScript N script (Config.add z (burnSeed N)) with
-  | some z_out => eqOnOmega N z_out z
-  | none => false
-
-theorem checkDharBurning_sound {N : Nat} {z : Config} {script : List (Nat × Nat)}
-    (h_valid : ValidConfig N z)
-    (h_stable : IsStable N z)
-    (h_check : checkDharBurning N z script = true) :
-    PassesDharBurningTest N z := by
-  simp only [checkDharBurning, Bool.and_eq_true, decide_eq_true_eq] at h_check
-  obtain ⟨h_len, h_match⟩ := h_check
-  cases h_run : runVerifiedBurnScript N script (Config.add z (burnSeed N)) with
-  | none => simp [h_run] at h_match
-  | some z_out =>
-    simp [h_run] at h_match
-    obtain ⟨h_script_valid, h_wave⟩ := runVerifiedBurnScript_sound h_run
-    have hv_out : ValidConfig N z_out := by
-      rw [← h_wave]
-      obtain ⟨_, h_star⟩ := validBurnScript_to_stepStar h_script_valid
-      have hv_init : ValidConfig N (Config.add z (burnSeed N)) := by
-        intro r c h_out
-        simp [Config.add, h_valid r c h_out, burnSeed_valid N r c h_out]
-      exact stepStar_preserves_valid hv_init h_star
-    have h_eq : z_out = z := eqOnOmega_sound hv_out h_valid h_match
-    exact ⟨h_valid, h_stable, script, h_len, h_script_valid, h_wave.trans h_eq⟩
-
-/-! ## 10. Constructive Stabilization, Maximal Recurrence & Self-Certifying Burning Search -/
-
-/-- Enumerate all grid coordinates in Omega = {1, ..., N}^2 in row-major order. -/
-def allSites (N : Nat) : List (Nat × Nat) :=
-  (List.range N).flatMap fun r0 =>
-    (List.range N).map fun c0 => (r0 + 1, c0 + 1)
-
-theorem mem_allSites_iff (N r c : Nat) :
-    (r, c) ∈ allSites N ↔ InOmega N r c := by
-  unfold allSites InOmega
-  simp only [List.mem_flatMap, List.mem_range, List.mem_map, Prod.mk.injEq]
-  constructor
-  · rintro ⟨r0, hr0, c0, hc0, rfl, rfl⟩
-    exact ⟨by omega, by omega, by omega, by omega⟩
-  · rintro ⟨hr1, hrN, hc1, hcN⟩
-    exact ⟨r - 1, by omega, c - 1, by omega, by omega, by omega⟩
-
-theorem length_flatMap_const {α β : Type} (l : List α) (f : α → List β) (k : Nat)
-    (hk : ∀ a, (f a).length = k) : (l.flatMap f).length = l.length * k := by
-  induction l with
-  | nil => show (0 : Nat) = 0 * k; rw [Nat.zero_mul]
-  | cons a t ih =>
-    show (f a ++ t.flatMap f).length = (t.length + 1) * k
-    rw [List.length_append, ih, hk a, Nat.add_mul, Nat.one_mul, Nat.add_comm]
-
-theorem length_allSites (N : Nat) : (allSites N).length = N * N := by
-  unfold allSites
-  rw [length_flatMap_const (List.range N) _ N (fun _ => by rw [List.length_map, List.length_range]),
-    List.length_range]
-
-/-- Find the first unstable site in Omega, if any exists. -/
-def findUnstableSite (N : Nat) (z : Config) : Option (Nat × Nat) :=
-  (allSites N).find? fun (r, c) => isUnstableAt N r c z
-
-theorem findUnstableSite_some {N : Nat} {z : Config} {r c : Nat}
-    (h_find : findUnstableSite N z = some (r, c)) :
-    InOmega N r c ∧ 4 <= z r c := by
-  unfold findUnstableSite at h_find
-  have h_pred := List.find?_some h_find
-  simp only [isUnstableAt, decide_eq_true_eq] at h_pred
-  exact h_pred
-
-theorem findUnstableSite_none {N : Nat} {z : Config}
-    (h_none : findUnstableSite N z = none) :
-    IsStable N z := by
-  intro r c h_in
-  unfold findUnstableSite at h_none
-  have h_mem : (r, c) ∈ allSites N := (mem_allSites_iff N r c).mpr h_in
-  have h_false : ¬ (isUnstableAt N r c z = true) := List.find?_eq_none.mp h_none (r, c) h_mem
-  have h4 : ¬ (4 <= z r c) := fun h4 => h_false (by
-    unfold isUnstableAt; exact decide_eq_true ⟨h_in, h4⟩)
+/-- A legal run has at most a quarter as many topples as the potential of the pile. -/
+theorem length_le_potential {N : Nat} {t : List (Nat × Nat)} {z : Pile} (h : Legal N t z) :
+    4 * t.length ≤ potential N z := by
+  have := potential_ledger h
   omega
 
-/--
-  Fuel-bounded constructive avalanche solver (`stabilizeAux`):
-  Repeatedly locates an unstable site in Omega and relaxes it via `topple`,
-  carrying a certified `StepStar` trace from `z` to the resulting configuration.
--/
-def stabilizeAux (N : Nat) : Nat → Config → Config
-  | 0, z => z
-  | fuel + 1, z =>
-    match findUnstableSite N z with
-    | none => z
-    | some (r, c) => stabilizeAux N fuel (topple N r c z)
+theorem four_mul_le_sq (a b : Nat) : 4 * (a * b) ≤ (a + b) ^ 2 := by
+  have key : ∀ a d : Nat, 4 * (a * (a + d)) ≤ (a + (a + d)) ^ 2 := by
+    intro a d
+    have e : (a + (a + d)) ^ 2 = 4 * (a * a) + 4 * (a * d) + d * d := by
+      simp only [Nat.pow_two, Nat.add_mul, Nat.mul_add, Nat.mul_comm d a]; omega
+    rw [e, Nat.mul_add]; omega
+  rcases Nat.le_total a b with h | h
+  · obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le h; exact key a d
+  · obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le h
+    rw [Nat.mul_comm (b + d) b, Nat.add_comm (b + d) b]; exact key b d
 
-/--
-  Constructive Stabilization Operator (`stabilize`):
-  Initialized with the exact Lyapunov energy bound `fuel = psiH N z / 4`
-  guaranteed by `cert01_lyapunov_descent`.
--/
-def stabilize (N : Nat) (z : Config) : Config :=
-  stabilizeAux N (psiH N z / 4) z
+theorem weight_le (N r c : Nat) : weight N r c ≤ (N + 1) ^ 2 / 2 := by
+  by_cases h : OnGrid N r c
+  · have e : weight N r c = r * (N + 1 - r) + c * (N + 1 - c) := ifP h
+    have h1 := four_mul_le_sq r (N + 1 - r)
+    have h2 := four_mul_le_sq c (N + 1 - c)
+    have e1 : r + (N + 1 - r) = N + 1 := by have := h.1.2; omega
+    have e2 : c + (N + 1 - c) = N + 1 := by have := h.2.2; omega
+    rw [e1] at h1
+    rw [e2] at h2
+    omega
+  · have e : weight N r c = 0 := ifN h
+    rw [e]; exact Nat.zero_le _
 
-theorem stabilizeAux_stepStar (N fuel : Nat) (z : Config) :
-    ∃ S loss, S <= fuel ∧ StepStar N z (stabilizeAux N fuel z) S loss := by
-  induction fuel generalizing z with
-  | zero =>
-    exact ⟨0, 0, Nat.le_refl 0, StepStar.refl z⟩
-  | succ fuel ih =>
-    unfold stabilizeAux
-    cases h_find : findUnstableSite N z with
-    | none =>
-      exact ⟨0, 0, Nat.zero_le _, StepStar.refl z⟩
-    | some rc =>
-      obtain ⟨r, c⟩ := rc
-      obtain ⟨h_in, hz⟩ := findUnstableSite_some h_find
-      obtain ⟨S', loss', hS', h_rest⟩ := ih (topple N r c z)
-      exact ⟨S' + 1, loss' + boundaryExcess N r c, Nat.succ_le_succ hS',
-        StepStar.step h_in hz rfl h_rest⟩
+/-- **Every run ends.** From `G` grains, no legal run has more than `G (N + 1)² / 8` topples. -/
+theorem legal_run_length_le {N : Nat} {t : List (Nat × Nat)} {z : Pile} (h : Legal N t z) :
+    8 * t.length ≤ totalGrains N z * (N + 1) ^ 2 := by
+  have h1 := length_le_potential h
+  have h2 : potential N z ≤ (N + 1) ^ 2 / 2 * totalGrains N z :=
+    sumRange_le_mul _ N fun r _ => sumRange_le_mul _ N fun c _ =>
+      Nat.mul_le_mul_right (z r c) (weight_le N r c)
+  have h3 : 2 * ((N + 1) ^ 2 / 2 * totalGrains N z) ≤ totalGrains N z * (N + 1) ^ 2 := by
+    rw [← Nat.mul_assoc, Nat.mul_comm (totalGrains N z)]
+    exact Nat.mul_le_mul_right _ (Nat.mul_div_le _ _)
+  omega
 
-theorem stabilizeAux_quiescent (N fuel : Nat) (z : Config) (h_fuel : psiH N z / 4 <= fuel) :
-    IsStable N (stabilizeAux N fuel z) := by
-  induction fuel generalizing z with
-  | zero =>
-    unfold stabilizeAux
-    cases h_find : findUnstableSite N z with
-    | none => exact findUnstableSite_none h_find
-    | some rc =>
-      obtain ⟨r, c⟩ := rc
-      obtain ⟨h_in, hz⟩ := findUnstableSite_some h_find
-      have h_drop := single_topple_potential_drop N r c h_in z hz
-      exfalso
-      omega
-  | succ fuel ih =>
-    unfold stabilizeAux
-    cases h_find : findUnstableSite N z with
-    | none => exact findUnstableSite_none h_find
-    | some rc =>
-      obtain ⟨r, c⟩ := rc
-      obtain ⟨h_in, hz⟩ := findUnstableSite_some h_find
-      have h_drop := single_topple_potential_drop N r c h_in z hz
-      apply ih (topple N r c z)
-      omega
+/-! ## Grains are never made -/
 
-/--
-  Theorem 6 / CERT-04 (Constructive Stabilization Soundness):
-  Every configuration `z` settles constructively via `stabilize N z` into a quiet,
-  quiescent state (`IsStable N (stabilize N z)`) connected by a certified `StepStar` trace.
--/
-theorem stabilize_sound (N : Nat) (z : Config) :
-    IsStable N (stabilize N z) ∧
-    ∃ S loss, S <= psiH N z / 4 ∧ StepStar N z (stabilize N z) S loss := by
-  unfold stabilize
-  exact ⟨stabilizeAux_quiescent N (psiH N z / 4) z (Nat.le_refl _),
-         stabilizeAux_stepStar N (psiH N z / 4) z⟩
+/-- The pile with `k` grains on every cell of the grid. -/
+def flat (N k : Nat) : Pile := fun r c => if OnGrid N r c then k else 0
 
-/--
-  Maximal Stable Configuration (`maxStableConfig`):
-  Every site in Omega holds 3 grains (the threshold right below toppling),
-  and every site outside Omega holds 0 grains.
--/
-def maxStableConfig (N : Nat) : Config :=
-  fun r c => if InOmega N r c then 3 else 0
+/-- One grain for each side of a cell that lies on the edge of the grid. -/
+def edgeGrains (N : Nat) : Pile := fun r c =>
+  if OnGrid N r c then
+    (if r = 1 then 1 else 0) + (if r = N then 1 else 0) +
+      (if c = 1 then 1 else 0) + (if c = N then 1 else 0)
+  else 0
 
-theorem maxStableConfig_valid (N : Nat) : ValidConfig N (maxStableConfig N) := by
-  intro r c h_out
-  simp [maxStableConfig, h_out]
+theorem four_sides {N r c : Nat} (h : OnGrid N r c) :
+    nbrSum (flat N 1) r c + edgeGrains N r c = 4 := by
+  have e : edgeGrains N r c = _ := ifP h
+  rw [e]
+  exact nbrSum_onGrid (fun _ _ => 1) h
 
-theorem maxStableConfig_stable (N : Nat) : IsStable N (maxStableConfig N) := by
-  intro r c h_in
-  simp [maxStableConfig, h_in]
+/-- **The ledger of grains.** What a legal run leaves on the grid and what it sends over the edge,
+`edgeGrains N r c` for each topple of `(r, c)`, add up to the grains at the start. -/
+theorem grain_ledger {N : Nat} {t : List (Nat × Nat)} {z : Pile} (h : Legal N t z) :
+    totalGrains N (runTopples N t z) + sumAlong (edgeGrains N) t = totalGrains N z := by
+  have h1 := run_weighed (w := flat N 1) (d := edgeGrains N) (fun _ _ h => ifN h)
+    (fun r c h => by
+      have e : flat N 1 r c = 1 := ifP h
+      rw [four_sides h, e]) h
+  have e : ∀ y : Pile, gridSum N (fun i j => flat N 1 i j * y i j) = totalGrains N y := fun y =>
+    gridSum_congr (fun i j h => by
+      have e : flat N 1 i j = 1 := ifP h
+      rw [e, Nat.one_mul])
+  rw [e, e] at h1
+  exact h1
 
-/--
-  Executable Certificate Search for Dhar's Burning Criterion (`findDharBurningScript`):
-  Iteratively collects currently unstable sites across at most `N * N` waves,
-  constructing a candidate burning script starting from `z + burnSeed N`.
--/
-def collectBurnWave (N : Nat) : Nat → Config → List (Nat × Nat)
-  | 0, _ => []
-  | fuel + 1, z =>
-    let wave := (allSites N).filter fun (r, c) => isUnstableAt N r c z
-    if wave.isEmpty then
-      []
-    else
-      let z' := burnWave N wave z
-      wave ++ collectBurnWave N fuel z'
+/-- During a legal run no cell ever holds more than the whole pile held at the start. -/
+theorem cell_le_start {N r c : Nat} {t : List (Nat × Nat)} {z : Pile} (h : Legal N t z)
+    (hrc : OnGrid N r c) : runTopples N t z r c ≤ totalGrains N z := by
+  have h1 : runTopples N t z r c ≤ totalGrains N (runTopples N t z) := le_gridSum _ hrc
+  have h2 := grain_ledger h
+  omega
 
-def findDharBurningScript (N : Nat) (z : Config) : Option (List (Nat × Nat)) :=
-  let script := collectBurnWave N (N * N) (Config.add z (burnSeed N))
-  if checkDharBurning N z script then some script else none
+/-! ## The order of topples does not matter -/
 
-/--
-  Theorem 7 / CERT-05 (Self-Certifying Burning Witness Soundness):
-  Whenever `findDharBurningScript N z` returns `some script`, the configuration `z`
-  is formally certified to pass Dhar's burning test (`PassesDharBurningTest N z`)
-  and is therefore recurrent on any non-empty grid.
--/
-theorem findDharBurningScript_sound {N : Nat} {z : Config} {script : List (Nat × Nat)}
-    (h_valid : ValidConfig N z)
-    (h_stable : IsStable N z)
-    (h_some : findDharBurningScript N z = some script) :
-    PassesDharBurningTest N z := by
-  unfold findDharBurningScript at h_some
-  by_cases h_check :
-      checkDharBurning N z (collectBurnWave N (N * N) (Config.add z (burnSeed N))) = true
-  · exact checkDharBurning_sound h_valid h_stable h_check
-  · simp only [h_check] at h_some
-    contradiction
+theorem topple_off_grid {N i j : Nat} (hij : ¬ OnGrid N i j) (r c : Nat) (z : Pile) :
+    topple N r c z i j = 0 := ifP hij
 
-/-! ## The pile settles one way
+theorem run_off_grid {N i j : Nat} (hij : ¬ OnGrid N i j) :
+    ∀ (t : List (Nat × Nat)) {z : Pile}, z i j = 0 → runTopples N t z i j = 0
+  | [], _, h => h
+  | (r, c) :: t, z, _ => run_off_grid hij t (topple_off_grid hij r c z)
 
-A run is a list of sites. It is legal when each site is inside the grid and holds at least four
-grains at the moment it topples. Two legal topples commute (`topple_comm`); this section proves
-what follows from that for whole runs. -/
+theorem count_head (r c : Nat) (t : List (Nat × Nat)) :
+    countSite ((r, c) :: t) r c = countSite t r c + 1 := by
+  show (if r = r ∧ c = c then 1 else 0) + countSite t r c = countSite t r c + 1
+  rw [ifP ⟨rfl, rfl⟩, Nat.add_comm]
 
-/-- Topple the listed sites in order. -/
-def runTopples (N : Nat) : List (Nat × Nat) → Config → Config
-  | [], z => z
-  | (r, c) :: t, z => runTopples N t (topple N r c z)
+/-- **Where a legal run ends depends only on how often each cell topples.** Two legal runs from the
+same pile that topple every cell equally often end in the same pile. -/
+theorem run_eq_of_count {N : Nat} {z : Pile} {s t : List (Nat × Nat)} (hs : Legal N s z)
+    (ht : Legal N t z) (h : ∀ i j, countSite s i j = countSite t i j) :
+    runTopples N s z = runTopples N t z := by
+  funext i j
+  by_cases hij : OnGrid N i j
+  · have h1 := run_ledger hij hs
+    have h2 := run_ledger hij ht
+    have e : countSite s = countSite t := funext fun a => funext fun b => h a b
+    rw [e] at h1
+    omega
+  · cases s with
+    | nil =>
+      cases t with
+      | nil => rfl
+      | cons p t =>
+        exact absurd ((h p.1 p.2).trans (count_head p.1 p.2 t)).symm (Nat.succ_ne_zero _)
+    | cons p s =>
+      cases t with
+      | nil => exact absurd ((count_head p.1 p.2 s).symm.trans (h p.1 p.2)) (Nat.succ_ne_zero _)
+      | cons q t =>
+        exact (run_off_grid hij s (topple_off_grid hij p.1 p.2 z)).trans
+          (run_off_grid hij t (topple_off_grid hij q.1 q.2 z)).symm
 
-/-- Every listed site is in the grid and holds at least four grains when its turn comes. -/
-def Legal (N : Nat) : List (Nat × Nat) → Config → Prop
-  | [], _ => True
-  | (r, c) :: t, z => InOmega N r c ∧ 4 <= z r c ∧ Legal N t (topple N r c z)
-
-/-- How many times the site `(r, c)` appears in a run. -/
-def countSite (r c : Nat) : List (Nat × Nat) → Nat
-  | [] => 0
-  | (i, j) :: t => (if i = r ∧ j = c then 1 else 0) + countSite r c t
-
-/-- The run with its first topple of `(r, c)` taken out. -/
-def dropFirst (r c : Nat) : List (Nat × Nat) → List (Nat × Nat)
-  | [] => []
-  | (i, j) :: t => if i = r ∧ j = c then t else (i, j) :: dropFirst r c t
-
-/-- Toppling one site never takes grains from another site of the grid. -/
-theorem topple_other_ge (N r c i j : Nat) (z : Config) (hin : InOmega N i j)
-    (hne : ¬ (i = r ∧ j = c)) : z i j <= topple N r c z i j := by
-  simp only [topple]
-  rw [ifN (fun hn => hn hin), ifN hne]
-  exact Nat.le_add_right _ _
-
-/-- A site that a run never topples holds at least as much afterwards. -/
-theorem run_untouched_ge (N r c : Nat) (hin : InOmega N r c) :
-    ∀ (t : List (Nat × Nat)) (z : Config), countSite r c t = 0 → z r c <= runTopples N t z r c
-  | [], _, _ => Nat.le_refl _
-  | (i, j) :: t, z, h => by
-    simp only [countSite] at h
-    by_cases he : i = r ∧ j = c
-    · rw [ifP he, Nat.add_comm] at h
-      exact absurd h (Nat.succ_ne_zero _)
-    · rw [ifN he, Nat.zero_add] at h
-      have hne : ¬ (r = i ∧ c = j) := fun hh => he ⟨hh.1.symm, hh.2.symm⟩
-      exact Nat.le_trans (topple_other_ge N i j r c z hin hne)
-        (run_untouched_ge N r c hin t _ h)
-
-/-- A site that can topple now, and that a legal run topples later, can be toppled first:
-the rest of the run stays legal and ends in the same place. -/
-theorem pull_first (N r c : Nat) (hin : InOmega N r c) :
-    ∀ (t : List (Nat × Nat)) (z : Config), Legal N t z → 4 <= z r c → 1 <= countSite r c t →
-      Legal N (dropFirst r c t) (topple N r c z) ∧
-      runTopples N (dropFirst r c t) (topple N r c z) = runTopples N t z
-  | [], _, _, _, h => absurd h (Nat.not_succ_le_zero 0)
-  | (i, j) :: t, z, hl, h4, hc => by
-    obtain ⟨hinu, hu4, hrest⟩ := hl
-    by_cases he : i = r ∧ j = c
-    · simp only [dropFirst, ifP he, runTopples]
-      obtain ⟨rfl, rfl⟩ := he
-      exact ⟨hrest, rfl⟩
-    · have hc' : 1 <= countSite r c t := by
-        simp only [countSite] at hc
-        rw [ifN he, Nat.zero_add] at hc
-        exact hc
-      have hne : ¬ (r = i ∧ c = j) := fun hh => he ⟨hh.1.symm, hh.2.symm⟩
-      have hv : 4 <= topple N i j z r c :=
-        Nat.le_trans h4 (topple_other_ge N i j r c z hin hne)
-      have ih := pull_first N r c hin t (topple N i j z) hrest hv hc'
-      have hcomm : topple N i j (topple N r c z) = topple N r c (topple N i j z) :=
-        topple_comm N i j r c z hu4 h4
-      have hu : 4 <= topple N r c z i j :=
-        Nat.le_trans hu4 (topple_other_ge N r c i j z hinu he)
-      simp only [dropFirst, ifN he, Legal, runTopples, hcomm]
-      exact ⟨⟨hinu, hu, ih.1⟩, ih.2⟩
-
-/-- Taking out the first topple of `(r, c)` lowers the count of `(r, c)` by one and no other. -/
-theorem count_dropFirst (r c i j : Nat) :
-    ∀ (t : List (Nat × Nat)), 1 <= countSite r c t →
-      countSite i j t = countSite i j (dropFirst r c t) + (if r = i ∧ c = j then 1 else 0)
-  | [], h => absurd h (Nat.not_succ_le_zero 0)
-  | (a, b) :: t, h => by
-    by_cases he : a = r ∧ b = c
-    · simp only [dropFirst, ifP he, countSite]
-      obtain ⟨rfl, rfl⟩ := he
-      exact Nat.add_comm _ _
-    · have h' : 1 <= countSite r c t := by
-        simp only [countSite] at h
-        rw [ifN he, Nat.zero_add] at h
-        exact h
-      simp only [dropFirst, ifN he, countSite]
-      rw [count_dropFirst r c i j t h', Nat.add_assoc]
-
-/-- A stable pile has no legal topple. -/
-theorem legal_of_stable (N : Nat) (z : Config) (hs : IsStable N z) :
-    ∀ (t : List (Nat × Nat)), Legal N t z → t = []
-  | [], _ => rfl
-  | (i, j) :: _, hl => absurd hl.2.1 (Nat.not_le.mpr (hs i j hl.1))
-
-/-- A run that settles the pile topples every site it could have toppled at the start. -/
-theorem settles_topples (N r c : Nat) (hin : InOmega N r c) (t : List (Nat × Nat)) (z : Config)
-    (h4 : 4 <= z r c) (hs : IsStable N (runTopples N t z)) : 1 <= countSite r c t := by
-  rcases Nat.eq_zero_or_pos (countSite r c t) with h0 | hpos
-  · exact absurd (Nat.le_trans h4 (run_untouched_ge N r c hin t z h0)) (Nat.not_le.mpr (hs r c hin))
-  · exact hpos
-
-/-- **Least action.** No legal run topples a site more often than a legal run that settles
-the pile. -/
-theorem least_action (N : Nat) :
-    ∀ (s : List (Nat × Nat)) (z : Config) (t : List (Nat × Nat)),
-      Legal N s z → Legal N t z → IsStable N (runTopples N t z) →
-      ∀ i j, countSite i j s <= countSite i j t
-  | [], _, _, _, _, _ => fun _ _ => Nat.zero_le _
-  | (r, c) :: s, z, t, hs, ht, hst => by
-    obtain ⟨hin, h4, hrest⟩ := hs
-    have hc := settles_topples N r c hin t z h4 hst
-    have hp := pull_first N r c hin t z ht h4 hc
-    have hst' : IsStable N (runTopples N (dropFirst r c t) (topple N r c z)) := by
-      rw [hp.2]; exact hst
-    intro i j
-    have ih := least_action N s (topple N r c z) (dropFirst r c t) hrest hp.1 hst' i j
-    rw [count_dropFirst r c i j t hc]
-    simp only [countSite]
-    rw [Nat.add_comm]
-    exact Nat.add_le_add_right ih _
-
-/-- **The sandpile settles one way.** Two legal runs that both settle the pile end in the
-same configuration, and topple every site the same number of times. -/
-theorem stabilization_unique (N : Nat) (z : Config) (s t : List (Nat × Nat))
-    (hs : Legal N s z) (hss : IsStable N (runTopples N s z))
-    (ht : Legal N t z) (hts : IsStable N (runTopples N t z)) :
-    (∀ i j, countSite i j s = countSite i j t) ∧ runTopples N s z = runTopples N t z := by
-  have hcount : ∀ i j, countSite i j s = countSite i j t := fun i j =>
-    Nat.le_antisymm (least_action N s z t hs ht hts i j) (least_action N t z s ht hs hss i j)
-  refine ⟨hcount, ?_⟩
-  -- the end state: by induction, pulling each topple of `s` to the front of `t`
-  have key : ∀ (s : List (Nat × Nat)) (z : Config) (t : List (Nat × Nat)),
-      Legal N s z → IsStable N (runTopples N s z) → Legal N t z →
-      IsStable N (runTopples N t z) → runTopples N s z = runTopples N t z := by
+/-- **Least action** (Gabrielov; Fey, Levine and Peres). Take any numbers `u`. If toppling each cell
+`u i j` times would leave every cell with fewer than four grains, whether or not such topples are
+legal, then no legal run topples any cell more than `u i j` times. -/
+theorem least_action {N : Nat} {s : List (Nat × Nat)} {z : Pile} (hs : Legal N s z)
+    {u : Nat → Nat → Nat} (hu : ∀ i j, OnGrid N i j → z i j + nbrSum u i j < 4 * u i j + 4)
+    (i j : Nat) : countSite s i j ≤ u i j := by
+  -- `p` counts the topples so far; a cell with `p = u` has fewer than four grains
+  have key : ∀ (s : List (Nat × Nat)) (y p : Pile), Legal N s y →
+      (∀ i j, OnGrid N i j → y i j + 4 * p i j = z i j + nbrSum p i j) → (∀ i j, p i j ≤ u i j) →
+      p i j + countSite s i j ≤ u i j := by
     intro s
     induction s with
-    | nil =>
-      intro z t _ hss ht _
-      rw [legal_of_stable N z hss t ht]
-    | cons p s ih =>
-      obtain ⟨r, c⟩ := p
-      intro z t hs hss ht hts
-      obtain ⟨hin, h4, hrest⟩ := hs
-      have hc := settles_topples N r c hin t z h4 hts
-      have hp := pull_first N r c hin t z ht h4 hc
-      have hts' : IsStable N (runTopples N (dropFirst r c t) (topple N r c z)) := by
-        rw [hp.2]; exact hts
-      have := ih (topple N r c z) (dropFirst r c t) hrest hss hp.1 hts'
-      rw [← hp.2]; exact this
-  exact key s z t hs hss ht hts
+    | nil => exact fun _ _ _ _ hp => hp i j
+    | cons v s ih =>
+      obtain ⟨r, c⟩ := v
+      intro y p hs hy hp
+      have h1 : p r c < u r c := by
+        have := hs.2.1
+        have := hy r c hs.1
+        have := hu r c hs.1
+        have := nbrSum_le hp r c
+        omega
+      have h2 : grain r c i j + p i j + countSite s i j ≤ u i j :=
+        ih (topple N r c y) (grain r c + p) hs.2.2
+          (fun a b hab => by
+            have := topple_ledger hs.2.1 hab
+            have := hy a b hab
+            show topple N r c y a b + 4 * (grain r c a b + p a b) = _
+            rw [nbrSum_add]
+            omega)
+          (fun a b => by
+            show (if a = r ∧ b = c then 1 else 0) + p a b ≤ u a b
+            by_cases e : a = r ∧ b = c
+            · rw [ifP e, e.1, e.2]; omega
+            · rw [ifN e, Nat.zero_add]; exact hp a b)
+      show p i j + (grain r c i j + countSite s i j) ≤ u i j
+      omega
+  have := key s z (fun _ _ => 0) hs (fun _ _ _ => rfl) (fun _ _ => Nat.zero_le _)
+  omega
 
-/-- A certified avalanche is a legal run. -/
-theorem stepStar_to_run {N : Nat} {z z' : Config} {S loss : Nat} (h : StepStar N z z' S loss) :
-    ∃ t : List (Nat × Nat), Legal N t z ∧ runTopples N t z = z' := by
-  induction h with
-  | refl z => exact ⟨[], True.intro, rfl⟩
-  | step h_in hz h_eq _ ih =>
-    obtain ⟨t, hl, hr⟩ := ih
-    subst h_eq
-    exact ⟨(_, _) :: t, ⟨h_in, hz, hl⟩, hr⟩
+/-- **The pile settles one way.** Two legal runs that settle the same pile topple every cell
+equally often and end in the same pile. -/
+theorem stabilization_unique (N : Nat) (z : Pile) (s t : List (Nat × Nat))
+    (hs : Legal N s z) (hss : IsStable N (runTopples N s z))
+    (ht : Legal N t z) (hts : IsStable N (runTopples N t z)) :
+    (∀ i j, countSite s i j = countSite t i j) ∧ runTopples N s z = runTopples N t z := by
+  have bound : ∀ {t : List (Nat × Nat)}, Legal N t z → IsStable N (runTopples N t z) →
+      ∀ i j, OnGrid N i j → z i j + nbrSum (countSite t) i j < 4 * countSite t i j + 4 :=
+    fun ht hts i j hij => by
+      have := run_ledger hij ht
+      have := hts i j hij
+      omega
+  have h : ∀ i j, countSite s i j = countSite t i j := fun i j =>
+    Nat.le_antisymm (least_action hs (bound ht hts) i j) (least_action ht (bound hs hss) i j)
+  exact ⟨h, run_eq_of_count hs ht h⟩
 
-/-- **Every legal run that settles the pile ends at `stabilize N z`.** The order of topples
-that `stabilize` happens to choose does not matter. -/
-theorem settles_to_stabilize (N : Nat) (z : Config) (s : List (Nat × Nat))
+/-! ## Topples that are not legal
+
+Least action again, with a list of topples in place of the numbers `u`. A cell may topple before
+it has four grains; it then owes some. -/
+
+/-- A pile in which a cell may owe grains. -/
+abbrev Debt := Nat → Nat → Int
+
+/-- Cell `(r, c)` topples, whether or not it holds four grains. -/
+def forceTopple (N r c : Nat) (z : Debt) : Debt := fun i j =>
+  if ¬ OnGrid N i j then 0
+  else if i = r ∧ j = c then z i j - 4
+  else if Next r c i j then z i j + 1
+  else z i j
+
+/-- Force the listed topples in order. -/
+def forceRun (N : Nat) : List (Nat × Nat) → Debt → Debt
+  | [], z => z
+  | (r, c) :: t, z => forceRun N t (forceTopple N r c z)
+
+theorem force_ledger {N i j : Nat} (hij : OnGrid N i j) : ∀ (t : List (Nat × Nat)) (z : Debt),
+    forceRun N t z i j + 4 * (countSite t i j : Int) = z i j + (nbrSum (countSite t) i j : Int)
+  | [], _ => rfl
+  | (r, c) :: t, z => by
+    have ih := force_ledger hij t (forceTopple N r c z)
+    have h1 : forceTopple N r c z i j + 4 * (grain r c i j : Int) =
+        z i j + (nbrSum (grain r c) i j : Int) := by
+      rw [nbrSum_grain r c hij.1.1 hij.2.1]
+      unfold forceTopple grain
+      rw [ifN (fun h : ¬ OnGrid N i j => h hij)]
+      by_cases h : i = r ∧ j = c
+      · rw [ifP h, ifP h, ifN (not_next_self h)]; omega
+      · rw [ifN h, ifN h]
+        by_cases hn : Next r c i j
+        · rw [ifP hn, ifP hn]; omega
+        · rw [ifN hn, ifN hn]; omega
+    show forceRun N t (forceTopple N r c z) i j +
+        4 * ((grain r c i j + countSite t i j : Nat) : Int) =
+      z i j + (nbrSum (grain r c + countSite t) i j : Int)
+    rw [nbrSum_add]
+    omega
+
+/-- **Least action, for lists of topples.** If forcing the topples listed in `t` would leave every
+cell with fewer than four grains, then no legal run topples any cell more often than `t` does. -/
+theorem least_action_forced {N : Nat} {z : Pile} {s t : List (Nat × Nat)} (hs : Legal N s z)
+    (ht : ∀ i j, OnGrid N i j → forceRun N t (fun a b => (z a b : Int)) i j < 4) (i j : Nat) :
+    countSite s i j ≤ countSite t i j :=
+  least_action hs (fun a b hab => by
+    have h1 : _ = (z a b : Int) + _ := force_ledger hab t (fun a b => (z a b : Int))
+    have h2 := ht a b hab
+    omega) i j
+
+/-! ## A program that settles the pile -/
+
+/-- The cells of the grid, row by row. -/
+def allSites (N : Nat) : List (Nat × Nat) :=
+  (List.range N).flatMap fun r => (List.range N).map fun c => (r + 1, c + 1)
+
+/-- The first cell that holds four grains or more, if there is one. -/
+def firstUnstable (N : Nat) (z : Pile) : Option (Nat × Nat) :=
+  (allSites N).find? fun v => decide (OnGrid N v.1 v.2 ∧ 4 ≤ z v.1 v.2)
+
+/-- Topple the first such cell again and again, at most `k` times: the list of these topples. -/
+def settle (N : Nat) : Nat → Pile → List (Nat × Nat)
+  | 0, _ => []
+  | k + 1, z =>
+    match firstUnstable N z with
+    | none => []
+    | some (r, c) => (r, c) :: settle N k (topple N r c z)
+
+/-- The run of the program. A quarter of the potential is enough topples (`stabilize_sound`). -/
+def settlingRun (N : Nat) (z : Pile) : List (Nat × Nat) := settle N (potential N z / 4) z
+
+/-- The settled pile. -/
+def stabilize (N : Nat) (z : Pile) : Pile := runTopples N (settlingRun N z) z
+
+theorem mem_allSites {N r c : Nat} (h : OnGrid N r c) : (r, c) ∈ allSites N :=
+  List.mem_flatMap.mpr ⟨r - 1, List.mem_range.mpr (by have := h.1; omega),
+    List.mem_map.mpr ⟨c - 1, List.mem_range.mpr (by have := h.2; omega), by
+      rw [Nat.sub_add_cancel h.1.1, Nat.sub_add_cancel h.2.1]⟩⟩
+
+theorem firstUnstable_some {N r c : Nat} {z : Pile} (h : firstUnstable N z = some (r, c)) :
+    OnGrid N r c ∧ 4 ≤ z r c := by
+  have h1 := List.find?_some h
+  exact of_decide_eq_true h1
+
+theorem firstUnstable_none {N : Nat} {z : Pile} (h : firstUnstable N z = none) : IsStable N z := by
+  intro r c hrc
+  rcases Nat.lt_or_ge (z r c) 4 with h1 | h1
+  · exact h1
+  · exact absurd (decide_eq_true ⟨hrc, h1⟩) (List.find?_eq_none.mp h (r, c) (mem_allSites hrc))
+
+theorem settle_legal (N : Nat) : ∀ (k : Nat) (z : Pile), Legal N (settle N k z) z
+  | 0, _ => True.intro
+  | k + 1, z => by
+    unfold settle
+    cases h : firstUnstable N z with
+    | none => exact True.intro
+    | some v =>
+      obtain ⟨h1, h2⟩ := firstUnstable_some h
+      exact ⟨h1, h2, settle_legal N k _⟩
+
+theorem settle_stable (N : Nat) : ∀ (k : Nat) (z : Pile), potential N z ≤ 4 * k + 3 →
+    IsStable N (runTopples N (settle N k z) z)
+  | 0, z, hk => by
+    cases h : firstUnstable N z with
+    | none => exact firstUnstable_none h
+    | some v =>
+      obtain ⟨h1, h2⟩ := firstUnstable_some h
+      have h3 : 4 * 1 ≤ potential N z :=
+        length_le_potential (t := [(v.1, v.2)]) ⟨h1, h2, True.intro⟩
+      exfalso; omega
+  | k + 1, z, hk => by
+    unfold settle
+    cases h : firstUnstable N z with
+    | none => exact firstUnstable_none h
+    | some v =>
+      obtain ⟨h1, h2⟩ := firstUnstable_some h
+      have h3 : potential N (topple N v.1 v.2 z) + 4 * 1 + _ = potential N z :=
+        potential_ledger (t := [(v.1, v.2)]) ⟨h1, h2, True.intro⟩
+      exact settle_stable N k _ (by omega)
+
+/-- **A program settles every pile.** Its run is legal and ends in a stable pile. -/
+theorem stabilize_sound (N : Nat) (z : Pile) :
+    Legal N (settlingRun N z) z ∧ IsStable N (stabilize N z) :=
+  ⟨settle_legal N _ z, settle_stable N _ z (by omega)⟩
+
+/-- Every legal run that settles the pile ends at `stabilize N z`. -/
+theorem settles_to_stabilize (N : Nat) (z : Pile) (s : List (Nat × Nat))
     (hs : Legal N s z) (hss : IsStable N (runTopples N s z)) :
-    runTopples N s z = stabilize N z := by
-  obtain ⟨hstab, _, _, _, hstar⟩ := stabilize_sound N z
-  obtain ⟨t, hl, hr⟩ := stepStar_to_run hstar
-  have hts : IsStable N (runTopples N t z) := by rw [hr]; exact hstab
-  rw [(stabilization_unique N z s t hs hss hl hts).2, hr]
+    runTopples N s z = stabilize N z :=
+  (stabilization_unique N z s _ hs hss (stabilize_sound N z).1 (stabilize_sound N z).2).2
+
+/-! ## Adding grains -/
+
+theorem Pile.add_assoc (x y z : Pile) : x + y + z = x + (y + z) :=
+  funext fun _ => funext fun _ => Nat.add_assoc _ _ _
+
+theorem Pile.add_right_comm (x y z : Pile) : x + y + z = x + z + y :=
+  funext fun _ => funext fun _ => Nat.add_right_comm _ _ _
+
+/-- **More grains never spoil a legal run.** It stays legal, and the added grains stay on top. -/
+theorem legal_add {N : Nat} {y : Pile} (hy : AllOnGrid N y) :
+    ∀ {t : List (Nat × Nat)} {x : Pile}, Legal N t x →
+      Legal N t (x + y) ∧ runTopples N t (x + y) = runTopples N t x + y
+  | [], _, _ => ⟨True.intro, rfl⟩
+  | (r, c) :: t, x, h => by
+    have h4 : 4 ≤ (x + y) r c := Nat.le_trans h.2.1 (Nat.le_add_right _ _)
+    have e : topple N r c (x + y) = topple N r c x + y := by
+      funext i j
+      show topple N r c (x + y) i j = topple N r c x i j + y i j
+      by_cases hij : OnGrid N i j
+      · have h1 := topple_ledger h4 hij
+        have h2 := topple_ledger h.2.1 hij
+        have h3 : (x + y) i j = x i j + y i j := rfl
+        omega
+      · rw [topple_off_grid hij, topple_off_grid hij, hy i j hij]
+    have ih := legal_add hy h.2.2
+    simp only [Legal, runTopples]
+    rw [e]
+    exact ⟨⟨h.1, h4, ih.1⟩, ih.2⟩
+
+theorem legal_append {N : Nat} : ∀ {s t : List (Nat × Nat)} {z : Pile},
+    Legal N s z → Legal N t (runTopples N s z) → Legal N (s ++ t) z
+  | [], _, _, _, ht => ht
+  | (_, _) :: _, _, _, hs, ht => ⟨hs.1, hs.2.1, legal_append hs.2.2 ht⟩
+
+theorem run_append (N : Nat) : ∀ (s t : List (Nat × Nat)) (z : Pile),
+    runTopples N (s ++ t) z = runTopples N t (runTopples N s z)
+  | [], _, _ => rfl
+  | (r, c) :: s, t, z => run_append N s t (topple N r c z)
+
+/-- **Grains may be added before or after settling.** -/
+theorem stabilize_add (N : Nat) (x y : Pile) (hy : AllOnGrid N y) :
+    stabilize N (stabilize N x + y) = stabilize N (x + y) := by
+  obtain ⟨h1, h2⟩ := legal_add hy (stabilize_sound N x).1
+  obtain ⟨h3, h4⟩ := stabilize_sound N (stabilize N x + y)
+  have e : runTopples N (settlingRun N x) (x + y) = stabilize N x + y := h2
+  have h5 := settles_to_stabilize N (x + y) (settlingRun N x ++ settlingRun N (stabilize N x + y))
+    (legal_append h1 (by rw [e]; exact h3)) (by rw [run_append, e]; exact h4)
+  rw [run_append, e] at h5
+  exact h5
+
+/-- **Grains may arrive in any order.** Adding `a`, settling, adding `b` and settling ends in the
+same pile as adding `b` first and `a` second. -/
+theorem drops_comm {N : Nat} {a b : Pile} (z : Pile) (ha : AllOnGrid N a) (hb : AllOnGrid N b) :
+    stabilize N (stabilize N (z + a) + b) = stabilize N (stabilize N (z + b) + a) := by
+  rw [stabilize_add N _ b hb, stabilize_add N _ a ha, Pile.add_right_comm]
 
 end CosmicCovenant.Sandpile
+
+-- ============================================================================
+-- Module CosmicCovenant.Applications.SandpileRecurrence
+-- ============================================================================
+
+/-!
+# The burning test (Part X, continued)
+
+Drop a grain on some cell of the grid, let the pile settle, and do it again. If the cell is chosen
+at random each time, each cell having some chance, this is the sandpile Markov chain; its states
+are the stable piles. A stable pile is recurrent if the chain can return to it from wherever it can
+go. For a chain with finitely many states, such as this one, that is the usual meaning of the word.
+
+Dhar's burning test finds the recurrent piles without following the chain. Add one grain for each
+side of a cell that lies on the edge of the grid, and let the pile settle. The pile passes if it
+comes back unchanged. For piles with all their grains on the grid:
+
+* **The burning theorem.** The piles that pass are the recurrent piles (`burning_iff_recurrent`),
+  and they are the piles that the chain can reach from every stable pile
+  (`burning_iff_reached_from_all`).
+* **Once each.** A pile passes exactly when, after the edge grains are added, every cell topples
+  exactly once while the pile settles, in whatever order the cells topple (`passes_iff_once`).
+* **Which piles pass.** The full pile passes, three grains on every cell (`full_passes`), and so
+  does every stable pile that lies above one that passes (`passes_of_le`).
+* **A program decides it.** `burnTest N z` is true exactly for the recurrent piles
+  (`burnTest_iff`).
+
+**The proof in short.** The full pile passes: every cell in the first row has an edge grain and
+topples, and each row then sets off the next. Adding grains to a passing pile and settling gives a
+passing pile, because grains may arrive in any order. So whatever the chain reaches from the full
+pile passes. And the chain can reach a passing pile `z` from any pile of `G` grains. Take topples
+back from `z`, `G` times the weight of each cell: every cell then has at least `4 G` more grains,
+so this is the given pile with grains added, and it settles at `z` again.
+
+**Credits.** The mathematics is known. The test is Dhar's (Phys. Rev. Lett. 64, 1613, 1990), who
+showed that recurrent piles pass it; that the piles which pass are recurrent was shown by Majumdar
+and Dhar (Physica A 185, 129, 1992). We take this division from Speer (J. Stat. Phys. 71, 61, 1993,
+Section 1) and have not read the two papers themselves. Holroyd, Levine, Mészáros, Peres, Propp and
+Wilson (2008, arXiv:0801.3306) prove both directions, and that each vertex fires exactly once, for
+Eulerian directed graphs with a sink (Lemma 4.1); their Lemma 2.17 gives equivalent definitions of
+recurrent for directed graphs with a global sink.
+
+Bou-Rabee's `laplacian-growth-lean` (github.com/nitromannitol/laplacian-growth-lean, Lean 4 with
+Mathlib) has machine-checked proofs of the burning test, with every vertex toppling exactly once,
+for finite Eulerian directed graphs with a sink; the square grid is a case of this. Mavani and
+Pflueger (2026, arXiv:2606.16679, Lean 4 with Mathlib) formalized a form of Dhar's algorithm for
+superstable configurations. The proofs here are for the square grid; they use no library beyond
+core Lean, and not the axiom of choice.
+
+Only square grids are treated. How many recurrent piles there are is not proved here;
+`sandpile/tests.py` counts them on the grids up to 3 × 3 and finds the determinant of the grid
+Laplacian each time.
+-/
+
+namespace CosmicCovenant.Sandpile
+
+/-! ## Recurrent piles and the test -/
+
+/-- `Chain N a b`: dropping grains on the grid one at a time, and settling after each, can lead
+from `a` to `b`. -/
+inductive Chain (N : Nat) : Pile → Pile → Prop where
+  | refl (a : Pile) : Chain N a a
+  | drop {a b : Pile} {r c : Nat} (hrc : OnGrid N r c)
+      (rest : Chain N (stabilize N (a + grain r c)) b) : Chain N a b
+
+/-- A stable pile to which the chain can return from wherever it can go. -/
+def IsRecurrent (N : Nat) (z : Pile) : Prop := IsStable N z ∧ ∀ b, Chain N z b → Chain N b z
+
+/-- Dhar's burning test: add the edge grains, settle, and be back at `z`. -/
+def PassesBurningTest (N : Nat) (z : Pile) : Prop := stabilize N (z + edgeGrains N) = z
+
+/-- The burning test as a program: settle once, then compare cell by cell. -/
+def burnTest (N : Nat) (z : Pile) : Bool :=
+  let y := stabilize N (z + edgeGrains N)
+  (allSites N).all fun v => decide (y v.1 v.2 = z v.1 v.2)
+
+/-! ### Small facts -/
+
+theorem edgeGrains_onGrid (N : Nat) : AllOnGrid N (edgeGrains N) := fun _ _ h => ifN h
+
+theorem flat_onGrid (N k : Nat) : AllOnGrid N (flat N k) := fun _ _ h => ifN h
+
+theorem grain_onGrid {N r c : Nat} (h : OnGrid N r c) : AllOnGrid N (grain r c) :=
+  fun i j hij => ifN (fun e => hij (by rw [e.1, e.2]; exact h))
+
+theorem add_onGrid {N : Nat} {x y : Pile} (hx : AllOnGrid N x) (hy : AllOnGrid N y) :
+    AllOnGrid N (x + y) := fun r c h => by
+  show x r c + y r c = 0
+  rw [hx r c h, hy r c h]
+
+theorem stabilize_onGrid {N : Nat} {z : Pile} (hz : AllOnGrid N z) : AllOnGrid N (stabilize N z) :=
+  fun r c h => run_off_grid h _ (hz r c h)
+
+theorem stabilize_of_stable {N : Nat} {z : Pile} (hz : IsStable N z) : stabilize N z = z :=
+  (settles_to_stabilize N z [] True.intro hz).symm
+
+theorem passes_stable {N : Nat} {z : Pile} (h : PassesBurningTest N z) : IsStable N z := by
+  have h1 := (stabilize_sound N (z + edgeGrains N)).2
+  have h2 : stabilize N (z + edgeGrains N) = z := h
+  rw [h2] at h1
+  exact h1
+
+/-! ## Every cell topples exactly once -/
+
+/- Row by row from the top: a cell in the first row has an edge grain, and any other cell has a
+neighbour above it that toppled. -/
+theorem all_topple {N : Nat} {u : Pile}
+    (h : ∀ i j, OnGrid N i j → edgeGrains N i j + nbrSum u i j ≤ 4 * u i j) :
+    ∀ i j, OnGrid N i j → 1 ≤ u i j := by
+  intro i
+  induction i with
+  | zero => exact fun j hij => absurd hij.1.1 (Nat.not_succ_le_zero 0)
+  | succ i ih =>
+    intro j hij
+    have h1 := h (i + 1) j hij
+    have h2 : nbrSum u (i + 1) j =
+        u i j + u (i + 1 + 1) j + u (i + 1) (j - 1) + u (i + 1) (j + 1) := rfl
+    by_cases hi : OnGrid N i j
+    · have := ih j hi
+      omega
+    · have h3 : i + 1 = 1 := by
+        rcases Nat.eq_zero_or_pos i with e | e
+        · rw [e]
+        · exact absurd ⟨⟨e, Nat.le_of_succ_le hij.1.2⟩, hij.2⟩ hi
+      have h4 : edgeGrains N (i + 1) j = _ := ifP hij
+      rw [ifP h3] at h4
+      omega
+
+theorem topples_once {N : Nat} {z : Pile} (hz : IsStable N z) {s : List (Nat × Nat)}
+    (hs : Legal N s (z + edgeGrains N)) (i j : Nat) : countSite s i j ≤ flat N 1 i j :=
+  least_action hs (fun i j hij => by
+    have e : flat N 1 i j = 1 := ifP hij
+    have := hz i j hij
+    have := four_sides hij
+    show z i j + edgeGrains N i j + nbrSum (flat N 1) i j < 4 * flat N 1 i j + 4
+    omega) i j
+
+/-- **Once each.** Take any legal run that settles the pile with its edge grains added. The pile
+passes the burning test exactly when every cell topples exactly once in that run. -/
+theorem passes_iff_once {N : Nat} {z : Pile} (hz : AllOnGrid N z) {s : List (Nat × Nat)}
+    (hs : Legal N s (z + edgeGrains N)) (hst : IsStable N (runTopples N s (z + edgeGrains N))) :
+    PassesBurningTest N z ↔ ∀ i j, OnGrid N i j → countSite s i j = 1 := by
+  have hend := settles_to_stabilize N _ s hs hst
+  constructor
+  · intro h i j hij
+    have hb : stabilize N (z + edgeGrains N) = z := h
+    rw [hb] at hend
+    have h1 : countSite s i j ≤ flat N 1 i j := topples_once (passes_stable h) hs i j
+    have h2 := all_topple (N := N) (u := countSite s) (fun i j hij => by
+      have h3 := run_ledger hij hs
+      rw [hend] at h3
+      have e : (z + edgeGrains N) i j = z i j + edgeGrains N i j := rfl
+      omega) i j hij
+    have e : flat N 1 i j = 1 := ifP hij
+    omega
+  · intro h
+    show stabilize N (z + edgeGrains N) = z
+    rw [← hend]
+    funext i j
+    by_cases hij : OnGrid N i j
+    · have e : countSite s = flat N 1 := funext fun a => funext fun b => by
+        by_cases hab : OnGrid N a b
+        · rw [h a b hab]; exact (ifP hab).symm
+        · rw [count_off_grid hab hs]; exact (ifN hab).symm
+      have h1 := run_ledger hij hs
+      have h2 := four_sides hij
+      have e1 : (z + edgeGrains N) i j = z i j + edgeGrains N i j := rfl
+      rw [h i j hij, e] at h1
+      omega
+    · rw [run_off_grid hij s (add_onGrid hz (edgeGrains_onGrid N) i j hij), hz i j hij]
+
+/-- **The full pile passes**: three grains on every cell. -/
+theorem full_passes (N : Nat) : PassesBurningTest N (flat N 3) := by
+  have h3 : ∀ {i j}, OnGrid N i j → flat N 3 i j = 3 := fun hij => ifP hij
+  obtain ⟨hs, hst⟩ := stabilize_sound N (flat N 3 + edgeGrains N)
+  refine (passes_iff_once (flat_onGrid N 3) hs hst).2 (fun i j hij => ?_)
+  have h1 := topples_once (fun i j hij => by rw [h3 hij]; exact Nat.le_refl 4) hs i j
+  have h2 := all_topple (N := N) (u := countSite (settlingRun N (flat N 3 + edgeGrains N)))
+    (fun i j hij => by
+      have h4 := run_ledger hij hs
+      have h5 := hst i j hij
+      have e : (flat N 3 + edgeGrains N) i j = flat N 3 i j + edgeGrains N i j := rfl
+      have e1 := h3 hij
+      show edgeGrains N i j + nbrSum _ i j ≤ 4 * countSite _ i j
+      have h6 : runTopples N (settlingRun N (flat N 3 + edgeGrains N)) (flat N 3 + edgeGrains N) i j
+        < 4 := h5
+      omega) i j hij
+  have e : flat N 1 i j = 1 := ifP hij
+  omega
+
+/-- **Adding grains and settling keeps a pile passing.** -/
+theorem passes_add {N : Nat} {z w : Pile} (h : PassesBurningTest N z) (hw : AllOnGrid N w) :
+    PassesBurningTest N (stabilize N (z + w)) := by
+  have h1 : stabilize N (z + edgeGrains N) = z := h
+  show stabilize N (stabilize N (z + w) + edgeGrains N) = stabilize N (z + w)
+  rw [stabilize_add N _ _ (edgeGrains_onGrid N), Pile.add_right_comm, ← stabilize_add N _ w hw, h1]
+
+/-- **A stable pile above a passing pile passes.** -/
+theorem passes_of_le {N : Nat} {z y : Pile} (h : PassesBurningTest N z) (hle : ∀ r c, z r c ≤ y r c)
+    (hy : AllOnGrid N y) (hst : IsStable N y) : PassesBurningTest N y := by
+  have h1 := passes_add h (w := fun r c => y r c - z r c) (fun r c hrc => by
+    show y r c - z r c = 0
+    rw [hy r c hrc, Nat.zero_sub])
+  have e : z + (fun r c => y r c - z r c) = y :=
+    funext fun r => funext fun c => Nat.add_sub_cancel' (hle r c)
+  rw [e, stabilize_of_stable hst] at h1
+  exact h1
+
+/-! ## One grain at a time, or all at once -/
+
+theorem reaches_of_chain {N : Nat} {a b : Pile} (h : Chain N a b) :
+    IsStable N a → ∃ w, AllOnGrid N w ∧ stabilize N (a + w) = b := by
+  induction h with
+  | refl a => exact fun ha => ⟨fun _ _ => 0, fun _ _ _ => rfl, stabilize_of_stable ha⟩
+  | drop hrc _ ih =>
+    intro _
+    obtain ⟨w, hw, e⟩ := ih (stabilize_sound N _).2
+    refine ⟨grain _ _ + w, add_onGrid (grain_onGrid hrc) hw, ?_⟩
+    rw [← Pile.add_assoc, ← stabilize_add N _ w hw]; exact e
+
+theorem sumRange_pos {f : Nat → Nat} : ∀ {n : Nat}, 0 < sumRange n f →
+    ∃ k, (1 ≤ k ∧ k ≤ n) ∧ 0 < f k
+  | 0, h => absurd h (Nat.lt_irrefl 0)
+  | n + 1, h => by
+    rcases Nat.eq_zero_or_pos (f (n + 1)) with h0 | h0
+    · obtain ⟨k, h1, h2⟩ := sumRange_pos (n := n) (f := f) (by simp only [sumRange] at h; omega)
+      exact ⟨k, ⟨h1.1, Nat.le_succ_of_le h1.2⟩, h2⟩
+    · exact ⟨n + 1, ⟨Nat.succ_le_succ (Nat.zero_le n), Nat.le_refl _⟩, h0⟩
+
+theorem chain_of_add {N : Nat} : ∀ (n : Nat) (a w : Pile), AllOnGrid N w → totalGrains N w = n →
+    Chain N (stabilize N a) (stabilize N (a + w))
+  | 0, a, w, hw, hn => by
+    have e : a + w = a := funext fun i => funext fun j => by
+      show a i j + w i j = a i j
+      by_cases hij : OnGrid N i j
+      · have h1 : w i j ≤ totalGrains N w := le_gridSum w hij
+        omega
+      · rw [hw i j hij, Nat.add_zero]
+    rw [e]; exact Chain.refl _
+  | n + 1, a, w, hw, hn => by
+    -- `w` is a grain on some cell `(r, c)`, and the rest
+    obtain ⟨r, hr, h1⟩ := sumRange_pos (n := N) (f := fun r => sumRange N fun c => w r c)
+      (by have h1 : sumRange N (fun r => sumRange N fun c => w r c) = n + 1 := hn; omega)
+    obtain ⟨c, hc, h2⟩ := sumRange_pos h1
+    have e : w = grain r c + fun i j => w i j - grain r c i j := by
+      funext i j
+      show w i j = (if i = r ∧ j = c then 1 else 0) + (w i j - if i = r ∧ j = c then 1 else 0)
+      by_cases h : i = r ∧ j = c
+      · rw [ifP h, h.1, h.2]; omega
+      · rw [ifN h]; omega
+    have h3 : totalGrains N (fun i j => w i j - grain r c i j) = n := by
+      have h4 : totalGrains N w = totalGrains N (grain r c) +
+          totalGrains N (fun i j => w i j - grain r c i j) :=
+        (congrArg (totalGrains N) e).trans (gridSum_add N _ _)
+      have h5 : totalGrains N (grain r c) = 1 := (gridSum_single N r c 1).trans (ifP ⟨hr, hc⟩)
+      omega
+    have ih := chain_of_add n (a + grain r c) (fun i j => w i j - grain r c i j)
+      (fun i j hij => by show w i j - _ = 0; rw [hw i j hij, Nat.zero_sub]) h3
+    rw [Pile.add_assoc, ← e, ← stabilize_add N a _ (grain_onGrid ⟨hr, hc⟩)] at ih
+    exact Chain.drop ⟨hr, hc⟩ ih
+
+/-- **One grain at a time, or all at once.** From a stable pile the chain leads exactly to the
+piles that come from adding some grains all at once and settling once. -/
+theorem chain_iff {N : Nat} {a b : Pile} (ha : IsStable N a) :
+    Chain N a b ↔ ∃ w, AllOnGrid N w ∧ stabilize N (a + w) = b := by
+  constructor
+  · exact fun h => reaches_of_chain h ha
+  · rintro ⟨w, hw, rfl⟩
+    have h := chain_of_add _ a w hw rfl
+    rw [stabilize_of_stable ha] at h
+    exact h
+
+/-! ## What settles at a passing pile -/
+
+theorem count_append (i j : Nat) : ∀ s t : List (Nat × Nat),
+    countSite (s ++ t) i j = countSite s i j + countSite t i j
+  | [], _ => (Nat.zero_add _).symm
+  | (r, c) :: s, t => by
+    show (if i = r ∧ j = c then 1 else 0) + countSite (s ++ t) i j = _
+    rw [count_append i j s t, ← Nat.add_assoc]; rfl
+
+theorem burn_again {N : Nat} {z : Pile} (hz : AllOnGrid N z) (h : PassesBurningTest N z) :
+    ∀ k : Nat, ∃ t, Legal N t (z + fun i j => k * edgeGrains N i j) ∧
+      ∀ i j, OnGrid N i j → countSite t i j = k
+  | 0 => ⟨[], True.intro, fun _ _ _ => rfl⟩
+  | k + 1 => by
+    obtain ⟨t, h1, h2⟩ := burn_again hz h k
+    obtain ⟨h3, h4⟩ := stabilize_sound N (z + edgeGrains N)
+    have h5 : runTopples N (settlingRun N (z + edgeGrains N)) (z + edgeGrains N) = z := h
+    obtain ⟨h6, h7⟩ := legal_add (y := fun i j => k * edgeGrains N i j)
+      (fun i j hij => congrArg (k * ·) (edgeGrains_onGrid N i j hij)) h3
+    rw [h5] at h7
+    have e : (z + fun i j => (k + 1) * edgeGrains N i j) =
+        z + edgeGrains N + fun i j => k * edgeGrains N i j := by
+      funext i j
+      show z i j + (k + 1) * edgeGrains N i j = z i j + edgeGrains N i j + k * edgeGrains N i j
+      rw [Nat.add_mul, Nat.one_mul]; omega
+    refine ⟨settlingRun N (z + edgeGrains N) ++ t, ?_, fun i j hij => ?_⟩
+    · rw [e]; exact legal_append h6 (by rw [h7]; exact h1)
+    · rw [count_append, (passes_iff_once hz h3 h4).1 h i j hij, h2 i j hij, Nat.add_comm]
+
+/-- **What settles at a passing pile.** If toppling each cell `u` times would turn `b` into a
+passing pile `z`, whether or not such topples are legal, then `b` settles at `z`. -/
+theorem settles_at_passing {N : Nat} {z b : Pile} {u : Nat → Nat → Nat} (hz : AllOnGrid N z)
+    (h : PassesBurningTest N z) (hb : AllOnGrid N b) (hu : AllOnGrid N u)
+    (e : ∀ i j, OnGrid N i j → b i j + nbrSum u i j = z i j + 4 * u i j) :
+    stabilize N b = z := by
+  obtain ⟨hs, hst⟩ := stabilize_sound N b
+  have h1 : ∀ i j, countSite (settlingRun N b) i j ≤ u i j := least_action hs (fun i j hij => by
+    have := e i j hij
+    have := passes_stable h i j hij
+    omega)
+  -- burn `z` often enough, `K` times: with `v + u = K` on every cell, `v` topples lead to `b`
+  let K := gridSum N u
+  have hK : ∀ i j, u i j ≤ K * flat N 1 i j := fun i j => by
+    by_cases hij : OnGrid N i j
+    · have e1 : flat N 1 i j = 1 := ifP hij
+      rw [e1, Nat.mul_one]; exact le_gridSum u hij
+    · rw [hu i j hij]; exact Nat.zero_le _
+  let v : Pile := fun i j => K * flat N 1 i j - u i j
+  have hv : v + u = fun i j => K * flat N 1 i j :=
+    funext fun i => funext fun j => Nat.sub_add_cancel (hK i j)
+  obtain ⟨t, h2, h3⟩ := burn_again hz h K
+  -- so `v` topples and then those that settle `b` would settle the burning pile
+  have h4 : ∀ i j, countSite t i j ≤ (v + countSite (settlingRun N b)) i j :=
+    least_action h2 (fun i j hij => by
+      have e1 := e i j hij
+      have e2 := run_ledger hij hs
+      have e3 : runTopples N (settlingRun N b) b i j < 4 := hst i j hij
+      have e4 : nbrSum v i j + nbrSum u i j = K * nbrSum (flat N 1) i j := by
+        rw [← nbrSum_add, hv, nbrSum_mul]
+      have e5 : v i j + u i j = K * flat N 1 i j := congrFun (congrFun hv i) j
+      have e6 : K * nbrSum (flat N 1) i j + K * edgeGrains N i j = K * 4 := by
+        rw [← Nat.mul_add, four_sides hij]
+      have e7 : flat N 1 i j = 1 := ifP hij
+      rw [e7] at e5
+      show z i j + K * edgeGrains N i j + nbrSum (v + countSite (settlingRun N b)) i j <
+        4 * (v i j + countSite (settlingRun N b) i j) + 4
+      rw [nbrSum_add]
+      omega)
+  have h5 : countSite (settlingRun N b) = u := funext fun i => funext fun j => by
+    by_cases hij : OnGrid N i j
+    · have e1 : countSite t i j ≤ v i j + countSite (settlingRun N b) i j := h4 i j
+      have e2 : v i j + u i j = K * flat N 1 i j := congrFun (congrFun hv i) j
+      have e3 : flat N 1 i j = 1 := ifP hij
+      have e4 := h1 i j
+      rw [h3 i j hij] at e1
+      rw [e3] at e2
+      omega
+    · rw [count_off_grid hij hs, hu i j hij]
+  funext i j
+  by_cases hij : OnGrid N i j
+  · have e1 := run_ledger hij hs
+    have e2 := e i j hij
+    rw [h5] at e1
+    show runTopples N (settlingRun N b) b i j = z i j
+    omega
+  · rw [stabilize_onGrid hb i j hij, hz i j hij]
+
+/-! ## The burning theorem -/
+
+/- Take `G * weight` topples back from `z`, where `G` is the number of grains of `a`. By `weight_eq`
+this puts at least `4 G` more grains on every cell, so the new pile `b` lies above `a`. -/
+theorem reached_of_passes {N : Nat} {z a : Pile} (hz : AllOnGrid N z) (h : PassesBurningTest N z)
+    (ha : AllOnGrid N a) : ∃ w, AllOnGrid N w ∧ stabilize N (a + w) = z := by
+  let G := totalGrains N a
+  let b : Pile := fun i j => if OnGrid N i j then z i j + G * (4 + edgeDrop N i j) else 0
+  have hb : AllOnGrid N b := fun i j hij => ifN hij
+  have eb : ∀ {i j}, OnGrid N i j → b i j = z i j + G * (4 + edgeDrop N i j) := fun hij => ifP hij
+  have hab : ∀ i j, a i j ≤ b i j := fun i j => by
+    by_cases hij : OnGrid N i j
+    · have h1 : a i j ≤ G := le_gridSum a hij
+      have h2 : G * 1 ≤ G * (4 + edgeDrop N i j) := Nat.mul_le_mul_left G (by omega)
+      rw [eb hij]; omega
+    · rw [ha i j hij]; exact Nat.zero_le _
+  have hsettle : stabilize N b = z :=
+    settles_at_passing (u := fun i j => G * weight N i j) hz h hb
+      (fun i j hij => congrArg (G * ·) (ifN hij))
+      (fun i j hij => by
+        have e : 4 * (G * weight N i j) =
+            G * nbrSum (weight N) i j + G * (4 + edgeDrop N i j) := by
+          rw [Nat.mul_left_comm, weight_eq hij, Nat.mul_add]
+        show b i j + nbrSum (fun i j => G * weight N i j) i j = z i j + 4 * (G * weight N i j)
+        rw [eb hij, nbrSum_mul]
+        omega)
+  refine ⟨fun i j => b i j - a i j, fun i j hij => ?_, ?_⟩
+  · show b i j - a i j = 0
+    rw [hb i j hij, Nat.zero_sub]
+  · have e : (a + fun i j => b i j - a i j) = b :=
+      funext fun i => funext fun j => Nat.add_sub_cancel' (hab i j)
+    rw [e]; exact hsettle
+
+/-- **The burning theorem, by reaching.** A pile passes the burning test exactly when the chain can
+reach it from every stable pile on the grid. -/
+theorem burning_iff_reached_from_all {N : Nat} {z : Pile} (hz : AllOnGrid N z) :
+    PassesBurningTest N z ↔ ∀ a, AllOnGrid N a → IsStable N a → Chain N a z := by
+  constructor
+  · exact fun h a ha hst => (chain_iff hst).2 (reached_of_passes hz h ha)
+  · intro h
+    have hf := passes_stable (full_passes N)
+    obtain ⟨w, hw, e⟩ := (chain_iff hf).1 (h _ (flat_onGrid N 3) hf)
+    rw [← e]; exact passes_add (full_passes N) hw
+
+/-- **The burning theorem** (Dhar; Majumdar and Dhar). A pile passes the burning test exactly when
+it is recurrent. -/
+theorem burning_iff_recurrent {N : Nat} {z : Pile} (hz : AllOnGrid N z) :
+    PassesBurningTest N z ↔ IsRecurrent N z := by
+  constructor
+  · intro h
+    refine ⟨passes_stable h, fun b hb => ?_⟩
+    obtain ⟨w, hw, rfl⟩ := (chain_iff (passes_stable h)).1 hb
+    exact (burning_iff_reached_from_all hz).1 h _ (stabilize_onGrid (add_onGrid hz hw))
+      (stabilize_sound N _).2
+  · rintro ⟨hst, h⟩
+    -- the chain can go from `z` to the full pile, so it can come back
+    have h1 := (burning_iff_reached_from_all (flat_onGrid N 3)).1 (full_passes N) z hz hst
+    obtain ⟨w, hw, e⟩ := (chain_iff (passes_stable (full_passes N))).1 (h _ h1)
+    rw [← e]; exact passes_add (full_passes N) hw
+
+/-! ## The program -/
+
+/-- **The program decides which piles are recurrent.** -/
+theorem burnTest_iff {N : Nat} {z : Pile} (hz : AllOnGrid N z) :
+    burnTest N z = true ↔ IsRecurrent N z := by
+  have e : burnTest N z =
+    (allSites N).all fun v => decide (stabilize N (z + edgeGrains N) v.1 v.2 = z v.1 v.2) := rfl
+  rw [e]
+  constructor
+  · intro h
+    refine (burning_iff_recurrent hz).1 (funext fun i => funext fun j => ?_)
+    by_cases hij : OnGrid N i j
+    · exact of_decide_eq_true (List.all_eq_true.mp h (i, j) (mem_allSites hij))
+    · rw [stabilize_onGrid (add_onGrid hz (edgeGrains_onGrid N)) i j hij, hz i j hij]
+  · intro h
+    have h1 : stabilize N (z + edgeGrains N) = z := (burning_iff_recurrent hz).2 h
+    rw [h1]
+    exact List.all_eq_true.mpr (fun _ _ => decide_eq_true rfl)
+
+end CosmicCovenant.Sandpile
+
+-- ============================================================================
+-- Module CosmicCovenant.Applications.SandpileReturn
+-- ============================================================================
+
+/-!
+# What it takes to get the same pile back (Part X, continued)
+
+Add grains to a pile on the `N × N` grid and let cells topple. If the grid then holds what it held
+before, either nothing was added or at least `4 N` grains were (`returns_gain`). So one added grain
+never gives the same pile back (`one_grain_never_returns`, `stabilize_add_grain_ne`). The bound is
+reached for every `N`: the full pile comes back after `4 N` grains, one for each side of a cell that
+lies on the edge of the grid (`full_returns`).
+
+**The proof in short.** If the pile comes back, every cell has given what it received. A cell that
+never toppled gave nothing, so its neighbours never toppled either, and so on: no cell toppled, or
+every cell did. In the first case nothing was added. In the second every cell on the edge sent a
+grain over each of its open sides, `4 N` in all, and as many must have been added.
+
+**Credits.** We did not find this stated; it is a short step from Lemmas 2.17 and 4.1 of Holroyd,
+Levine, Mészáros, Peres, Propp and Wilson (2008, arXiv:0801.3306), at least for recurrent piles.
+Here the pile need not be recurrent, nor stable.
+-/
+
+namespace CosmicCovenant.Sandpile
+
+theorem sumAlong_eq_gridSum {N : Nat} (g : Nat → Nat → Nat) :
+    ∀ {t : List (Nat × Nat)} {z : Pile}, Legal N t z →
+      sumAlong g t = gridSum N (fun i j => countSite t i j * g i j)
+  | [], _, _ => by
+      show 0 = gridSum N (fun i j => 0 * g i j)
+      rw [gridSum_congr (g := fun _ _ => 0) (fun i j _ => Nat.zero_mul (g i j))]
+      exact ((sumRange_congr N (fun _ _ => sumRange_zero N)).trans (sumRange_zero N)).symm
+  | (r, c) :: t, z, h => by
+      show g r c + sumAlong g t = _
+      have e : gridSum N (fun i j => if i = r ∧ j = c then g r c else 0) = g r c :=
+        (gridSum_single N r c (g r c)).trans (ifP h.1)
+      rw [sumAlong_eq_gridSum g h.2.2, ← e, ← gridSum_add]
+      refine gridSum_congr (fun i j _ => ?_)
+      show _ = ((if i = r ∧ j = c then 1 else 0) + countSite t i j) * g i j
+      rw [Nat.add_mul]
+      by_cases hij : i = r ∧ j = c
+      · rw [ifP hij, ifP hij, hij.1, hij.2, Nat.one_mul]
+      · rw [ifN hij, ifN hij, Nat.zero_mul]
+
+theorem gridSum_mono {N : Nat} {f g : Nat → Nat → Nat} (h : ∀ r c, OnGrid N r c → f r c ≤ g r c) :
+    gridSum N f ≤ gridSum N g := by
+  have one : ∀ {f g : Nat → Nat}, (∀ x, 1 ≤ x ∧ x ≤ N → f x ≤ g x) → sumRange N f ≤ sumRange N g :=
+    fun h => Nat.le_trans (sumRange_le_mul 1 N (fun x hx => by rw [Nat.one_mul]; exact h x hx))
+      (Nat.le_of_eq (Nat.one_mul _))
+  exact one (fun r hr => one (fun c hc => h r c ⟨hr, hc⟩))
+
+/-- The number of sides of cells that lie on the edge of the grid is `4 N`. -/
+theorem totalGrains_edgeGrains (N : Nat) : totalGrains N (edgeGrains N) = 4 * N := by
+  have e1 : ∀ k, 1 ≤ k ∧ k ≤ N → sumRange N (fun x => if x = k then 1 else 0) = 1 := fun k hk =>
+    (sumRange_single k 1 N).trans (ifP hk)
+  have ec : ∀ n v, sumRange n (fun _ => v) = n * v := by
+    intro n v
+    induction n with
+    | zero => exact (Nat.zero_mul v).symm
+    | succ n ih => show sumRange n (fun _ => v) + v = _; rw [ih, Nat.succ_mul]
+  rcases Nat.eq_zero_or_pos N with h0 | hN
+  · rw [h0]; rfl
+  · have row : ∀ r, 1 ≤ r ∧ r ≤ N → sumRange N (fun c => edgeGrains N r c) =
+        N * (if r = 1 then 1 else 0) + N * (if r = N then 1 else 0) + 2 := by
+      intro r hr
+      have e : ∀ c, 1 ≤ c ∧ c ≤ N → edgeGrains N r c = (if r = 1 then 1 else 0) +
+          (if r = N then 1 else 0) + (if c = 1 then 1 else 0) + (if c = N then 1 else 0) :=
+        fun c hc => ifP ⟨hr, hc⟩
+      rw [sumRange_congr N e, sumRange_add, sumRange_add, sumRange_add, ec, ec,
+        e1 1 ⟨Nat.le_refl 1, hN⟩, e1 N ⟨hN, Nat.le_refl N⟩]
+    have mul : ∀ n (f : Nat → Nat), sumRange n (fun x => N * f x) = N * sumRange n f := by
+      intro n f
+      induction n with
+      | zero => rfl
+      | succ n ih =>
+        show sumRange n (fun x => N * f x) + N * f (n + 1) = _
+        rw [ih, ← Nat.mul_add]; rfl
+    show sumRange N (fun r => sumRange N (fun c => edgeGrains N r c)) = _
+    rw [sumRange_congr N row, sumRange_add, sumRange_add, mul N (fun r => if r = 1 then 1 else 0),
+      mul N (fun r => if r = N then 1 else 0), ec, e1 1 ⟨Nat.le_refl 1, hN⟩,
+      e1 N ⟨hN, Nat.le_refl N⟩]
+    omega
+
+-- If no cell topples less than its neighbours together require, one cell that topples makes all do.
+theorem all_or_none {N : Nat} {u : Pile} (h : ∀ i j, OnGrid N i j → nbrSum u i j ≤ 4 * u i j)
+    {a b : Nat} (hab : OnGrid N a b) (hu : 1 ≤ u a b) : ∀ i j, OnGrid N i j → 1 ≤ u i j := by
+  have nb : ∀ i j, OnGrid N i j →
+      u (i - 1) j + u (i + 1) j + u i (j - 1) + u i (j + 1) ≤ 4 * u i j := h
+  have up : ∀ a, OnGrid N a b → 1 ≤ u a b → 1 ≤ u 1 b := by
+    intro a
+    induction a with
+    | zero => exact fun h0 _ => absurd h0.1.1 (Nat.not_succ_le_zero 0)
+    | succ a ih =>
+      intro ha hp
+      rcases Nat.eq_zero_or_pos a with e | e
+      · rw [e] at hp; exact hp
+      · have ha' : OnGrid N a b := ⟨⟨e, Nat.le_of_succ_le ha.1.2⟩, ha.2⟩
+        have := nb a b ha'
+        exact ih ha' (by omega)
+  have left : ∀ b, OnGrid N 1 b → 1 ≤ u 1 b → 1 ≤ u 1 1 := by
+    intro b
+    induction b with
+    | zero => exact fun h0 _ => absurd h0.2.1 (Nat.not_succ_le_zero 0)
+    | succ b ih =>
+      intro hb hp
+      rcases Nat.eq_zero_or_pos b with e | e
+      · rw [e] at hp; exact hp
+      · have hb' : OnGrid N 1 b := ⟨hb.1, ⟨e, Nat.le_of_succ_le hb.2.2⟩⟩
+        have := nb 1 b hb'
+        exact ih hb' (by omega)
+  have hN : 1 ≤ N := Nat.le_trans hab.1.1 hab.1.2
+  have h11 := left b ⟨⟨Nat.le_refl 1, hN⟩, hab.2⟩ (up a hab hu)
+  have right : ∀ j, OnGrid N 1 (j + 1) → 1 ≤ u 1 (j + 1) := by
+    intro j
+    induction j with
+    | zero => exact fun _ => h11
+    | succ j ih =>
+      intro hj
+      have hj' : OnGrid N 1 (j + 1) := ⟨hj.1, ⟨Nat.succ_pos j, Nat.le_of_succ_le hj.2.2⟩⟩
+      have h1 := ih hj'
+      have h2 := nb 1 (j + 1 + 1) hj
+      have e : j + 1 + 1 - 1 = j + 1 := rfl
+      rw [e] at h2
+      omega
+  have down : ∀ i j, OnGrid N (i + 1) (j + 1) → 1 ≤ u (i + 1) (j + 1) := by
+    intro i
+    induction i with
+    | zero => exact fun j hj => right j hj
+    | succ i ih =>
+      intro j hj
+      have h1 := ih j ⟨⟨Nat.succ_pos i, Nat.le_of_succ_le hj.1.2⟩, hj.2⟩
+      have h2 := nb (i + 1 + 1) (j + 1) hj
+      have e : i + 1 + 1 - 1 = i + 1 := rfl
+      rw [e] at h2
+      omega
+  intro i j hij
+  have := down (i - 1) (j - 1)
+  rw [Nat.sub_add_cancel hij.1.1, Nat.sub_add_cancel hij.2.1] at this
+  exact this hij
+
+/-- **What comes back unchanged gained nothing, or at least `4 N` grains.** Here `w` is what is
+    added to the pile `z`, and a legal run then leaves on the grid what `z` had there. -/
+theorem returns_gain {N : Nat} {z w : Pile} {s : List (Nat × Nat)} (hs : Legal N s (z + w))
+    (back : ∀ r c, OnGrid N r c → runTopples N s (z + w) r c = z r c) :
+    totalGrains N w = 0 ∨ 4 * N ≤ totalGrains N w := by
+  have gain : sumAlong (edgeGrains N) s = totalGrains N w := by
+    have h1 := grain_ledger hs
+    have h2 : totalGrains N (runTopples N s (z + w)) = totalGrains N z := gridSum_congr back
+    have h3 : totalGrains N (z + w) = totalGrains N z + totalGrains N w := gridSum_add N z w
+    omega
+  cases s with
+  | nil => exact Or.inl gain.symm
+  | cons p t =>
+    obtain ⟨a, b⟩ := p
+    have flow : ∀ i j, OnGrid N i j →
+        nbrSum (countSite ((a, b) :: t)) i j ≤ 4 * countSite ((a, b) :: t) i j := fun i j hij => by
+      have h1 := run_ledger hij hs
+      have h2 := back i j hij
+      have h3 : (z + w) i j = z i j + w i j := rfl
+      omega
+    have all := all_or_none flow hs.1 (by rw [count_head]; exact Nat.succ_pos _)
+    refine Or.inr ?_
+    rw [← gain, sumAlong_eq_gridSum _ hs, ← totalGrains_edgeGrains N]
+    exact gridSum_mono (fun r c h => Nat.le_mul_of_pos_left _ (all r c h))
+
+/-- **One added grain never gives the same pile back**, whatever legal run follows. -/
+theorem one_grain_never_returns {N p q : Nat} (hpq : OnGrid N p q) {z : Pile}
+    {s : List (Nat × Nat)} (hs : Legal N s (z + grain p q)) :
+    ¬ ∀ r c, OnGrid N r c → runTopples N s (z + grain p q) r c = z r c := by
+  intro back
+  have h1 : totalGrains N (grain p q) = 1 := (gridSum_single N p q 1).trans (ifP hpq)
+  have h2 := returns_gain hs back
+  have h3 : 1 ≤ N := Nat.le_trans hpq.1.1 hpq.1.2
+  rw [h1] at h2
+  omega
+
+/-- Add one grain, let the pile settle, and it is not the pile it was. -/
+theorem stabilize_add_grain_ne {N p q : Nat} (hpq : OnGrid N p q) (z : Pile) :
+    stabilize N (z + grain p q) ≠ z := fun e =>
+  one_grain_never_returns hpq (stabilize_sound N (z + grain p q)).1
+    (fun r c _ => congrFun (congrFun e r) c)
+
+/-- **`4 N` grains can give the same pile back, on every grid**: the full pile does so after one
+    grain for each side of a cell that lies on the edge. -/
+theorem full_returns (N : Nat) :
+    stabilize N (flat N 3 + edgeGrains N) = flat N 3 ∧ totalGrains N (edgeGrains N) = 4 * N :=
+  ⟨full_passes N, totalGrains_edgeGrains N⟩
+
+end CosmicCovenant.Sandpile
+
+-- ============================================================================
+-- Module CosmicCovenant.Applications.SandpileGraph
+-- ============================================================================
+
+/-!
+# The pile settles one way on any graph (Part X, continued)
+
+`Sandpile.lean` proves for square grids that a pile settles one way. That argument does not need
+a grid. Here it is again for chips on any set of sites, finite or not. A site `v` may fire when it
+holds `need v` chips; it pays them, and every other site `x` gets `give v x` chips. For the grid,
+take its cells as sites, `need v = 4`, and `give v x = 1` if `v` and `x` share an edge, else 0.
+
+* **Order does not matter.** Where a list of firings ends depends only on how often each site
+  fires (`run_eq_of_count`).
+* **Least action.** No legal run fires any site more often than a list of firings, legal or not,
+  that leaves every site with fewer chips than it needs (`least_action`).
+* **One way to settle.** Two legal runs that settle the same chips fire every site equally often
+  and end alike (`stabilization_unique`).
+
+Whether chips settle at all depends on the graph, and nothing is claimed about it here.
+
+**Credits.** The mathematics is known. That there is one way to settle was shown by Björner, Lovász
+and Shor (European J. Combin. 12, 283, 1991) for graphs and by Björner and Lovász (J. Algebraic
+Combin. 1, 305, 1992) for directed graphs; it is Lemma 2.2 of Holroyd, Levine, Mészáros, Peres,
+Propp and Wilson (2008, arXiv:0801.3306). There a site needs as many chips as it has outgoing
+edges. Closest to this file, where `need` and `give` are not tied to each other, is Gabrielov
+("Asymmetric Abelian avalanches and sandpiles", preprint, 1994): for finitely many sites and any
+thresholds, his Lemma 1.1 is least action against illegal firings and his Theorem 1.2 is the one
+way to settle. Bond and Levine (2016, arXiv:1309.3445, Lemma 4.3) prove least action for abelian
+networks, finite or infinite, which include models of this kind. Fey, Levine and Peres (2010,
+arXiv:0901.3805, Lemma 2.3) have it on the infinite grid.
+
+Bou-Rabee's `laplacian-growth-lean` (github.com/nitromannitol/laplacian-growth-lean, Lean 4 with
+Mathlib) has machine-checked proofs of least action and of the one way to settle for directed
+graphs with finite out-degrees, where a site needs one chip for each outgoing edge. The proofs here
+use no library beyond core Lean, and not the axiom of choice.
+-/
+
+
+namespace CosmicCovenant.Sandpile.Graph
+
+/-- What a site pays when it fires, and how many chips each other site gets. -/
+structure ChipFiring (V : Type u) where
+  need : V → Int
+  give : V → V → Nat
+
+variable {V : Type u} [DecidableEq V] (G : ChipFiring V)
+
+/-- Site `v` fires. Chips are whole numbers and may fall below zero, so any site can fire. -/
+def fire (v : V) (z : V → Int) : V → Int :=
+  fun x => if x = v then z x - G.need v else z x + G.give v x
+
+/-- Fire the listed sites in order. -/
+def run : List V → (V → Int) → V → Int
+  | [], z => z
+  | v :: t, z => run t (fire G v z)
+
+/-- Each listed site holds what it needs when its turn comes. -/
+def Legal : List V → (V → Int) → Prop
+  | [], _ => True
+  | v :: t, z => G.need v ≤ z v ∧ Legal t (fire G v z)
+
+/-- Every site holds fewer chips than it needs to fire. -/
+def IsStable (z : V → Int) : Prop := ∀ v, z v < G.need v
+
+/-- How often the site `x` is listed. -/
+def count (x : V) : List V → Nat
+  | [] => 0
+  | v :: t => (if x = v then 1 else 0) + count x t
+
+/- The list without its first `v`. -/
+def dropFirst (v : V) : List V → List V
+  | [] => []
+  | w :: t => if v = w then t else w :: dropFirst v t
+
+theorem fire_comm (v w : V) (z : V → Int) : fire G v (fire G w z) = fire G w (fire G v z) := by
+  funext x
+  simp only [fire]
+  by_cases h1 : x = v
+  · by_cases h2 : x = w
+    · rw [← h1, ← h2]
+    · rw [ifP h1, ifN h2, ifN h2, ifP h1]; omega
+  · by_cases h2 : x = w
+    · rw [ifN h1, ifP h2, ifP h2, ifN h1]; omega
+    · rw [ifN h1, ifN h2, ifN h2, ifN h1]; omega
+
+theorem count_head (v : V) (t : List V) : count v (v :: t) = count v t + 1 := by
+  show (if v = v then 1 else 0) + count v t = count v t + 1
+  rw [ifP rfl, Nat.add_comm]
+
+theorem count_skip {v w : V} (e : ¬ v = w) (t : List V) : count v (w :: t) = count v t := by
+  show (if v = w then 1 else 0) + count v t = count v t
+  rw [ifN e, Nat.zero_add]
+
+theorem dropFirst_head (v : V) (t : List V) : dropFirst v (v :: t) = t := ifP rfl
+
+theorem dropFirst_skip {v w : V} (e : ¬ v = w) (t : List V) :
+    dropFirst v (w :: t) = w :: dropFirst v t := ifN e
+
+theorem count_dropFirst (v x : V) : ∀ t : List V, 1 ≤ count v t →
+    count x t = count x (dropFirst v t) + (if x = v then 1 else 0)
+  | [], h => absurd h (Nat.not_succ_le_zero 0)
+  | w :: t, h => by
+    by_cases e : v = w
+    · subst e
+      rw [dropFirst_head]; exact Nat.add_comm _ _
+    · rw [count_skip e] at h
+      rw [dropFirst_skip e]
+      show _ + count x t = _ + count x (dropFirst v t) + _
+      rw [count_dropFirst v x t h, Nat.add_assoc]
+
+theorem run_dropFirst (v : V) : ∀ (t : List V) (z : V → Int), 1 ≤ count v t →
+    run G (dropFirst v t) (fire G v z) = run G t z
+  | [], _, h => absurd h (Nat.not_succ_le_zero 0)
+  | w :: t, z, h => by
+    by_cases e : v = w
+    · subst e
+      rw [dropFirst_head]; rfl
+    · rw [count_skip e] at h
+      rw [dropFirst_skip e]
+      show run G (dropFirst v t) (fire G w (fire G v z)) = run G t (fire G w z)
+      rw [fire_comm, run_dropFirst v t _ h]
+
+/-- **Order does not matter.** Two lists that fire every site equally often, legally or not, lead
+from the same chips to the same chips. -/
+theorem run_eq_of_count : ∀ (s t : List V) (z : V → Int), (∀ x, count x s = count x t) →
+    run G s z = run G t z
+  | [], [], _, _ => rfl
+  | [], w :: t, _, h => absurd ((h w).trans (count_head w t)).symm (Nat.succ_ne_zero _)
+  | v :: s, t, z, h => by
+    have h1 : 1 ≤ count v t := by rw [← h v, count_head]; exact Nat.le_add_left _ _
+    rw [← run_dropFirst G v t z h1]
+    refine run_eq_of_count s _ _ (fun x => ?_)
+    have h2 := count_dropFirst v x t h1
+    have h3 : (if x = v then 1 else 0) + count x s = count x t := h x
+    omega
+
+theorem untouched_ge (v : V) : ∀ (t : List V) (z : V → Int), count v t = 0 → z v ≤ run G t z v
+  | [], _, _ => Int.le_refl _
+  | w :: t, z, h => by
+    by_cases e : v = w
+    · subst e
+      exact absurd ((count_head v t).symm.trans h) (Nat.succ_ne_zero _)
+    · rw [count_skip e] at h
+      have h1 : fire G w z v = z v + G.give w v := ifN e
+      have h2 : fire G w z v ≤ run G (w :: t) z v := untouched_ge v t _ h
+      omega
+
+/-- **Least action.** If the firings listed in `t`, legal or not, leave every site with fewer chips
+than it needs, then no legal run fires any site more often than `t` does. -/
+theorem least_action : ∀ (s t : List V) (z : V → Int), Legal G s z → IsStable G (run G t z) →
+    ∀ x, count x s ≤ count x t
+  | [], _, _, _, _ => fun _ => Nat.zero_le _
+  | v :: s, t, z, hs, ht => fun x => by
+    have h1 : 1 ≤ count v t := by
+      rcases Nat.eq_zero_or_pos (count v t) with h0 | hpos
+      · have h2 := untouched_ge G v t z h0
+        have h3 := ht v
+        have h4 := hs.1
+        omega
+      · exact hpos
+    have h2 := least_action s (dropFirst v t) (fire G v z) hs.2
+      (by rw [run_dropFirst G v t z h1]; exact ht) x
+    have h3 := count_dropFirst v x t h1
+    show (if x = v then 1 else 0) + count x s ≤ count x t
+    omega
+
+/-- **One way to settle.** Two legal runs that settle the same chips fire every site equally often
+and end alike. -/
+theorem stabilization_unique (s t : List V) (z : V → Int)
+    (hs : Legal G s z) (hss : IsStable G (run G s z))
+    (ht : Legal G t z) (hts : IsStable G (run G t z)) :
+    (∀ x, count x s = count x t) ∧ run G s z = run G t z := by
+  have h : ∀ x, count x s = count x t := fun x =>
+    Nat.le_antisymm (least_action G s t z hs hts x) (least_action G t s z ht hss x)
+  exact ⟨h, run_eq_of_count G s t z h⟩
+
+end CosmicCovenant.Sandpile.Graph
 
 -- ============================================================================
 -- Module Tests.KernelTests
@@ -8211,46 +11887,311 @@ end CosmicCovenant.Sandpile
 /-!
 # Kernel tests
 
-Closed instances checked by kernel evaluation (`decide`), plus runtime checks pinned with
-`#guard_msgs`. States are functions, so evaluation cost grows with nesting depth; the
-instances are kept shallow.
+Closed instances of the definitions, checked by kernel evaluation (`decide`), and a few runtime
+checks pinned with `#guard_msgs`. They are chosen so that a wrong definition fails at least one of
+them: the guard refuses as well as accepts, shocks exceed their buffer, floors bind, and columns
+carry and borrow.
+
+Every test is a named theorem, so it stays in the compiled module, where `Tests.Audit` checks it.
+States are functions, so evaluation cost grows with nesting depth; the instances are kept shallow.
 -/
 
 namespace CosmicCovenant.KernelTests
 
 open CosmicCovenant CosmicCovenant.Algebra CosmicCovenant.FFI CosmicCovenant.Codec
-  CosmicCovenant.Network CosmicCovenant.Abstract
+  CosmicCovenant.Network CosmicCovenant.Abstract CosmicCovenant.Examples
 
-example : guardToolCallSpec (25 : UInt64) 1 1 1 10 4 5 10 5 3 4 = true := by decide
-example : guardToolCallSpec (25 : UInt32) 1 1 1 10 4 5 10 5 3 4 = true := by decide
-example : routeAidSpec (40 : UInt64) 12 1 10 4 = 26 := by decide
-example : routeAidSpec (40 : UInt32) 12 1 10 4 = 26 := by decide
+/-! ## The guard -/
 
-example :
-    (routeAidDonorSpec (40 : UInt64) 12 10).toNat +
-      (routeAidSpec (40 : UInt64) 12 1 10 4).toNat = 52 := by decide
-example :
-    (routeAidDonorSpec (40 : UInt32) 12 10).toNat +
-      (routeAidSpec (40 : UInt32) 12 1 10 4).toNat = 52 := by decide
+/-- The guard's answers to the same eleven numbers: on 64-bit and 32-bit words, in its simplified
+    form, and as the register program on 8 bits. -/
+def guards (cf ch id sh b s p fm hm xm gm : Nat) : List Bool :=
+  [guardToolCallSpec (UInt64.ofNat cf) (UInt64.ofNat ch) (UInt64.ofNat id) (UInt64.ofNat sh)
+      (UInt64.ofNat b) (UInt64.ofNat s) (UInt64.ofNat p) (UInt64.ofNat fm) (UInt64.ofNat hm)
+      (UInt64.ofNat xm) (UInt64.ofNat gm),
+    guardToolCallSpec (UInt32.ofNat cf) (UInt32.ofNat ch) (UInt32.ofNat id) (UInt32.ofNat sh)
+      (UInt32.ofNat b) (UInt32.ofNat s) (UInt32.ofNat p) (UInt32.ofNat fm) (UInt32.ofNat hm)
+      (UInt32.ofNat xm) (UInt32.ofNat gm),
+    guardToolCallSimple (UInt64.ofNat cf) (UInt64.ofNat ch) (UInt64.ofNat id) (UInt64.ofNat sh)
+      (UInt64.ofNat b) (UInt64.ofNat s) (UInt64.ofNat p) (UInt64.ofNat fm) (UInt64.ofNat hm)
+      (UInt64.ofNat xm) (UInt64.ofNat gm),
+    Machine.guardBV (BitVec.ofNat 8 cf) (BitVec.ofNat 8 ch) (BitVec.ofNat 8 id) (BitVec.ofNat 8 sh)
+      (BitVec.ofNat 8 b) (BitVec.ofNat 8 s) (BitVec.ofNat 8 p) (BitVec.ofNat 8 fm)
+      (BitVec.ofNat 8 hm) (BitVec.ofNat 8 xm) (BitVec.ofNat 8 gm)]
+
+theorem guard_accepts : guards 25 1 1 1 10 4 5 10 5 3 4 = [true, true, true, true] := by decide
+
+-- Nothing to spare: `cf − id = fm`, `(ch + sh) − gm = hm`, `s = p` and `sh = xm`. The answer is
+-- still yes. It is no with one unit more of `id`, `ch` or `s`, or of `sh` (with one less of `ch`,
+-- so that no other test fails).
+theorem guard_accepts_boundary : guards 25 6 15 3 10 5 5 10 5 3 4 = [true, true, true, true] := by
+  decide
+theorem guard_refuses_below_floor :
+    guards 25 6 16 3 10 5 5 10 5 3 4 = [false, false, false, false] := by decide
+theorem guard_refuses_harm :
+    guards 25 7 15 3 10 5 5 10 5 3 4 = [false, false, false, false] := by decide
+theorem guard_refuses_surplus :
+    guards 25 6 15 3 10 6 5 10 5 3 4 = [false, false, false, false] := by decide
+theorem guard_refuses_shock :
+    guards 25 5 15 4 10 5 5 10 5 3 4 = [false, false, false, false] := by decide
+
+-- With floor `0` the impact `id` may be all of `cf`, and no more.
+theorem guard_accepts_full_impact :
+    guards 25 1 25 1 10 4 5 0 5 3 4 = [true, true, true, true] := by decide
+theorem guard_refuses_excess_impact :
+    guards 25 1 26 1 10 4 5 0 5 3 4 = [false, false, false, false] := by decide
+
+-- The sums `ch + sh` and `b + s` must fit the word: `2 ^ w − 1` does, `2 ^ w` does not.
+theorem guard_harm_sum_fits :
+    guardToolCallSpec (25 : UInt64) (0 - 2) 1 1 10 4 5 10 (0 - 1) 3 4 = true ∧
+      guardToolCallSpec (25 : UInt32) (0 - 2) 1 1 10 4 5 10 (0 - 1) 3 4 = true ∧
+      guardToolCallSimple (25 : UInt64) (0 - 2) 1 1 10 4 5 10 (0 - 1) 3 4 = true ∧
+      Machine.guardBV 25#8 254#8 1#8 1#8 10#8 4#8 5#8 10#8 255#8 3#8 4#8 = true := by decide
+theorem guard_refuses_harm_overflow :
+    guardToolCallSpec (25 : UInt64) (0 - 1) 1 1 10 4 5 10 (0 - 1) 3 4 = false ∧
+      guardToolCallSpec (25 : UInt32) (0 - 1) 1 1 10 4 5 10 (0 - 1) 3 4 = false ∧
+      guardToolCallSimple (25 : UInt64) (0 - 1) 1 1 10 4 5 10 (0 - 1) 3 4 = false ∧
+      Machine.guardBV 25#8 255#8 1#8 1#8 10#8 4#8 5#8 10#8 255#8 3#8 4#8 = false := by decide
+theorem guard_benefit_sum_fits :
+    guardToolCallSpec (25 : UInt64) 1 1 1 (0 - 5) 4 5 10 5 3 4 = true ∧
+      guardToolCallSpec (25 : UInt32) 1 1 1 (0 - 5) 4 5 10 5 3 4 = true ∧
+      guardToolCallSimple (25 : UInt64) 1 1 1 (0 - 5) 4 5 10 5 3 4 = true ∧
+      Machine.guardBV 25#8 1#8 1#8 1#8 251#8 4#8 5#8 10#8 5#8 3#8 4#8 = true := by decide
+theorem guard_refuses_benefit_overflow :
+    guardToolCallSpec (25 : UInt64) 1 1 1 (0 - 4) 4 5 10 5 3 4 = false ∧
+      guardToolCallSpec (25 : UInt32) 1 1 1 (0 - 4) 4 5 10 5 3 4 = false ∧
+      guardToolCallSimple (25 : UInt64) 1 1 1 (0 - 4) 4 5 10 5 3 4 = false ∧
+      Machine.guardBV 25#8 1#8 1#8 1#8 252#8 4#8 5#8 10#8 5#8 3#8 4#8 = false := by decide
+
+/-! ## The two pair updates -/
+
+/-- The recipient's new value: on 64-bit and 32-bit words, as the register program on 8 bits, and
+    in `ℕ`. Arguments: donor, recipient, shock, floor, buffer. -/
+def recipients (df rf sh fm gm : Nat) : List Nat :=
+  [(routeAidSpec (UInt64.ofNat df) (UInt64.ofNat rf) (UInt64.ofNat sh) (UInt64.ofNat fm)
+      (UInt64.ofNat gm)).toNat,
+    (routeAidSpec (UInt32.ofNat df) (UInt32.ofNat rf) (UInt32.ofNat sh) (UInt32.ofNat fm)
+      (UInt32.ofNat gm)).toNat,
+    (Machine.routeAidBV (BitVec.ofNat 8 df) (BitVec.ofNat 8 rf) (BitVec.ofNat 8 sh)
+      (BitVec.ofNat 8 fm) (BitVec.ofNat 8 gm)).toNat,
+    perturbedShift fm sh gm (fun i : Bool => if i then df else rf) true false false]
+
+/-- The donor's new value in the same four forms. Arguments: donor, recipient, floor. -/
+def donors (df rf fm : Nat) : List Nat :=
+  [(routeAidDonorSpec (UInt64.ofNat df) (UInt64.ofNat rf) (UInt64.ofNat fm)).toNat,
+    (routeAidDonorSpec (UInt32.ofNat df) (UInt32.ofNat rf) (UInt32.ofNat fm)).toNat,
+    (Machine.routeAidDonorBV (BitVec.ofNat 8 df) (BitVec.ofNat 8 rf) (BitVec.ofNat 8 fm)).toNat,
+    guardedShift fm (fun i : Bool => if i then df else rf) true false true]
+
+-- A shock costs nothing up to the buffer and one for one beyond it, but it never takes the
+-- recipient below the floor.
+theorem recipient_shock_absorbed : recipients 40 12 1 10 4 = [26, 26, 26, 26] := by decide
+theorem recipient_shock_at_buffer : recipients 40 12 4 10 4 = [26, 26, 26, 26] := by decide
+theorem recipient_shock_past_buffer : recipients 40 12 9 10 4 = [21, 21, 21, 21] := by decide
+theorem recipient_shock_clipped : recipients 40 12 30 10 4 = [10, 10, 10, 10] := by decide
+
+-- A recipient below the floor is lifted to it, by more than the donor gives: 12 and 0 become 10 and
+-- 10.
+theorem recipient_lifted : recipients 12 0 0 10 0 = [10, 10, 10, 10] := by decide
+theorem donor_of_lifted : donors 12 0 10 = [10, 10, 10, 10] := by decide
+
+-- The donor gives half the gap rounded down, nothing below its own floor, and nothing to a richer
+-- recipient.
+theorem donor_gives_half : donors 40 12 10 = [26, 26, 26, 26] := by decide
+theorem donor_floor_met : donors 40 12 26 = [26, 26, 26, 26] := by decide
+theorem donor_floor_binds : donors 40 12 35 = [35, 35, 35, 35] := by decide
+theorem donor_below_floor : donors 8 0 10 = [8, 8, 8, 8] := by decide
+theorem donor_poorer : donors 12 40 10 = [12, 12, 12, 12] := by decide
+theorem recipient_richer : recipients 12 40 0 10 0 = [40, 40, 40, 40] := by decide
+theorem gap_one :
+    donors 13 12 10 = [13, 13, 13, 13] ∧ recipients 13 12 0 10 0 = [12, 12, 12, 12] := by decide
+theorem gap_two :
+    donors 14 12 10 = [13, 13, 13, 13] ∧ recipients 14 12 0 10 0 = [13, 13, 13, 13] := by decide
+theorem gap_three :
+    donors 15 12 10 = [14, 14, 14, 14] ∧ recipients 15 12 0 10 0 = [13, 13, 13, 13] := by decide
+
+-- At the top of the range: `2 ^ w − 1` and `2 ^ w − 5` become `2 ^ w − 3` twice.
+theorem top_of_range :
+    routeAidDonorSpec (0 - 1 : UInt64) (0 - 5) 10 = 0 - 3 ∧
+      routeAidSpec (0 - 1 : UInt64) (0 - 5) 0 10 0 = 0 - 3 ∧
+      routeAidDonorSpec (0 - 1 : UInt32) (0 - 5) 10 = 0 - 3 ∧
+      routeAidSpec (0 - 1 : UInt32) (0 - 5) 0 10 0 = 0 - 3 ∧
+      Machine.routeAidDonorBV 255#8 251#8 10#8 = 253#8 ∧
+      Machine.routeAidBV 255#8 251#8 0#8 10#8 0#8 = 253#8 := by decide
+
+-- For the fixed-width types, `toBits` is `toBitVec`.
+theorem toBits_uint64 (x : UInt64) : Machine.toBits x = x.toBitVec := rfl
+theorem toBits_uint32 (x : UInt32) : Machine.toBits x = x.toBitVec := rfl
+theorem toBits_usize (x : USize) : Machine.toBits x = x.toBitVec := rfl
+theorem toBits_bitVec {w : Nat} (x : BitVec w) : Machine.toBits x = x := rfl
 
 -- `USize` has the opaque width `System.Platform.numBits`, so `decide` cannot evaluate it; the
--- width-generic theorems cover it. These runtime checks fail the build if the output changes.
-/-- info: true -/
+-- theorems for all machine words cover it. These runtime checks fail the build if the output
+-- changes. They run the Lean definitions, not the C functions.
+/-- info: (true, false) -/
 #guard_msgs in
-#eval guardToolCallSpec (25 : USize) 1 1 1 10 4 5 10 5 3 4
+#eval (guardToolCallSpec (25 : USize) 1 1 1 10 4 5 10 5 3 4,
+  guardToolCallSpec (25 : USize) 1 1 1 10 6 5 10 5 3 4)
 
-/-- info: 26 -/
+/-- info: [26, 21, 10] -/
 #guard_msgs in
-#eval (routeAidSpec (40 : USize) 12 1 10 4).toNat
+#eval [(routeAidSpec (40 : USize) 12 1 10 4).toNat, (routeAidSpec (40 : USize) 12 9 10 4).toNat,
+  (routeAidSpec (40 : USize) 12 30 10 4).toNat]
 
-/-- info: 52 -/
+/-- info: [26, 35] -/
 #guard_msgs in
-#eval (routeAidDonorSpec (40 : USize) 12 10).toNat + (routeAidSpec (40 : USize) 12 1 10 4).toNat
+#eval [(routeAidDonorSpec (40 : USize) 12 10).toNat, (routeAidDonorSpec (40 : USize) 12 35).toNat]
 
-example :
-    payoff .Defect .Care ((10, 20) : Nat × Nat) (4, 8) (5, 10) ≤
-      payoff .Care .Care ((10, 20) : Nat × Nat) (4, 8) (5, 10) :=
-  care_nash_equilibrium ⟨by decide, by decide⟩
+/-! ## Moves and sweeps on states
+
+The states and schedules of the running example come from `CosmicCovenant.Examples`: accounts
+`(40, 12, 20)`, moves `0 → 1` then `2 → 1`. -/
+
+-- A schedule is supported if both accounts of every move are listed; there is no account 3. (Proved
+-- by hand: `decide` on membership brings in `Classical.choice` on Lean 4.36.)
+theorem schedule_support : Supported pop sched ∧ ¬Supported pop [(0, 3)] :=
+  ⟨fun e he => match e, he with
+    | _, .head _ => ⟨.head _, .tail _ (.head _)⟩
+    | _, .tail _ (.head _) => ⟨.tail _ (.tail _ (.head _)), .tail _ (.head _)⟩,
+    fun h => match (h (0, 3) (.head _)).2 with
+    | .tail _ (.tail _ (.tail _ h)) => nomatch h⟩
+
+-- With floor 35 account 0 can spare only 5, and account 2 nothing.
+theorem sweep_floor_binds :
+    pop.map (sweep 35 sched F0) = [35, 17, 20] ∧
+      pop.map (fun i => (Machine.sweepBV 35#8 sched R0 i).toNat) = [35, 17, 20] := by decide
+
+-- From states at or above the floor, the pair updates in a loop are the sweep.
+theorem routeSweep_running :
+    pop.map (fun i => (routeSweep (10 : UInt64) sched (fun i => UInt64.ofNat (F0 i)) i).toNat) =
+        [26, 26, 20] ∧
+      pop.map (fun i => (routeSweep 10#8 sched R0 i).toNat) = [26, 26, 20] := by decide
+
+-- Below the floor they are not: from `(12, 0)` with floor 10 the sweeps give `(10, 2)`, and the
+-- pair updates give `(10, 10)`.
+theorem below_floor_differs :
+    [0, 1].map (sweep 10 [(0, 1)] (fun i => if i = 0 then 12 else 0)) = [10, 2] ∧
+      [0, 1].map (fun i =>
+        (Machine.sweepBV 10#8 [(0, 1)] (fun i => if i = 0 then 12#8 else 0#8) i).toNat) = [10, 2] ∧
+      [0, 1].map (fun i =>
+        (routeSweep (10 : UInt64) [(0, 1)] (fun i => if i = 0 then 12 else 0) i).toNat) =
+        [10, 10] ∧
+      [0, 1].map (fun i =>
+        (routeSweep 10#8 [(0, 1)] (fun i => if i = 0 then 12#8 else 0#8) i).toNat) = [10, 10] := by
+  decide
+
+-- With a total below `n · c` the outcome of `sweep_reaches_profile` is not reached: with floor 5
+-- and accounts holding 3 and 0 no move is allowed, so the state is fixed without being balanced.
+-- With floor 0 the same state moves. In registers too (`sweepBV_eq_self_iff`).
+theorem below_floor_stuck :
+    [0, 1].map (sweep 5 [(0, 1), (1, 0)] (fun i => if i = 0 then 3 else 0)) = [3, 0] ∧
+      [0, 1].map (fun i =>
+        (Machine.sweepBV 5#8 [(0, 1), (1, 0)] (fun i => if i = 0 then 3#8 else 0#8) i).toNat) =
+        [3, 0] ∧
+      [0, 1].map (sweep 0 [(0, 1), (1, 0)] (fun i => if i = 0 then 3 else 0)) = [2, 1] := by decide
+
+-- One sweep depends on the order of the moves. From `(9, 0, 0)` the moves `0 → 1`, `1 → 2` give
+-- `(5, 2, 2)`, and in the other order `(5, 4, 0)`; both settle at `(4, 3, 2)` after one more sweep.
+-- Two orders that settle in different states are under `outcomes_differ` below.
+theorem one_sweep_order :
+    pop.map (sweep 0 [(0, 1), (1, 2)] (fun i => if i = 0 then 9 else 0)) = [5, 2, 2] ∧
+      pop.map (sweep 0 [(1, 2), (0, 1)] (fun i => if i = 0 then 9 else 0)) = [5, 4, 0] := by decide
+theorem one_sweep_order_settles :
+    [2, 3].map (fun k =>
+        pop.map (iter (sweep 0 [(0, 1), (1, 2)]) k (fun i => if i = 0 then 9 else 0))) =
+        [[4, 3, 2], [4, 3, 2]] ∧
+      [2, 3].map (fun k =>
+        pop.map (iter (sweep 0 [(1, 2), (0, 1)]) k (fun i => if i = 0 then 9 else 0))) =
+        [[4, 3, 2], [4, 3, 2]] := by decide
+
+-- The checksum does not see a wrong move: taking 6 from a register that holds 5 and giving them to
+-- one that holds 255 wraps both and leaves the sum as it was. It does see one changed register.
+theorem checksum_blind :
+    let F : Nat → BitVec 8 := fun i => if i = 0 then 5#8 else 255#8
+    let G : Nat → BitVec 8 := fun i => if i = 0 then F 0 - 6#8 else F 1 + 6#8
+    [0, 1].map (fun i => (G i).toNat) = [255, 5] ∧ Machine.regSum [0, 1] F = 4#8 ∧
+      Machine.regSum [0, 1] G = 4#8 ∧
+      Machine.regSum [0, 1] (fun i => if i = 0 then 6#8 else F i) = 5#8 := by decide
+
+/-! ## Shocks on states -/
+
+/-- Donor 40, recipient 12, one bystander at 20, floor 10. -/
+def shocked (e b : Nat) : List Nat := pop.map (perturbedShift 10 e b F0 0 1)
+
+theorem state_shock_absorbed :
+    shocked 4 4 = [26, 26, 20] ∧ perturbLoss 10 4 4 F0 0 1 = 0 := by decide
+theorem state_shock_past_buffer :
+    shocked 9 4 = [26, 21, 20] ∧ perturbLoss 10 9 4 F0 0 1 = 5 := by decide
+theorem state_shock_clipped :
+    shocked 30 4 = [26, 10, 20] ∧ perturbLoss 10 30 4 F0 0 1 = 16 := by decide
+
+/-- Two shocks: 9 against a buffer of 4 on `0 → 1`, then 3 against a buffer of 1 on `2 → 1`. -/
+def stream : List (ShockEvent Nat) := [⟨0, 1, 9, 4⟩, ⟨2, 1, 3, 1⟩]
+
+theorem stream_loses_net_shock :
+    pop.map (shockStreamStep 10 stream F0) = [26, 19, 20] ∧ totalNetShock stream = 7 ∧
+      sumOver pop F0 = 72 ∧ sumOver pop (shockStreamStep 10 stream F0) = 65 := by decide
+
+/-! ## By hand -/
+
+-- The floor binds: 40 above 35 leaves 5 to give, less than half the gap. In base 2 as well.
+theorem transfer_floor_binds :
+    Columns.transfer 10 [4, 0] [1, 2] [3, 5] = [0, 5] ∧
+      Columns.transfer 2 [1, 0, 1, 0, 0, 0] [1, 1, 0, 0] [1, 0, 0, 0, 1, 1] =
+        [0, 0, 0, 1, 0, 1] := by decide
+-- Gaps of 3, 1 and −28.
+theorem transfer_small_gaps :
+    Columns.transfer 10 [1, 5] [1, 2] [1, 0] = [0, 1] ∧
+      Columns.transfer 10 [1, 3] [1, 2] [1, 0] = [0, 0] ∧
+      Columns.transfer 10 [1, 2] [4, 0] [1, 0] = [] := by decide
+
+theorem add_carries :
+    Columns.add 10 [9, 9, 5] [7] = [1, 0, 0, 2] ∧ Columns.add 2 [1, 1, 1] [1] = [1, 0, 0, 0] ∧
+      Columns.addColumns 10 2 1 [9, 9] [0] = ([0, 0], 1) := by decide
+theorem tsub_borrows :
+    Columns.tsub 10 [1, 0, 0, 0] [1] = [0, 9, 9, 9] ∧
+      Columns.tsub 2 [1, 0, 0, 0] [1] = [0, 1, 1, 1] ∧
+      Columns.tsub 10 [1, 2] [1, 2] = [0, 0] ∧ Columns.tsub 10 [1, 2] [1, 3] = [] := by decide
+theorem lt_at_equality :
+    Columns.lt 10 [1, 2] [1, 3] = true ∧ Columns.lt 10 [1, 2] [1, 2] = false ∧
+      Columns.lt 10 [1, 3] [1, 2] = false ∧ Columns.lt 10 [9] [1, 0] = true := by decide
+theorem short_division :
+    Columns.shortDiv 10 7 0 [1, 0, 0] = ([0, 1, 4], 2) ∧
+      Columns.shortDiv 2 2 1 [0, 1, 1] = ([1, 0, 1], 1) ∧
+      Columns.halve 10 [7, 0, 1] = [3, 5, 0] := by decide
+theorem numerals :
+    Numerals.toDigits 10 0 = [0] ∧ Numerals.toDigits 10 9 = [9] ∧ Numerals.toDigits 10 10 = [1, 0] ∧
+      Numerals.toDigits 16 2144 = [8, 6, 0] ∧ Numerals.ofDigits 16 [8, 6, 0] = 2144 ∧
+      Numerals.ofDigits 10 [0, 0, 7] = 7 := by decide
+
+-- Both gates, on all eight inputs: the digit and what is carried (borrowed) into the next column.
+theorem full_adder_table : ∀ x y c : Bool,
+    x.toNat + y.toNat + c.toNat =
+      (Columns.fullAdder x y c).1.toNat + 2 * (Columns.fullAdder x y c).2.toNat := by decide
+theorem full_subtractor_table : ∀ x y b : Bool,
+    x.toNat + 2 * (Columns.fullSubtractor x y b).2.toNat =
+      (Columns.fullSubtractor x y b).1.toNat + y.toNat + b.toNat := by decide
+theorem ripple_chains :
+    Columns.ripple Columns.fullAdder 3 true [true, true, false] [true] =
+        ([true, false, true], false) ∧
+      Columns.ripple Columns.fullSubtractor 3 false [false, false] [true] =
+        ([true, true, true], true) := by decide
+
+/-! ## Registers -/
+
+theorem register_primitives :
+    Machine.bmin 12#8 40#8 = 12#8 ∧ Machine.bmin 40#8 12#8 = 12#8 ∧ Machine.bmax 12#8 40#8 = 40#8 ∧
+      Machine.bmax 40#8 12#8 = 40#8 ∧ Machine.halve 29#8 = 14#8 ∧ Machine.halve 255#8 = 127#8 ∧
+      Machine.tsub 12#8 12#8 = 0#8 := by decide
+theorem halfGapBV_edges :
+    Machine.halfGapBV 13#8 12#8 = 0#8 ∧ Machine.halfGapBV 14#8 12#8 = 1#8 ∧
+      Machine.halfGapBV 12#8 40#8 = 0#8 ∧ Machine.halfGapBV 1#8 40#8 = 0#8 ∧
+      Machine.halfGapBV 255#8 0#8 = 127#8 := by decide
+theorem addFits_edges :
+    Machine.addFits 155#8 100#8 ∧ ¬Machine.addFits 156#8 100#8 ∧ Machine.addFits 255#8 0#8 ∧
+      ¬Machine.addFits 255#8 1#8 := by decide
+
+/-! ## The network -/
 
 def symPop : Population String :=
   { agents := ["alpha", "beta", "gamma"], nodup := by decide }
@@ -8266,65 +12207,32 @@ def symState : String → Nat
 
 def symSchedule : List (String × String) := [("alpha", "beta"), ("gamma", "beta")]
 
-theorem symSchedule_valid : ValidSchedule symPop symSchedule := by
-  intro e he
-  have hα : "alpha" ∈ symPop.agents := List.mem_cons.mpr (Or.inl rfl)
-  have hβ : "beta" ∈ symPop.agents := List.mem_cons.mpr (Or.inr (List.mem_cons.mpr (Or.inl rfl)))
-  have hγ : "gamma" ∈ symPop.agents :=
-    List.mem_cons.mpr (Or.inr (List.mem_cons.mpr (Or.inr (List.mem_cons.mpr (Or.inl rfl)))))
-  rcases List.mem_cons.mp he with rfl | he
-  · exact ⟨hα, hβ⟩
-  rcases List.mem_cons.mp he with rfl | he
-  · exact ⟨hγ, hβ⟩
-  · exact nomatch he
+theorem mass_of_either_listing :
+    totalMass symPop symState = 72 ∧ totalMass symPopPermuted symState = 72 := by decide
+theorem energy_of_either_listing :
+    systemEnergy symPop symState = 2144 ∧ systemEnergy symPopPermuted symState = 2144 := by decide
 
-example : totalMass symPop symState = totalMass symPopPermuted symState := by decide
-example : systemEnergy symPop symState = systemEnergy symPopPermuted symState := by decide
+theorem mass_after_five_epochs :
+    totalMass symPop (iteratedScheduleStep 10 symSchedule 5 symState) = 72 := by decide
+theorem energy_after_five_epochs :
+    systemEnergy symPop (iteratedScheduleStep 10 symSchedule 5 symState) = 1752 := by decide
 
-example : totalMass symPop (iteratedScheduleStep 10 symSchedule 5 symState) = 72 := by decide
-example :
-    systemEnergy symPop (iteratedScheduleStep 10 symSchedule 5 symState) ≤
-      systemEnergy symPop symState := by
+-- One epoch settles this state; every scheduled pair is balanced after it, and not before.
+theorem settled_after_one_epoch :
+    symPop.agents.map symState = [40, 12, 20] ∧
+      symPop.agents.map (iteratedScheduleStep 10 symSchedule 1 symState) = [26, 26, 20] ∧
+      symPop.agents.map (iteratedScheduleStep 10 symSchedule 2 symState) = [26, 26, 20] := by decide
+theorem balanced_after_one_epoch :
+    (∀ e ∈ symSchedule, iteratedScheduleStep 10 symSchedule 1 symState e.1 ≤
+      iteratedScheduleStep 10 symSchedule 1 symState e.2 + 1) ∧
+      ¬∀ e ∈ symSchedule, symState e.1 ≤ symState e.2 + 1 := by
   decide
 
-example :
-    ∃ k ≤ systemEnergy symPop symState,
-      IsScheduleFixedPoint 10 symSchedule (iteratedScheduleStep 10 symSchedule k symState) :=
-  iteratedScheduleStep_converges symPop 10 symSchedule symSchedule_valid
-    (systemEnergy symPop symState) symState (Nat.le_refl _)
+-- Raw potential 2144 against excess 416: the epoch bounds are 1072 and 208.
+theorem excess_of_symState : excessPotential symPop.agents symState = 416 := by decide
 
--- The schedule is balanced after one epoch (equilibrium characterisation, II.2).
-example :
-    ∀ e ∈ symSchedule, iteratedScheduleStep 10 symSchedule 1 symState e.1 ≤
-      iteratedScheduleStep 10 symSchedule 1 symState e.2 + 1 := by
-  decide
+/-! ## Outcomes on a complete schedule -/
 
--- Raw potential 2144 versus excess energy 416: epoch bounds 1072 versus 208.
-example : systemEnergy symPop symState = 2144 := by decide
-example : Abstract.excessPotential symPop.agents symState = 416 := by decide
-
--- The final state depends on the order of the schedule (a genuine limit, not a gap).
-example : Abstract.sweep 0 [((0 : Nat), 1), (1, 2)] (fun i => if i = 0 then 9 else 0) 2 = 2 := by
-  decide
-example : Abstract.sweep 0 [((1 : Nat), 2), (0, 1)] (fun i => if i = 0 then 9 else 0) 2 = 0 := by
-  decide
-
--- Below the floor the equilibrium and profile theorems do not apply (they assume `c ≤ f i`):
--- with floor 5 and accounts holding 3 and 0, no move is allowed, so the state is fixed without
--- being balanced. With floor 0 the same state moves.
-example : Abstract.sweep 5 [((0 : Nat), 1), (1, 0)] (fun i => if i = 0 then 3 else 0) 0 = 3 := by
-  decide
-example : Abstract.sweep 5 [((0 : Nat), 1), (1, 0)] (fun i => if i = 0 then 3 else 0) 1 = 0 := by
-  decide
-example : Abstract.sweep 0 [((0 : Nat), 1), (1, 0)] (fun i => if i = 0 then 3 else 0) 0 = 2 := by
-  decide
-
-
--- Guard simplification agrees on a closed instance.
-example : guardToolCallSimple (25 : UInt64) 1 1 1 10 4 5 10 5 3 4 = true := by decide
-
--- Outcome profile: two orders of a complete schedule give different assignments but the same
--- profile (two agents at `S / n = 1`, one at `1 + 1`), as `countVal_eq` predicts.
 def trio : List String := ["a", "b", "c"]
 def trioState : String → Nat
   | "a" => 4
@@ -8332,48 +12240,213 @@ def trioState : String → Nat
 def trioComplete : List (String × String) :=
   [("a", "b"), ("a", "c"), ("b", "a"), ("b", "c"), ("c", "a"), ("c", "b")]
 
-example : trio.map (sweep 0 trioComplete trioState) = [1, 2, 1] := by decide
-example : trio.map (sweep 0 trioComplete.reverse trioState) = [1, 1, 2] := by decide
-example : countVal trio (sweep 0 trioComplete trioState) 1 =
-    countVal trio (sweep 0 trioComplete.reverse trioState) 1 := by decide
-example : countVal trio (sweep 0 trioComplete trioState) 2 =
-    countVal trio (sweep 0 trioComplete.reverse trioState) 2 := by decide
+-- Two orders of a complete schedule settle in different states with the same profile, two agents at
+-- `4 / 3 = 1` and one at `2`, as `sweep_reaches_profile` predicts.
+theorem outcomes_differ :
+    trio.map (sweep 0 trioComplete trioState) = [1, 2, 1] ∧
+      trio.map (sweep 0 trioComplete.reverse trioState) = [1, 1, 2] := by decide
+theorem outcomes_settled :
+    trio.map (iter (sweep 0 trioComplete) 2 trioState) = [1, 2, 1] ∧
+      trio.map (iter (sweep 0 trioComplete.reverse) 2 trioState) = [1, 1, 2] := by decide
+theorem outcomes_profile :
+    countVal trio (sweep 0 trioComplete trioState) 1 = 2 ∧
+      countVal trio (sweep 0 trioComplete.reverse trioState) 1 = 2 ∧
+      countVal trio (sweep 0 trioComplete trioState) 2 = 1 ∧
+      countVal trio (sweep 0 trioComplete.reverse trioState) 2 = 1 := by decide
 
--- Any order: an adversarial rotation makes 2 productive steps, within the bound 11 / 2.
+-- Moves in any order: going round and round makes 2 productive moves, within the bound `11 / 2`.
 def rotation : Nat → String × String := fun t =>
   if t % 3 = 0 then ("a", "b") else if t % 3 = 1 then ("b", "c") else ("c", "a")
-example : excessPotential trio trioState = 11 := by decide
-example : productiveCount 0 rotation trioState 6 = 2 := by decide
+theorem rotation_productive :
+    excessPotential trio trioState = 11 ∧ productiveCount 0 rotation trioState 6 = 2 := by decide
 
--- Grim trigger with no penalty (`P = 0`): defecting with 2 rounds left is unprofitable
--- (`S = 4 ≤ 2 · B`), defecting in the last round is profitable (`S > P`).
-example : iteratedPayoff (grimDeviation 3 2) 5 4 0 = 24 := by decide
-example : iteratedPayoff (List.replicate 6 (Strategy.Care, Strategy.Care)) 5 4 0 = 30 := by
+/-! ## The game -/
+
+theorem payoff_table :
+    payoff .Care .Care 5 4 3 = 5 ∧ payoff .Care .Defect 5 4 3 = 0 ∧ payoff .Defect .Care 5 4 3 = 6 ∧
+      payoff .Defect .Defect 5 4 3 = 0 := by decide
+theorem payoff_on_pairs :
+    payoff .Defect .Care ((10, 20) : Nat × Nat) (4, 8) (5, 10) = (9, 18) ∧
+      payoff .Care .Care ((10, 20) : Nat × Nat) (4, 8) (5, 10) = (10, 20) := by decide
+
+-- Against grim trigger with no penalty, defecting with 2 rounds left does not pay (`4 ≤ 2 · 5`),
+-- and defecting in the last round does.
+theorem grim_trigger :
+    iteratedPayoff (grimDeviation 3 2) 5 4 0 = 24 ∧
+      iteratedPayoff (List.replicate 6 (Strategy.Care, Strategy.Care)) 5 4 0 = 30 ∧
+      iteratedPayoff (grimDeviation 3 0) 5 4 0 = 24 ∧
+      iteratedPayoff (List.replicate 4 (Strategy.Care, Strategy.Care)) 5 4 0 = 20 := by decide
+
+/-! ## Averages, integers, digits -/
+
+-- Exact averaging at doubled resolution, bystander included: the total 72 becomes 144.
+theorem averaging :
+    pop.map (averageStep F0 0 1) = [52, 52, 40] ∧ sumOver pop (averageStep F0 0 1) = 144 := by
   decide
-example : iteratedPayoff (List.replicate 4 (Strategy.Care, Strategy.Care)) 5 4 0 <
-    iteratedPayoff (grimDeviation 3 0) 5 4 0 := by decide
 
--- Exact averaging at doubled resolution conserves the doubled total (4 ↦ 8).
-example : trio.map (averageStep trioState "a" "b") = [4, 4, 0] := by decide
-
--- Integer states: negative values are fine; the integer total `−2` is conserved.
+-- Integer states: negative values are fine; the total `−2` is conserved.
 def intState : String → Int
   | "a" => -7
   | "b" => 5
   | _   => 0
-example : trio.map (intSweep [("b", "a"), ("b", "c")] intState) = [-1, -1, 0] := by decide
+theorem integer_sweep : trio.map (intSweep [("b", "a"), ("b", "c")] intState) = [-1, -1, 0] ∧
+    intSum trio intState = -2 ∧ intSum trio (intSweep [("b", "a"), ("b", "c")] intState) = -2 := by
+  decide
 
-theorem all_radix_words_roundtrip (R K : Nat) [NeZero R] (w : RadixWord R K) :
-    encodeNat R K (decodeNat R w) = w :=
-  encodeNat_decodeNat R w
+-- The digits of `180 = 2·64 + 3·16 + 1·4 + 0`, least significant first.
+theorem quaternary_digits :
+    [0, 1, 2, 3].map (fun i : Fin 4 => (encodeByteQuat 180 i).val) = [0, 1, 3, 2] ∧
+      decodeByteQuat (encodeByteQuat 180) = 180 := by decide
 
-theorem all_bytes_quat_roundtrip : ∀ b : UInt8, decodeByteQuat (encodeByteQuat b) = b :=
-  byte_quat_roundtrip
+-- The older name still takes the arguments it used to take.
+set_option linter.deprecated false in
+example (P : Population String) (hne : P.agents ≠ []) (sched : List (String × String))
+    (hValid : ValidSchedule P sched) (hC : Complete P.agents sched) (F : String → Nat) :
+    ∃ k ≤ excessPotential P.agents F / 2, ∀ i ∈ P.agents,
+      P.agents.length * iteratedScheduleStep 0 sched k F i < totalMass P F + P.agents.length ∧
+        totalMass P F < P.agents.length * iteratedScheduleStep 0 sched k F i + P.agents.length :=
+  iteratedScheduleStep_reaches_mean P hne 0 sched hValid hC F (fun _ => Nat.zero_le _)
 
-theorem all_quats_byte_roundtrip : ∀ q : QuatByte, encodeByteQuat (decodeByteQuat q) = q :=
-  quat_byte_roundtrip
+-- A round that sends nothing need not be the last: round 0 is quiet and round 1 sends.
+example : [1, 2, 3, 4].map (Commons.busyRounds 0
+    (fun k => if k % 2 = 0 then [((1 : Nat), 0, id)] else [(0, 1, id)])
+    (fun i => if i = 0 then 4 else 0)) = [0, 1, 1, 1] := by decide
+
+-- A limit on copies misses among infinitely many devices too.
+example (R : Timetable.Rule 0) (hR : ∀ s, (R.holders s).length ≤ 1) :
+    ∃ s, s.length = 2 ∧ Timetable.Journey 0 s 7 ∧ ¬R.reaches (7 : Nat) s :=
+  Timetable.limited_copies_miss (l := [0, 1, 2]) (by decide) (by decide) (by decide) R hR
 
 end CosmicCovenant.KernelTests
+
+-- ============================================================================
+-- Module Tests.SandpileTests
+-- ============================================================================
+
+/-!
+# Tests for the sandpile (Part X)
+
+Closed facts on small grids, checked by the kernel with `decide`; only the count of 192 piles is
+computed by running the program with `#eval`. The first half shows that the definitions do what
+their comments say. The second half gives, for hypotheses that may look
+superfluous, a case that fails without them.
+-/
+
+namespace CosmicCovenant.SandpileTests
+
+open CosmicCovenant.Sandpile
+
+/-- The pile on the `N × N` grid with the given rows. -/
+def pile (N : Nat) (rows : List (List Nat)) : Pile := fun r c =>
+  if OnGrid N r c then (rows.getD (r - 1) []).getD (c - 1) 0 else 0
+
+/-- The rows of a pile. -/
+def rows (N : Nat) (z : Pile) : List (List Nat) :=
+  (List.range N).map fun r => (List.range N).map fun c => z (r + 1) (c + 1)
+
+theorem pile_onGrid (N : Nat) (l : List (List Nat)) : AllOnGrid N (pile N l) := fun _ _ h => ifN h
+
+/-! ## The definitions at work -/
+
+-- A topple in the middle, on the edge and in the corner of a 3 × 3 grid.
+example : rows 3 (topple 3 2 2 (pile 3 [[0, 0, 0], [0, 4, 0], [0, 0, 0]])) =
+    [[0, 1, 0], [1, 0, 1], [0, 1, 0]] := by decide
+example : rows 3 (topple 3 1 2 (pile 3 [[0, 4, 0], [0, 0, 0], [0, 0, 0]])) =
+    [[1, 0, 1], [0, 1, 0], [0, 0, 0]] := by decide
+example : rows 3 (topple 3 1 1 (pile 3 [[4, 0, 0], [0, 0, 0], [0, 0, 0]])) =
+    [[0, 1, 0], [1, 0, 0], [0, 0, 0]] := by decide
+
+-- The edge grains: as many as a topple of that cell sends over the edge.
+example : rows 3 (edgeGrains 3) = [[2, 1, 2], [1, 0, 1], [2, 1, 2]] := by decide
+example : rows 1 (edgeGrains 1) = [[4]] := by decide
+
+-- Sixteen grains on the middle cell settle after nine topples, five of them in the middle.
+example : rows 3 (stabilize 3 (pile 3 [[0, 0, 0], [0, 16, 0], [0, 0, 0]])) =
+    [[2, 1, 2], [1, 0, 1], [2, 1, 2]] := by decide
+example : (settlingRun 3 (pile 3 [[0, 0, 0], [0, 16, 0], [0, 0, 0]])).length = 9 ∧
+    countSite (settlingRun 3 (pile 3 [[0, 0, 0], [0, 16, 0], [0, 0, 0]])) 2 2 = 5 := by decide
+
+-- The two bounds on that run: nine topples, against 32 and 32.
+example : potential 3 (pile 3 [[0, 0, 0], [0, 16, 0], [0, 0, 0]]) / 4 = 32 ∧
+    totalGrains 3 (pile 3 [[0, 0, 0], [0, 16, 0], [0, 0, 0]]) * (3 + 1) ^ 2 / 8 = 32 := by decide
+
+-- Recurrent and not recurrent, on the 2 × 2 grid. It is not the number of grains that decides:
+-- the first pile has four grains, the second has six.
+example : IsRecurrent 2 (pile 2 [[2, 1], [1, 0]]) :=
+  (burnTest_iff (pile_onGrid 2 _)).1 (by decide)
+example : ¬ IsRecurrent 2 (pile 2 [[3, 3], [0, 0]]) := fun h =>
+  absurd ((burnTest_iff (pile_onGrid 2 _)).2 h) (by decide)
+
+-- The full pile is recurrent on every grid. The empty pile is not, on the 2 × 2 grid.
+example (N : Nat) : IsRecurrent N (flat N 3) :=
+  (burning_iff_recurrent (flat_onGrid N 3)).1 (full_passes N)
+example : ¬ IsRecurrent 2 (flat 2 0) := fun h =>
+  absurd ((burnTest_iff (flat_onGrid 2 0)).2 h) (by decide)
+
+-- 192 of the 256 stable piles on the 2 × 2 grid pass the burning test.
+/-- info: 192 -/
+#guard_msgs in
+#eval ((List.range 256).filter fun k =>
+  burnTest 2 (pile 2 [[k % 4, k / 4 % 4], [k / 16 % 4, k / 64]])).length
+
+/-! ## Why the hypotheses are there -/
+
+-- `run_eq_of_count` needs legal runs. With three grains on (1, 1) and four on (1, 2), toppling
+-- (1, 2) first is legal and toppling (1, 1) first is not, and the two orders end differently.
+example : rows 2 (runTopples 2 [(1, 2), (1, 1)] (pile 2 [[3, 4], [0, 0]])) = [[0, 1], [1, 1]] := by
+  decide
+example : rows 2 (runTopples 2 [(1, 1), (1, 2)] (pile 2 [[3, 4], [0, 0]])) = [[1, 1], [1, 1]] := by
+  decide
+
+-- `least_action_forced` counts in integers: a cell with three grains that topples owes one.
+example : forceRun 2 [(1, 2)] (fun r c => (pile 2 [[4, 3], [0, 0]] r c : Int)) 1 2 = -1 := by decide
+
+-- `cell_le_start` compares a cell with the whole pile. A limit on every single cell would not
+-- last: here each cell starts below `2 ^ 62 - 1`, and one legal topple brings a cell to it.
+def nearLimit : Pile := pile 2 [[2 ^ 62 - 2, 4], [0, 0]]
+example : (rows 2 nearLimit).all (fun row => row.all fun x => decide (x < 2 ^ 62 - 1)) = true := by
+  decide
+example : 4 ≤ nearLimit 1 2 ∧ topple 2 1 2 nearLimit 1 1 = 2 ^ 62 - 1 := by decide
+
+-- `passes_of_le` needs a stable pile. On one cell three grains pass the test and four do not.
+example : burnTest 1 (pile 1 [[3]]) = true ∧ burnTest 1 (pile 1 [[4]]) = false := by decide
+
+-- `stabilize_add` needs the added grains on the grid. A grain off the grid, at (5, 5), stays if
+-- it is added after the last topple and is gone if it is added before.
+example : stabilize 1 (stabilize 1 (pile 1 [[4]]) + grain 5 5) 5 5 = 1 ∧
+    stabilize 1 (pile 1 [[4]] + grain 5 5) 5 5 = 0 := by decide
+
+/-! ## Graphs
+
+The grid is a graph in the sense of `SandpileGraph.lean`. So is a ring of three sites, where each
+site needs two chips to fire; one goes to the next site and one is gone. -/
+
+def gridGraph (N : Nat) : Graph.ChipFiring (Nat × Nat) where
+  need := fun _ => 4
+  give := fun v x => if OnGrid N x.1 x.2 ∧ Next v.1 v.2 x.1 x.2 then 1 else 0
+
+-- The sixteen grains from above, once more, as chips on that graph.
+example : (allSites 3).map (Graph.run (gridGraph 3)
+      (settlingRun 3 (pile 3 [[0, 0, 0], [0, 16, 0], [0, 0, 0]]))
+      (fun v => if v = (2, 2) then 16 else 0)) = [2, 1, 2, 1, 0, 1, 2, 1, 2] := by decide
+
+def ring : Graph.ChipFiring (Fin 3) where
+  need := fun _ => 2
+  give := fun v x => if x = v + 1 then 1 else 0
+
+/-- Three chips on site 0 and three on site 1. -/
+def chips : Fin 3 → Int := fun v => if v = 2 then 0 else 3
+
+-- Two legal runs that start at different sites settle these chips the same way: sites 0, 1 and 2
+-- fire twice, twice and once, and one chip is left, on site 1.
+example : Graph.Legal ring [0, 1, 1, 2, 0] chips :=
+  ⟨by decide, by decide, by decide, by decide, by decide, True.intro⟩
+example : Graph.Legal ring [1, 0, 1, 2, 0] chips :=
+  ⟨by decide, by decide, by decide, by decide, by decide, True.intro⟩
+example : [0, 1, 2].map (Graph.run ring [0, 1, 1, 2, 0] chips) = [0, 1, 0] ∧
+    [0, 1, 2].map (Graph.run ring [1, 0, 1, 2, 0] chips) = [0, 1, 0] := by decide
+
+end CosmicCovenant.SandpileTests
 
 -- ============================================================================
 -- Module Tests.ReportNumerals
@@ -8382,79 +12455,55 @@ end CosmicCovenant.KernelTests
 -- GENERATED by report/gen_lean.py from report/spec.py — do not edit by hand.
 
 
-/-! Every decimal and binary numeral printed in the report denotes the value it claims. -/
+/-!
+# Binary numerals of the companion report
 
-open CosmicCovenant
+Every binary numeral that `report/spec.py` prints with its helper `B` denotes the number it
+stands for. Decimal numerals and numbers typed straight into the text of the report are not
+checked here.
+-/
 
-example : Numerals.ofDigits 10 [2, 1, 4, 4] = 2144 := by decide
-example : Numerals.ofDigits 2 [1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0] = 2144 := by decide
-example : Numerals.ofDigits 10 [4, 0, 9, 6] = 4096 := by decide
-example : Numerals.ofDigits 10 [1, 4, 4] = 144 := by decide
-example : Numerals.ofDigits 2 [0, 1, 1, 0, 0, 0, 0, 0] = 96 := by decide
-example : Numerals.ofDigits 10 [2, 6] = 26 := by decide
-example : Numerals.ofDigits 10 [5, 2] = 52 := by decide
-example : Numerals.ofDigits 2 [1, 1, 0, 1, 0] = 26 := by decide
-example : Numerals.ofDigits 2 [1, 1, 0, 1, 0, 0] = 52 := by decide
-example : Numerals.ofDigits 10 [4, 0] = 40 := by decide
-example : Numerals.ofDigits 10 [1, 2] = 12 := by decide
-example : Numerals.ofDigits 10 [2, 8] = 28 := by decide
-example : Numerals.ofDigits 2 [1, 0, 1, 0, 0, 0] = 40 := by decide
-example : Numerals.ofDigits 2 [0, 0, 1, 1, 0, 0] = 12 := by decide
-example : Numerals.ofDigits 2 [0, 1, 1, 1, 0, 0] = 28 := by decide
-example : Numerals.ofDigits 10 [1, 4] = 14 := by decide
-example : Numerals.ofDigits 2 [0, 0, 1, 1, 1, 0] = 14 := by decide
-example : Numerals.ofDigits 10 [1, 0] = 10 := by decide
-example : Numerals.ofDigits 10 [3, 0] = 30 := by decide
-example : Numerals.ofDigits 2 [0, 1, 1, 1, 1, 0] = 30 := by decide
-example : Numerals.ofDigits 10 [7, 2] = 72 := by decide
-example : Numerals.ofDigits 2 [0, 0, 0, 0, 1, 1, 0, 0] = 12 := by decide
-example : Numerals.ofDigits 2 [0, 0, 1, 0, 1, 0, 0, 0] = 40 := by decide
-example : Numerals.ofDigits 2 [1, 1, 1, 0, 0, 1, 0, 0] = 228 := by decide
-example : Numerals.ofDigits 2 [1, 1, 1, 0, 0] = 28 := by decide
-example : Numerals.ofDigits 2 [0, 1, 1, 1, 0] = 14 := by decide
-example : Numerals.ofDigits 2 [0, 0, 0, 1, 1, 1, 0, 0] = 28 := by decide
-example : Numerals.ofDigits 2 [0, 0, 0, 0, 1, 1, 1, 0] = 14 := by decide
-example : Numerals.ofDigits 2 [0, 0, 0, 0, 0, 0, 0, 0] = 0 := by decide
-example : Numerals.ofDigits 10 [1] = 1 := by decide
-example : Numerals.ofDigits 10 [4] = 4 := by decide
-example : Numerals.ofDigits 2 [0, 0, 0, 1, 1, 0, 1, 0] = 26 := by decide
-example : Numerals.ofDigits 10 [2, 5, 0] = 250 := by decide
-example : Numerals.ofDigits 10 [2, 4, 0] = 240 := by decide
-example : Numerals.ofDigits 10 [5] = 5 := by decide
-example : Numerals.ofDigits 2 [1, 1, 1, 1, 0, 0, 0, 0] = 240 := by decide
-example : Numerals.ofDigits 2 [0, 0, 0, 0, 0, 1, 0, 1] = 5 := by decide
-example : Numerals.ofDigits 2 [1, 1, 1, 1, 0, 1, 0, 1] = 245 := by decide
-example : Numerals.ofDigits 10 [2, 0, 0] = 200 := by decide
-example : Numerals.ofDigits 10 [1, 0, 0] = 100 := by decide
-example : Numerals.ofDigits 10 [3, 0, 0] = 300 := by decide
-example : Numerals.ofDigits 2 [1, 1, 0, 0, 1, 0, 0, 0] = 200 := by decide
-example : Numerals.ofDigits 2 [0, 1, 1, 0, 0, 1, 0, 0] = 100 := by decide
-example : Numerals.ofDigits 2 [0, 0, 1, 0, 1, 1, 0, 0] = 44 := by decide
-example : Numerals.ofDigits 10 [2, 5, 5] = 255 := by decide
-example : Numerals.ofDigits 10 [1, 5, 5] = 155 := by decide
-example : Numerals.ofDigits 10 [1, 7, 0] = 170 := by decide
-example : Numerals.ofDigits 10 [1, 3, 0] = 130 := by decide
-example : Numerals.ofDigits 10 [5, 0, 0, 0, 0] = 50000 := by decide
-example : Numerals.ofDigits 2 [0, 1, 0, 1, 0, 0, 0, 0] = 80 := by decide
-example : Numerals.ofDigits 10 [2, 0, 0, 0, 0, 0] = 200000 := by decide
-example : Numerals.ofDigits 10 [4, 0, 0] = 400 := by decide
-example : Numerals.ofDigits 2 [0, 1, 0, 0, 0, 0, 0, 0] = 64 := by decide
-example : Numerals.ofDigits 10 [2, 2, 5] = 225 := by decide
-example : Numerals.ofDigits 10 [1, 3, 3] = 133 := by decide
-example : Numerals.ofDigits 10 [1, 3, 2] = 132 := by decide
-example : Numerals.ofDigits 10 [4, 9, 0] = 490 := by decide
-example : Numerals.ofDigits 2 [1, 1, 1, 0, 1, 0, 1, 0] = 234 := by decide
-example : Numerals.ofDigits 10 [2, 0] = 20 := by decide
-example : Numerals.ofDigits 2 [0, 0, 0, 1, 0, 1, 0, 0] = 20 := by decide
-example : Numerals.ofDigits 10 [1, 7, 5, 2] = 1752 := by decide
-example : Numerals.ofDigits 10 [4, 1, 6] = 416 := by decide
-example : Numerals.ofDigits 10 [2, 4] = 24 := by decide
-example : Numerals.ofDigits 2 [0, 1, 0, 0, 1, 0, 0, 0] = 72 := by decide
-example : Numerals.ofDigits 2 [1, 1, 0, 1, 1, 0, 1, 1, 0, 0, 0] = 1752 := by decide
-example : Numerals.ofDigits 10 [1, 1] = 11 := by decide
-example : Numerals.ofDigits 2 [1, 0, 1, 1] = 11 := by decide
-example : Numerals.ofDigits 2 [0, 0, 0, 0, 0, 1, 1, 1] = 7 := by decide
-example : Numerals.ofDigits 2 [1, 1, 0, 0, 0] = 24 := by decide
-example : Numerals.ofDigits 2 [1, 1, 1, 1, 0] = 30 := by decide
-example : Numerals.ofDigits 10 [1, 8, 0] = 180 := by decide
-example : Numerals.ofDigits 2 [1, 0, 1, 1, 0, 1, 0, 0] = 180 := by decide
+namespace CosmicCovenant.ReportNumerals
+
+/-- The bits as printed, most significant first, and the number they stand for. -/
+def numerals : List (List Nat × Nat) :=
+  [([1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0], 2144),
+   ([0, 1, 1, 0, 0, 0, 0, 0], 96),
+   ([1, 1, 0, 1, 0], 26),
+   ([1, 1, 0, 1, 0, 0], 52),
+   ([1, 0, 1, 0, 0, 0], 40),
+   ([0, 0, 1, 1, 0, 0], 12),
+   ([0, 1, 1, 1, 0, 0], 28),
+   ([0, 0, 1, 1, 1, 0], 14),
+   ([0, 1, 1, 1, 1, 0], 30),
+   ([0, 0, 0, 0, 1, 1, 0, 0], 12),
+   ([0, 0, 1, 0, 1, 0, 0, 0], 40),
+   ([1, 1, 1, 0, 0, 1, 0, 0], 228),
+   ([1, 1, 1, 0, 0], 28),
+   ([0, 1, 1, 1, 0], 14),
+   ([1, 0, 1, 0, 0], 20),
+   ([0, 0, 0, 1, 1, 1, 0, 0], 28),
+   ([0, 0, 0, 0, 1, 1, 1, 0], 14),
+   ([0, 0, 0, 0, 0, 0, 0, 0], 0),
+   ([0, 0, 0, 1, 1, 0, 1, 0], 26),
+   ([1, 1, 1, 1, 0, 0, 0, 0], 240),
+   ([0, 0, 0, 0, 0, 1, 0, 1], 5),
+   ([1, 1, 1, 1, 0, 1, 0, 1], 245),
+   ([1, 1, 0, 0, 1, 0, 0, 0], 200),
+   ([0, 1, 1, 0, 0, 1, 0, 0], 100),
+   ([0, 0, 1, 0, 1, 1, 0, 0], 44),
+   ([0, 1, 0, 1, 0, 0, 0, 0], 80),
+   ([1, 0, 1, 0, 0, 0, 0, 0], 160),
+   ([1, 1, 1, 0, 1, 0, 1, 0], 234),
+   ([0, 0, 0, 1, 0, 1, 0, 0], 20),
+   ([0, 1, 0, 0, 1, 0, 0, 0], 72),
+   ([1, 1, 0, 1, 1, 0, 1, 1, 0, 0, 0], 1752),
+   ([1, 0, 1, 1], 11),
+   ([0, 0, 0, 0, 0, 1, 1, 1], 7),
+   ([1, 1, 0, 0, 0], 24),
+   ([1, 1, 1, 1, 0], 30),
+   ([1, 0, 1, 1, 0, 1, 0, 0], 180)]
+
+theorem numerals_denote : ∀ p ∈ numerals, Numerals.ofDigits 2 p.1 = p.2 := by decide
+
+end CosmicCovenant.ReportNumerals

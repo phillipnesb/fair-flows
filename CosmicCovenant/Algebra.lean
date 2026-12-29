@@ -1,8 +1,9 @@
 /-!
 # Ordered commutative monoids and permutation-invariant sums
 
-Commutative monoids with a compatible preorder, truncated subtraction, componentwise
-products, and the finite sum `foldSum`, which is invariant under list permutation.
+Commutative monoids with a compatible preorder; partially ordered ones with truncated
+subtraction; componentwise products; and the finite sum `foldSum`, which does not depend on the
+order of its terms.
 -/
 
 universe u v
@@ -37,12 +38,25 @@ class OrderedCommMonoid (α : Type u) extends Add α, Zero α, LE α where
   le_trans        : ∀ {a b c : α}, a ≤ b → b ≤ c → a ≤ c
   add_le_add_left : ∀ {a b : α} (c : α), a ≤ b → c + a ≤ c + b
 
-/-- Ordered commutative monoid with truncated subtraction and strict order. -/
+/-- Ordered commutative monoid with truncated subtraction: the order is a partial order with
+    least element `0`, and `a - b` is the least `c` with `a ≤ c + b`. `a < b` means `a ≤ b` and
+    not `b ≤ a`. -/
 class OrderedTruncMonoid (α : Type u) extends OrderedCommMonoid α, Sub α, LT α where
-  zero_le           : ∀ a : α, 0 ≤ a
-  sub_eq_zero_of_le : ∀ {a b : α}, a ≤ b → a - b = 0
-  sub_le_self_of_le : ∀ {b s p : α}, s ≤ p → (b + s) - p ≤ b
-  lt_iff_le_not_le  : ∀ a b : α, a < b ↔ (a ≤ b ∧ ¬(b ≤ a))
+  le_antisymm      : ∀ {a b : α}, a ≤ b → b ≤ a → a = b
+  zero_le          : ∀ a : α, 0 ≤ a
+  sub_le_iff       : ∀ {a b c : α}, a - b ≤ c ↔ a ≤ c + b
+  lt_iff_le_not_le : ∀ a b : α, a < b ↔ (a ≤ b ∧ ¬(b ≤ a))
+
+theorem OrderedTruncMonoid.sub_eq_zero_of_le {α : Type u} [OrderedTruncMonoid α] {a b : α}
+    (h : a ≤ b) : a - b = 0 := by
+  apply OrderedTruncMonoid.le_antisymm _ (OrderedTruncMonoid.zero_le _)
+  apply OrderedTruncMonoid.sub_le_iff.2
+  rw [OrderedCommMonoid.zero_add]
+  exact h
+
+theorem OrderedTruncMonoid.sub_le_self_of_le {α : Type u} [OrderedTruncMonoid α] {b s p : α}
+    (h : s ≤ p) : (b + s) - p ≤ b :=
+  OrderedTruncMonoid.sub_le_iff.2 (OrderedCommMonoid.add_le_add_left b h)
 
 instance : OrderedCommMonoid Nat where
   add_assoc         := Nat.add_assoc
@@ -54,10 +68,10 @@ instance : OrderedCommMonoid Nat where
   add_le_add_left c := fun h => Nat.add_le_add_left h c
 
 instance : OrderedTruncMonoid Nat where
-  zero_le           := Nat.zero_le
-  sub_eq_zero_of_le := Nat.sub_eq_zero_of_le
-  sub_le_self_of_le := fun _ => by omega
-  lt_iff_le_not_le  := fun a _ =>
+  le_antisymm      := Nat.le_antisymm
+  zero_le          := Nat.zero_le
+  sub_le_iff       := Nat.sub_le_iff_le_add
+  lt_iff_le_not_le := fun a _ =>
     ⟨fun h => ⟨Nat.le_of_lt h, fun h' => Nat.not_lt.mpr h' h⟩,
       fun h => Nat.lt_of_le_of_ne h.1 (fun e => h.2 (by subst e; exact Nat.le_refl a))⟩
 
@@ -84,11 +98,13 @@ instance {α : Type u} {β : Type v} [OrderedTruncMonoid α] [OrderedTruncMonoid
     OrderedTruncMonoid (α × β) where
   sub a b              := (a.1 - b.1, a.2 - b.2)
   lt a b               := (a.1 ≤ b.1 ∧ a.2 ≤ b.2) ∧ ¬(b.1 ≤ a.1 ∧ b.2 ≤ a.2)
+  le_antisymm h h'     := Prod.ext (OrderedTruncMonoid.le_antisymm h.1 h'.1)
+                                   (OrderedTruncMonoid.le_antisymm h.2 h'.2)
   zero_le _            := ⟨OrderedTruncMonoid.zero_le _, OrderedTruncMonoid.zero_le _⟩
-  sub_eq_zero_of_le h  := Prod.ext (OrderedTruncMonoid.sub_eq_zero_of_le h.1)
-                                   (OrderedTruncMonoid.sub_eq_zero_of_le h.2)
-  sub_le_self_of_le h  := ⟨OrderedTruncMonoid.sub_le_self_of_le h.1,
-                           OrderedTruncMonoid.sub_le_self_of_le h.2⟩
+  sub_le_iff           := ⟨fun h => ⟨OrderedTruncMonoid.sub_le_iff.1 h.1,
+                                     OrderedTruncMonoid.sub_le_iff.1 h.2⟩,
+                           fun h => ⟨OrderedTruncMonoid.sub_le_iff.2 h.1,
+                                     OrderedTruncMonoid.sub_le_iff.2 h.2⟩⟩
   lt_iff_le_not_le _ _ := Iff.rfl
 
 section Lemmas

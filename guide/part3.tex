@@ -1,135 +1,122 @@
 % =================================================================================================
-\section{Part 4: the simulations}\label{sec:sims}
-\markboth{7\quad Part 4: simulations}{}
-Proofs say what \emph{must} happen; simulations show what \emph{does} happen. The primer's simulations
-were built so that the two can be compared directly.
+\section{The simulations}\label{sec:sims}
+\markboth{7\quad The simulations}{}
+Proofs say what \emph{must} happen; simulations show what \emph{does} happen from the starts that were
+tried. The primer sets the two side by side.
 
 \subsection{How they were designed}
 \begin{itemize}[leftmargin=1.2em,itemsep=1pt]
-\item \textbf{Exact integers.} Python integers never overflow and never round, so any discrepancy with a
-  theorem is a real discrepancy, not numerical noise.
-\item \textbf{The same rule as the proofs.} The simulator's move function is checked against a reference
-  implementation, which is itself cross-checked against Lean on 27 kernel-proved examples.
-\item \textbf{Assertions on every run.} Each run checks F1--F5 after settling, and the program fails if
-  any run violates one, so a bug cannot hide in an average.
-\item \textbf{A fixed seed.} Anyone rerunning \texttt{sim/simulate.py} gets the same numbers, which makes
-  every figure in the primer reproducible.
+\item \textbf{Exact integers.} Python integers never overflow and never round, so a result that
+  disagrees with a theorem cannot be blamed on rounding.
+\item \textbf{The same rule as the proofs.} On 20,000 random cases the simulator's move agrees with a copy
+  of the Lean definitions in Python, made by hand. Some values of that copy are proved in Lean as examples.
+\item \textbf{Checks on every run.} Each of the 300 runs that sweep one list until nothing moves is checked at its end against
+  F1, F2, F5 and the first bounds in F3 and F4. Each of the 80 runs in another order, on complete
+  networks, is checked against F4. A violation stops the program. F6 to F9 are not checked on runs.
+\item \textbf{A fixed seed.} Anyone rerunning \texttt{sim/simulate.py} gets the same numbers
+  (one comparison also depends on the version of NumPy).
 \item \textbf{Several network shapes.} Complete, star, grid, ring and random graphs span diameters from 1
-  to 32, which is what F5 and the speed results depend on.
+  to 32, which is what F5 depends on.
 \end{itemize}
 
 \subsection{What the results mean}
-\textbf{Bounds versus behaviour.} F4 is loose in practice (under 1\% used in random order); F3 and F5
-are nearly tight. This pattern is typical: worst-case guarantees that hold for adversarial orders must
-be generous, while identities and structural bounds can be sharp.
+\textbf{Bounds and behaviour.} F4 is far from what happened (under 1\% used in random order), F3 was
+nearly used up because the amounts were large, and most runs on rings and grids stopped below the ceiling of F5.
 
-\textbf{Shape beats size.} In the primer's first chart, a once-shuffled complete graph settled in a single
-sweep from 64 agents upward, while a ring of 128 needed about 450 sweeps. Rings are slow because
-information must crawl around them: an imbalance at one point needs many sweeps to reach the far side.
-The relevant quantity in the real-valued theory is the network's \emph{spectral gap}; a ring's gap
-shrinks like $1/n^2$.
+\textbf{Shape, and what you count.} With 128 accounts and a shuffled list, a ring needed about 445 sweeps
+and a complete network 1. But a sweep looks at 256 pairs on the ring and at 16,256 on the complete
+network. Counted in pairs, that is about 114,000 against 16,300. A ring is slow because an imbalance at one point has to
+travel around it. For exact averaging of real numbers, speed is governed by the network's \emph{spectral
+gap}, and a ring's gap shrinks like $1/n^2$.
 
 \begin{pitfall}
-Simulations sample. The primer reports maxima over 20 starts per configuration, which describe typical
-behaviour, not worst cases. Never quote a simulated maximum as a guarantee; that is what the proofs are
-for.
+The runs show random starts, not the worst ones, with at most 128 accounts and with everyone at or above
+the floor. The largest value seen in 20 runs is not a guarantee.
 \end{pitfall}
 
 \begin{tryit}
 \ex Why is ``0 violations'' expected, and what would a violation have told you?
 
-\ex The floating-point test found a relative drift of $4.2\times10^{-8}$ in float32 and none of
-consequence in float64. Explain why averaging in float64 loses almost nothing, and describe a workload
-where floating point would drift much more.
+\ex In the floating-point test the total had drifted by a relative $4.2\times10^{-8}$ at the end in float32, and by far less
+in float64. Explain why averaging in float64 loses almost nothing, and describe a computation in which
+floating point would drift much more.
 \end{tryit}
 
 % =================================================================================================
-\section{Part 5: speculative technologies}\label{sec:tech}
-\markboth{8\quad Part 5: speculative technologies}{}
-The primer is careful here, and you should be too. A theorem about an idealized transfer rule
-guarantees the \emph{arithmetic and safety bounds} of any system that implements the rule. It says
-nothing about whether the system is useful, efficient or politically acceptable.
+\section{Ideas for uses}\label{sec:tech}
+\markboth{8\quad Ideas for uses}{}
+A theorem about a transfer rule gives arithmetic bounds for any system that follows the rule. It says
+nothing about whether the system is useful, efficient or acceptable to the people in it.
 
-A good way to read each application is to ask four questions:
+Four questions to ask of each idea in the primer's table:
 \begin{enumerate}[leftmargin=1.4em,itemsep=1pt]
-\item \textbf{Is the quantity really conserved?} Batteries lose energy in transfer; the theorems assume
-  lossless moves. A lossy version needs new proofs (F2 would become an inequality).
-\item \textbf{Are moves really atomic and pairwise?} The theorems cover one transfer at a time between two
-  parties. Simultaneous transfers touching the same agent are not covered.
-\item \textbf{Who could cheat?} The game results cover one tempting deviation, not coalitions, false
-  reports or Sybil attacks.
-\item \textbf{What does the floor mean?} A reserve in a grid, a minimum balance in an insurance pool,
-  life support in a habitat. The floor guarantee is only as good as the choice of $c$.
+\item \textbf{Is the quantity really conserved?} Batteries lose energy in transfer, and most of the
+  formulas assume that nothing is lost. Some things survive losses: the bound on all that is sent
+  (\lean{lossySent\_le\_above}), and that at most so many rounds
+  ever send anything (\lean{busyRounds\_le\_above}), perhaps with much of the total gone.
+\item \textbf{Do the moves happen one at a time?} Moves that share no agent may happen at once
+  (\lean{sweep\_eq\_allAtOnce}). Simultaneous moves that touch the same agent are not covered.
+\item \textbf{Who could cheat?} The game compares payoffs in a table. It knows nothing of false reports,
+  of groups that act together, or of one person with many accounts.
+\item \textbf{What does the floor mean?} The promise is only as good as the choice of $c$, and it is made to
+  those who start at or above it.
 \end{enumerate}
 
-\begin{why}
-The value of the speculative section is not that the applications will work, but that each one comes
-with a precise list of what has already been proved and what has not. That list is a research agenda.
-\end{why}
-
-\subsection*{A closer look at one application}
-Consider lunar or orbital habitats sharing water over intermittent links. The any-order theorems mean
-that correctness does not depend on when links come up: every transfer that does happen keeps totals
-exact and floors intact, and the total number of productive transfers is bounded by $\lfloor E_0/2
-\rfloor$. F5 says the final inequality is at most the number of hops across the link network. F9 gives
-each habitat a cheap way to check the shared ledger. What remains open is concurrency: if two links to
-the same habitat transfer at once, the proofs no longer apply as written (Section~\ref{sec:conj},
-item~3).
+\subsection*{A closer look at one idea}
+Take equal jobs spread over machines, where a machine may hand jobs to its neighbours. F1 says that no job
+is lost or done twice, as long as a hand-over is one step that cannot fail halfway. F4 bounds the number of hand-overs.
+F5 says how uneven the final queues can be, given how the machines are linked. What the formulas do not
+cover: jobs of unequal size, jobs that arrive or finish meanwhile, two machines giving to a third at the same moment, and
+machines that act on old news about their neighbours' queues. Each of these is common in practice.
 
 \begin{tryit}
-\ex Pick one application from the primer's table. Write down which formulas it inherits, one assumption
-it violates, and what theorem would need to be proved to repair it.
+\ex Pick another idea from the primer's table. Write down which formulas it could use, one assumption it
+violates, and what would have to be proved to repair it.
 \end{tryit}
 
 % =================================================================================================
-\section{Part 6: conjectures and open problems}\label{sec:conj}
-\markboth{9\quad Part 6: conjectures}{}
-These are real research problems, of the size of a strong undergraduate thesis. For each, here is a
-plausible line of attack.
-
+\section{Open questions}\label{sec:conj}
+\markboth{9\quad Open questions}{}
+The primer lists three questions that are open to us. Somebody in the field may know the answers.
 \begin{enumerate}[leftmargin=1.4em,itemsep=4pt]
-\item \textbf{Topology speed law.} Relate the number of sweeps to the network's spectral gap, as in the
-  real-valued theory, while handling integer rounding. A first step: show that on a complete graph with
-  a random order, one sweep leaves the maximum gap small with high probability.
-\item \textbf{Tightness of the diameter law.} Construct, for every connected two-way schedule graph, a
-  balanced state with spread $\diam(G)$. Hint: label each agent with its distance from one end of a
-  longest shortest path and add a constant (Figure~\ref{fig:staircase} is the path case). Check that
-  this state is balanced, and that some start actually reaches it.
-\item \textbf{Parallel rounds.} Show that guarded moves on disjoint pairs commute, so a round of
-  simultaneous moves on a matching equals any sequential order of the same moves. Then every formula
-  F1--F9 transfers to parallel rounds. This is likely a short Lean proof.
-\item \textbf{Volume versus moves.} By Cauchy--Schwarz, $\sum t \le \sqrt{m \sum t^2} \le \sqrt{m E_0/2}$
-  for $m$ productive moves. Formalise it, and test how tight it is.
-\item \textbf{Continuum limit.} Shrink the unit of exchange and rescale time; show that sweeps converge
-  to heat flow on the graph, $\dot f = -L f$, with $L$ the graph Laplacian. The dissipation law F2 should
-  converge to the energy identity $\frac{d}{dt} \|f\|^2 = -2 f^{\top} L f$.
+\item \textbf{Speed and shape.} Bound the number of sweeps by the network's spectral gap, as in the
+  theory for real amounts, with whole-number rounding.
+\item \textbf{One sweep.} On a complete network with a shuffled list, is one sweep enough with
+  high probability when $n$ is large and the range of amounts is fixed?
+\item \textbf{Old news.} What remains true when givers act on amounts that are out of date, or when moves that share an
+  agent overlap?
 \end{enumerate}
 
+\textbf{Answered since the first version of this guide.} It listed three more, and all three are now proved in the library.
+The gap in F5 is attained on every network (\lean{diameter\_law\_tight}). Moves on pairs that share no agent may
+happen at once (\lean{sweep\_eq\_allAtOnce}). And $2(\sum t)^2 \le m E_0$ in any order
+(\lean{two\_runVolume\_sq\_le}), with equality, when anything moved, exactly when all these moves carried the
+same amount, each left its two agents equal, and everyone is equal at the end
+(\lean{two\_runVolume\_sq\_eq\_iff}). None of this is a surprise in the field.
+
 \begin{context}
-Integer diffusion has a rich relative in \emph{chip-firing} (Bj\"orner, Lov\'asz and Shor, 1991), where
-a vertex with enough chips sends one to each neighbour. Chip-firing has deep links to graph Laplacians
-and algebraic combinatorics; comparing its theory with this rule is a good way into problems 1 and 5.
-The algebraic connectivity of a graph, the second-smallest Laplacian eigenvalue, is due to M. Fiedler
-(1973).
+A relative is \emph{chip-firing} (Bj\"orner, Lov\'asz and Shor 1991), where a vertex with
+enough chips sends one to each neighbour. The abelian sandpile is chip-firing on a grid whose edge lets
+grains fall off. Part X of the library treats it, and no theorem connects it with the sharing rule.
 \end{context}
 
 % =================================================================================================
-\section{Part 7: validation and limits}\label{sec:valid}
-\markboth{10\quad Part 7: validation}{}
-The primer's validation table compresses several different kinds of evidence. Knowing what each one
-does and does not establish is a transferable skill.
+\section{What each check shows}\label{sec:valid}
+\markboth{10\quad What each check shows}{}
+Several kinds of evidence stand behind the primer. Each shows one thing and leaves another open.
 
 \begin{center}\small
 \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.3cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
 \toprule
-Evidence & What it establishes & What it does not\\
+Evidence & What it shows & What it leaves open\\
 \midrule
-Lean proof & The statement holds for all inputs, given the definitions & That the definitions model the real system\\
-Axiom audit & No proof uses \lean{Classical.choice} or \lean{sorry} & Anything about the definitions\\
-\texttt{lean4checker} replay & An independent re-check of every proof term & Bugs shared by both checkers (unlikely)\\
-CBMC model checking & The C code equals the specification for all 64-bit inputs & Behaviour of the compiler or hardware\\
-Differential testing & The compiled C agrees with Lean on 10.4 million cases & Cases not sampled (CBMC covers those)\\
-Simulation & Typical behaviour and tightness of bounds & Worst cases\\
+Lean proof & The statement holds in every case that meets its hypotheses & Whether the definitions describe the real system\\
+Axiom audit & No proof uses \lean{Classical.choice} or \lean{sorry} & Whether the statements say what we mean\\
+\texttt{lean4checker} & Lean's own kernel accepts every declaration a second time, so none slipped in unchecked & A bug in that kernel: it is the same one\\
+Other checkers & Programs such as lean4lean and nanoda, not by the makers of Lean, accept the public theorems too & Whether the statements say what we mean\\
+CBMC & For all 64-bit inputs the C code returns what a copy of the definitions in C returns & Whether that copy, made by hand, is faithful; the compiler; the hardware\\
+Tests of the C code & The compiled C agrees with the Lean definitions on 10.4 million cases & All other cases\\
+Simulation & How typical runs compare with the bounds & Worst cases\\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -137,33 +124,30 @@ Simulation & Typical behaviour and tightness of bounds & Worst cases\\
 \subsection*{Why exclude \texttt{Classical.choice}?}
 Lean's standard axioms are propositional extensionality (\lean{propext}), quotient soundness
 (\lean{Quot.sound}) and the axiom of choice (\lean{Classical.choice}), from which the law of excluded
-middle follows. The library forbids the last. Every proof is then \emph{constructive}: it computes. This
-is why the library can check concrete instances by evaluation (\lean{decide}) and why its definitions
-can be compiled and run. The audit runs at build time, so a careless tactic that quietly uses
-excluded middle breaks the build; this happened several times while Part III was being built, and each
-proof was rewritten constructively.
+middle follows. The library forbids the last, so its
+proofs avoid excluded middle for statements that cannot be decided. This is stricter than most Lean
+libraries, and a matter of taste: definitions can be run, and single cases decided, in libraries that do
+use \lean{Classical.choice}. The audit runs when the library is built from scratch, and a proof that uses
+a forbidden axiom stops the build.
 
 \begin{pitfall}
-``Verified'' always means ``verified relative to a specification''. The deepest remaining risk is not a
-wrong proof but a right proof of the wrong statement. That is why the primer states each formula in
-plain mathematics next to its Lean name: so that a human can check the statement means what is claimed.
+``Verified'' always means ``verified relative to a specification''. The larger remaining risk is not a
+wrong proof but a right proof of the wrong statement. The primer gives the names of the theorems behind each
+formula, so that a reader can compare the two. No expert has done so yet.
 \end{pitfall}
 
 % =================================================================================================
-\section{Appendix: reproducing the results, and where to go next}\label{sec:appendix}
+\section{Appendix: repeating the work, and where to go next}\label{sec:appendix}
 \markboth{11\quad Where to go next}{}
-The primer's appendix lists commands; all you need is Lean~4 and Python with NumPy. Three projects make
-good next steps, in increasing order of difficulty:
+The commands are at the end of section 7 of the primer. You need Lean~4 for the proofs and Python for the
+simulations. Three projects, from easy to hard:
 \begin{enumerate}[leftmargin=1.4em,itemsep=1pt]
-\item Rerun the simulations with a different seed and a new network shape (a hypercube, say), and check
-  F5's tightness for it.
-\item Prove conjecture~3 (parallel rounds) in Lean. Start from \lean{guardedShift\_other} and show that
-  shifts on disjoint pairs commute.
-\item Add line losses: a transfer of $t$ delivers only $t - \ell(t)$. Work out which of F1--F9 survive,
-  and in what weakened form.
+\item Rerun the simulations with a different seed and with another network (a hypercube, say), and compare
+  the final gaps with its diameter.
+\item Rerun them with amounts of a few units, and see how much of F3 is used.
+\item Let some agents start below the floor. Find out by experiment which of the bounds still hold, and then look for the
+  hypotheses in the Lean statements.
 \end{enumerate}
-To learn Lean, the free book \emph{Theorem Proving in Lean 4} and the Lean community's documentation are
-the standard starting points.
 
 % =================================================================================================
 \clearpage
@@ -178,11 +162,11 @@ the standard starting points.
   differ, $Q > S^2/n \ge \lfloor S^2/n\rfloor$, so $E > 0$; if they are equal, $S^2/n = Q$ is an integer
   and $E = 0$. The state $(1, 0)$ has $Q = 1$, $\lfloor 1/2\rfloor = 0$, so $E = 1$.
 \item[4.1] Order $[(0,1),(1,2)]$: $(9,0,0) \to (5,4,0) \to (5,2,2)$. Order $[(1,2),(0,1)]$: the first move
-  does nothing, then $(5,4,0)$. Both keep the total 9 and the floor; they differ in who holds what and in
+  does nothing, then $(5,4,0)$. Both keep the total 9; they differ in who holds what and in
   the potential ($Q = 33$ versus $41$). Neither is settled after one sweep.
 \item[4.2] $t \le \hg(x, y) \le (x - y)/2$, so $2t \le x - y$, that is, $x - t \ge y + t$.
 \item[4.3] Moving $\lceil (x - y)/2\rceil$ from the larger to the smaller on a two-way schedule turns
-  $(1, 0)$ into $(0, 1)$ and back again forever. The dead zone (no move when $x - y \le 1$) stops this.
+  $(1, 0)$ into $(0, 1)$ and back again forever. Rounding down moves nothing when $x - y \le 1$, and that stops it.
 \item[4.4] $\lfloor E_0/2\rfloor = \lfloor 416/2\rfloor = 208$; the actual number of productive moves is 1.
 \item[5.1] $12 - 40 = -28 \equiv 256 - 28 = 228 = \texttt{1110\,0100}_2$.
 \item[5.2] \texttt{y + 2} wraps to 1, so \texttt{1 <= 5} is true: wrong, since mathematically
@@ -196,15 +180,16 @@ the standard starting points.
   the parity term is 28.
 \item[6.3] The star's diameter is 2, so the spread is at most 2. Hub at 11, some leaves at 10 and some at
   12: each leaf is within 1 of the hub, and the spread is 2.
-\item[6.4] $P^* = 9 \tsub 5r$: 9, 4 and 0.
-\item[6.5] $2^{20} = 1{,}048{,}576 \ge 10^6$, so 20 guard bits. Two independent random errors escape with
+\item[6.4] $P^* = 9 \tsub 5r$: 9, 4 and 0. If the penalty is the same in every round it must be 9, because a
+  player can wait for the last round.
+\item[6.5] $2^{20} = 1{,}048{,}576 \ge 10^6$, so 20 extra bits are enough. The checksum stays the same with
   probability $2^{-16} \approx 1.53 \times 10^{-5}$.
 \item[6.6] $\frac{d}{db}\frac{b}{\ln b} = \frac{\ln b - 1}{(\ln b)^2}$, zero at $b = e$ and negative before,
   positive after. Digit counts: $64, 41, 32, 20$ (for instance $3^{40} < 2^{64} \le 3^{41}$).
 \item[7.1] The proofs guarantee F1--F5 for every run, so a violation would mean the simulator does not
   implement the proved rule (or the checking code is wrong).
-\item[7.2] Averaging two float64 values rounds once, to about 16 significant digits, and errors of
-  opposite sign largely cancel. Drift is worse when values of very different magnitudes are added
+\item[7.2] Averaging two float64 values rounds to about 16 significant digits, and errors of opposite sign
+  partly cancel. Drift is worse when values of very different magnitudes are added
   repeatedly (small amounts absorbed into large ones), or over many more operations in float32.
 \end{description}
 \normalsize
@@ -214,13 +199,14 @@ the standard starting points.
 \markboth{Glossary}{}
 \begin{description}[leftmargin=0pt,itemsep=2pt,font=\normalfont\bfseries]
 \item[Axiom audit] A build step that lists the axioms each theorem depends on and fails if any is forbidden.
-\item[Balanced] Every scheduled pair satisfies $f_u \le f_v + 1$; equivalently, a sweep changes nothing.
-\item[Bounded model checking] Exhaustive symbolic checking of a program for all inputs up to a bound;
-  CBMC does this for C.
-\item[Diameter] The largest number of hops on a shortest path between two agents.
+\item[Settled] A sweep changes nothing: every scheduled giver holds at most $c$, or at most one unit more
+  than its receiver.
+\item[Bounded model checking] Checking a program on all inputs by logic instead of by running it, with a
+  bound on the number of steps; CBMC does this for C.
+\item[Diameter] The largest number of steps on a shortest path between two agents.
 \item[Dissipation] The amount $2t(x - y - t)$ by which one move lowers the potential.
 \item[Excess $E$] $Q - \lfloor S^2/n\rfloor$, which is $n$ times the variance up to rounding.
-\item[Floor $c$] The guaranteed minimum holding; no move pushes a giver below it.
+\item[Floor $c$] The minimum that sharing respects: no move takes an agent from $c$ or above to below $c$.
 \item[Kernel] The small program that checks every Lean proof term.
 \item[Nash equilibrium] A strategy profile from which no single player gains by deviating.
 \item[Productive move] A move with $t \ge 1$.
@@ -233,19 +219,27 @@ the standard starting points.
 \markboth{Further reading}{}
 \small
 \begin{itemize}[leftmargin=1.2em,itemsep=2pt]
-\item G.~H. Hardy, J.~E. Littlewood and G. P\'olya, \emph{Inequalities}, Cambridge University Press, 1934.
-\item A.~W. Marshall, I. Olkin and B.~C. Arnold, \emph{Inequalities: Theory of Majorization and Its
-  Applications}, 2nd ed., Springer, 2011.
+\item H. Dalton, ``The measurement of the inequality of incomes'', \emph{Economic Journal} 30, 1920.
 \item G. Cybenko, ``Dynamic load balancing for distributed memory multiprocessors'', \emph{Journal of
-  Parallel and Distributed Computing}, 1989.
-\item S. Boyd, A. Ghosh, B. Prabhakar and D. Shah, ``Randomized gossip algorithms'', \emph{IEEE
-  Transactions on Information Theory}, 2006.
+  Parallel and Distributed Computing} 7, 1989.
 \item A. Bj\"orner, L. Lov\'asz and P. Shor, ``Chip-firing games on graphs'', \emph{European Journal of
-  Combinatorics}, 1991.
-\item M.~J. Osborne and A. Rubinstein, \emph{A Course in Game Theory}, MIT Press, 1994.
-\item D.~E. Knuth, \emph{The Art of Computer Programming, Vol.~2: Seminumerical Algorithms}, 3rd ed.,
-  Addison-Wesley, 1997.
-\item L. de Moura and S. Ullrich, ``The Lean 4 theorem prover and programming language'', CADE-28, 2021.
-\item E. Clarke, D. Kroening and F. Lerda, ``A tool for checking ANSI-C programs'', TACAS, 2004.
+  Combinatorics} 12, 1991.
+\item B. Ghosh and S. Muthukrishnan, ``Dynamic load balancing by random matchings'', \emph{Journal of
+  Computer and System Sciences} 53, 1996.
+\item A. Kashyap, T. Ba\c{s}ar and R. Srikant, ``Quantized consensus'', \emph{Automatica} 43, 2007.
+\item A. Nedi\'c, A. Olshevsky, A. Ozdaglar and J.~N. Tsitsiklis, ``On distributed averaging algorithms and
+  quantization effects'', \emph{IEEE Transactions on Automatic Control} 54, 2009.
+\item T. Sauerwald and H. Sun, ``Tight bounds for randomized load balancing on arbitrary network
+  topologies'', FOCS 2012.
+\item Y. Dinitz, S. Dolev and M. Kumar, ``Local deal-agreement based monotonic distributed algorithms for load
+  balancing in general graphs'', arXiv:2010.02486, 2020.
+\item J.~W. Friedman, ``A non-cooperative equilibrium for supergames'', \emph{Review of Economic Studies}
+  38, 1971.
+\item R.~D. Luce and H. Raiffa, \emph{Games and Decisions}, Wiley, 1957.
+\item Engineering Research Associates, \emph{High-Speed Computing Devices}, McGraw-Hill, 1950.
+\item B. Hayes, ``Third base'', \emph{American Scientist} 89, 2001.
+\item D. Etiemble, ``Ternary circuits: why $R = 3$ is not the optimal radix for computation'',
+  arXiv:1908.06841, 2019.
+\item G.~M. Church, Y. Gao and S. Kosuri, on storing data in DNA, \emph{Science}, 2012.
 \end{itemize}
 \normalsize

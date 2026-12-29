@@ -1,11 +1,10 @@
 /-!
 # Iteration and stabilisation
 
-`iter T k x` applies a self-map `k` times. If every application either lowers an
-`ℕ`-valued potential (by at least `m`) or fixes the point, a fixed point is reached within a
-bound computed from the potential — this is the well-foundedness of `ℕ`, packaged once and
-reused by every convergence result. Also: a non-decreasing sequence that grows by less than
-`n` over `n` steps must stall somewhere (`exists_stall`).
+`iter T k x` applies a self-map `k` times. If every application lowers an `ℕ`-valued potential by
+at least `m` or fixes the point, then the point stops moving after a number of steps computed
+from the potential. Also: a non-decreasing sequence that grows by less than `n` over `n` steps
+must stall somewhere (`exists_stall`).
 -/
 
 universe u
@@ -48,46 +47,31 @@ theorem iter_antitone {X : Type u} (T : X → X) (V : X → Nat) (hV : ∀ x, V 
   | 0, _ => Nat.le_refl _
   | k + 1, x => Nat.le_trans (iter_antitone T V hV k (T x)) (hV x)
 
-/-- **Stabilisation.** If each application of `T` either strictly lowers the `ℕ`-valued
-    potential `V` or fixes the point, then from any `x` with `V x ≤ n`, some iterate
-    `T^k x` with `k ≤ n` is a fixed point of `T`. -/
-theorem stabilises_within_potential {X : Type u} (T : X → X) (V : X → Nat)
-    (hT : ∀ x, V (T x) < V x ∨ T x = x) :
-    ∀ (n : Nat) (x : X), V x ≤ n → ∃ k, k ≤ n ∧ T (iter T k x) = iter T k x
-  | 0, x, hx =>
-      match hT x with
-      | .inl h => absurd (Nat.lt_of_lt_of_le h hx) (Nat.not_lt_zero _)
-      | .inr h => ⟨0, Nat.le_refl 0, h⟩
-  | n + 1, x, hx =>
-      match hT x with
-      | .inl h =>
-          let ⟨k, hk, hfix⟩ := stabilises_within_potential T V hT n (T x)
-            (Nat.le_of_lt_succ (Nat.lt_of_lt_of_le h hx))
-          ⟨k + 1, Nat.succ_le_succ hk, hfix⟩
-      | .inr h => ⟨0, Nat.zero_le _, h⟩
-
-/-- If each application of `T` lowers `V` by at least `m` or fixes the point, then from any `x`
-    with `V x < m (n + 1)`, a fixed point is reached within `n` steps. -/
+/-- **Stabilisation.** Let each application of `T` lower the `ℕ`-valued potential `V` by at least
+    `m` or fix the point. Then, from any `x` with `V x < m (n + 1)`, the point reached after `n`
+    steps is fixed by `T`. -/
 theorem stabilises_with_drop {X : Type u} (T : X → X) (V : X → Nat) (m : Nat)
     (hT : ∀ x, V (T x) + m ≤ V x ∨ T x = x) :
-    ∀ (n : Nat) (x : X), V x < m * (n + 1) → ∃ k, k ≤ n ∧ T (iter T k x) = iter T k x
+    ∀ (n : Nat) (x : X), V x < m * (n + 1) → T (iter T n x) = iter T n x
   | 0, x, hx =>
       match hT x with
       | .inl h => False.elim (by omega)
-      | .inr h => ⟨0, Nat.le_refl 0, h⟩
+      | .inr h => h
   | n + 1, x, hx =>
       match hT x with
       | .inl h =>
           have e : m * (n + 1 + 1) = m * (n + 1) + m := Nat.mul_succ m (n + 1)
-          let ⟨k, hk, hfix⟩ := stabilises_with_drop T V m hT n (T x) (by omega)
-          ⟨k + 1, Nat.succ_le_succ hk, hfix⟩
-      | .inr h => ⟨0, Nat.zero_le _, h⟩
+          stabilises_with_drop T V m hT n (T x) (by omega)
+      | .inr h => by
+          rw [iter_fixed T h (n + 1)]
+          exact h
 
-/-- With a minimum drop of `2`, a fixed point is reached within `V x / 2` steps. -/
+/-- With a drop of at least `2`, the point is fixed after `V x / 2` steps, and after any larger
+    number of steps. -/
 theorem stabilises_within_half {X : Type u} (T : X → X) (V : X → Nat)
-    (hT : ∀ x, V (T x) + 2 ≤ V x ∨ T x = x) (x : X) :
-    ∃ k, k ≤ V x / 2 ∧ T (iter T k x) = iter T k x :=
-  stabilises_with_drop T V 2 hT (V x / 2) x (by omega)
+    (hT : ∀ x, V (T x) + 2 ≤ V x ∨ T x = x) (x : X) {n : Nat} (hn : V x / 2 ≤ n) :
+    T (iter T n x) = iter T n x :=
+  stabilises_with_drop T V 2 hT n x (by omega)
 
 /-- **Stall lemma.** A non-decreasing sequence `g` with `g n < g 0 + n` has some index
     `j < n` with `g (j + 1) = g j`. -/

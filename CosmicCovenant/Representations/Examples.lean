@@ -5,14 +5,14 @@ import CosmicCovenant.Representations.Columns
 import CosmicCovenant.Protocol.Game
 import CosmicCovenant.Protocol.Codec
 import CosmicCovenant.Abstract.Schedules
+import CosmicCovenant.Abstract.Averaging
 import CosmicCovenant.Abstract.Integers
 
 /-!
 # Worked examples (base 10 and base 2)
 
-Every example printed in the companion report, proved by kernel evaluation. The values
-are computed independently by `report/mirror.py`, so each `decide` is also a
-differential test between the Lean definitions and a reference implementation.
+The examples of the companion report, each proved by kernel evaluation (`decide`). Lean
+checks the statements below, not the lines in which the report shows them.
 -/
 
 namespace CosmicCovenant.Examples
@@ -43,44 +43,59 @@ def complete3 : List (Nat × Nat) := [(0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (2
 /-- Integer example `(−7, 5, 0)`. -/
 def I0 : Nat → Int := fun i => if i = 0 then -7 else if i = 1 then 5 else 0
 
+/-- The bits of 26, units first. -/
+def bits26 : List Bool := [false, true, false, true, true]
+
 /-- The system energy of the running example, written in base 10 and base 2. -/
 theorem ex_numerals_2144 :
-    Numerals.toDigits 10 2144 = [2, 1, 4, 4] ∧ Numerals.toDigits 2 2144 = [1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0] := by
+    Numerals.toDigits 10 2144 = [2, 1, 4, 4] ∧
+      Numerals.toDigits 2 2144 = [1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0] := by
   decide
 
-/-- Keeping the last $K$ digits is reduction modulo $b^K$. -/
+/-- The last $K$ digits of a number denote its remainder modulo $b^K$. -/
 theorem ex_numerals_mod :
-    Abstract.valueOf 10 (Abstract.digitsOf 10 3 2144) = 144 ∧ Abstract.valueOf 2 (Abstract.digitsOf 2 8 2144) = 96 := by
+    (Numerals.toDigits 10 2144).drop 1 = [1, 4, 4] ∧
+      Numerals.ofDigits 10 [1, 4, 4] = 2144 % 10 ^ 3 ∧
+      (Numerals.toDigits 2 2144).drop 4 = [0, 1, 1, 0, 0, 0, 0, 0] ∧
+      Numerals.ofDigits 2 [0, 1, 1, 0, 0, 0, 0, 0] = 2144 % 2 ^ 8 := by
   decide
 
 /-- Column addition: the two agents at 26 hold 52 together. -/
 theorem ex_columns_add :
-    Columns.add 10 [2, 6] [2, 6] = [5, 2] ∧ Columns.add 2 [1, 1, 0, 1, 0] [1, 1, 0, 1, 0] = [1, 1, 0, 1, 0, 0] := by
+    Columns.add 10 [2, 6] [2, 6] = [5, 2] ∧
+      Columns.add 2 [1, 1, 0, 1, 0] [1, 1, 0, 1, 0] = [1, 1, 0, 1, 0, 0] := by
   decide
 
 /-- Truncated subtraction by columns; a borrow out of the last column means the answer is 0. -/
 theorem ex_columns_tsub :
-    Columns.tsub 10 [4, 0] [1, 2] = [2, 8] ∧ Columns.tsub 2 [1, 0, 1, 0, 0, 0] [1, 1, 0, 0] = [0, 1, 1, 1, 0, 0] ∧ Columns.tsub 10 [1, 2] [4, 0] = [] := by
+    Columns.tsub 10 [4, 0] [1, 2] = [2, 8] ∧
+      Columns.tsub 2 [1, 0, 1, 0, 0, 0] [1, 1, 0, 0] = [0, 1, 1, 1, 0, 0] ∧
+      Columns.tsub 10 [1, 2] [4, 0] = [] := by
   decide
 
 /-- Comparison is read off the borrow flag. -/
 theorem ex_columns_lt :
-    Columns.lt 10 [1, 2] [4, 0] = true ∧ Columns.lt 2 [1, 0, 1, 0, 0, 0] [1, 1, 0, 0] = false := by
+    Columns.lt 10 [1, 2] [4, 0] = true ∧
+      Columns.lt 2 [1, 0, 1, 0, 0, 0] [1, 1, 0, 0] = false := by
   decide
 
 /-- Halving: short division by 2 in base 10, a one-place right shift in base 2. -/
 theorem ex_columns_halve :
-    Columns.halve 10 [2, 8] = [1, 4] ∧ Columns.halve 2 [0, 1, 1, 1, 0, 0] = [0, 0, 1, 1, 1, 0] := by
+    Columns.halve 10 [2, 8] = [1, 4] ∧
+      Columns.halve 2 [0, 1, 1, 1, 0, 0] = [0, 0, 1, 1, 1, 0] := by
   decide
 
 /-- The protocol transfer from the donor at 40 to the recipient at 12 above the floor 10. -/
 theorem ex_columns_transfer :
-    Columns.transfer 10 [4, 0] [1, 2] [1, 0] = [1, 4] ∧ Columns.transfer 2 [1, 0, 1, 0, 0, 0] [1, 1, 0, 0] [1, 0, 1, 0] = [0, 0, 1, 1, 1, 0] := by
+    Columns.transfer 10 [4, 0] [1, 2] [1, 0] = [1, 4] ∧
+      Columns.transfer 2 [1, 0, 1, 0, 0, 0] [1, 1, 0, 0] [1, 0, 1, 0] = [0, 0, 1, 1, 1, 0] := by
   decide
 
 /-- Fixed-width subtraction wraps around: the borrow out is 1 and the digits hold the complement. -/
 theorem ex_columns_wrap :
-    Columns.subColumns 10 2 0 [2, 1] [0, 4] = ([2, 7], 1) ∧ Columns.subColumns 2 8 0 [0, 0, 1, 1, 0, 0, 0, 0] [0, 0, 0, 1, 0, 1, 0, 0] = ([0, 0, 1, 0, 0, 1, 1, 1], 1) := by
+    Columns.subColumns 10 2 0 [2, 1] [0, 4] = ([2, 7], 1) ∧
+      Columns.subColumns 2 8 0 [0, 0, 1, 1, 0, 0, 0, 0] [0, 0, 0, 1, 0, 1, 0, 0] =
+        ([0, 0, 1, 0, 0, 1, 1, 1], 1) := by
   decide
 
 /-- Short division by 2 in binary moves every bit one place right; the last bit is the remainder. -/
@@ -88,74 +103,105 @@ theorem ex_columns_shortdiv_binary :
     Columns.shortDiv 2 2 0 [1, 1, 1, 0, 0] = ([0, 1, 1, 1, 0], 0) := by
   decide
 
-/-- The base-2 column is a full adder. -/
+/-- A full adder adds one column of bits; a chain of five adds 26 and 26. -/
 theorem ex_full_adder :
-    Columns.fullAdder true true true = (true, true) ∧ Columns.fullAdder true false true = (false, true) := by
+    Columns.fullAdder true true true = (true, true) ∧
+      Columns.fullAdder true false true = (false, true) ∧
+      Columns.ripple Columns.fullAdder 5 false bits26 bits26 =
+        ([false, false, true, false, true], true) := by
   decide
 
-/-- 8-bit registers compute halfGap and truncated subtraction exactly. -/
+/-- The half gap and truncated subtraction in 8-bit registers. -/
 theorem ex_reg_halfgap :
-    Machine.halfGapBV (40#8) (12#8) = 14#8 ∧ Machine.tsub (40#8) (12#8) = 28#8 ∧ Machine.tsub (12#8) (40#8) = 0#8 ∧ Machine.halve (28#8) = 14#8 := by
+    Machine.halfGapBV (40#8) (12#8) = 14#8 ∧
+      Machine.tsub (40#8) (12#8) = 28#8 ∧
+      Machine.tsub (12#8) (40#8) = 0#8 ∧
+      Machine.halve (28#8) = 14#8 := by
   decide
 
-/-- The C entry points on the running pair, in 8-bit and 64-bit registers. -/
+/-- The two pair updates on the running pair: the register programs in 8 bits, and the
+    specifications of the C functions in 64 bits. -/
 theorem ex_reg_route :
-    Machine.routeAidBV (40#8) (12#8) (1#8) (10#8) (4#8) = 26#8 ∧ Machine.routeAidDonorBV (40#8) (12#8) (10#8) = 26#8 ∧ routeAidSpec (40 : UInt64) 12 1 10 4 = 26 := by
+    Machine.routeAidBV (40#8) (12#8) (1#8) (10#8) (4#8) = 26#8 ∧
+      Machine.routeAidDonorBV (40#8) (12#8) (10#8) = 26#8 ∧
+      routeAidSpec (40 : UInt64) 12 1 10 4 = 26 ∧
+      routeAidDonorSpec (40 : UInt64) 12 10 = 26 := by
   decide
 
-/-- Near the top of the register range the transfer still never overflows. -/
+/-- Near the top of the range the recipient still fits its register. -/
 theorem ex_reg_high :
-    Machine.routeAidBV (250#8) (240#8) (0#8) (10#8) (0#8) = 245#8 ∧ Machine.routeAidDonorBV (250#8) (240#8) (10#8) = 245#8 := by
+    Machine.routeAidBV (250#8) (240#8) (0#8) (10#8) (0#8) = 245#8 ∧
+      Machine.routeAidDonorBV (250#8) (240#8) (10#8) = 245#8 := by
   decide
 
 /-- Wrap-around arithmetic and the overflow test that avoids it. -/
 theorem ex_reg_wrap :
-    (12#8 - 40#8) = 228#8 ∧ (200#8 + 100#8) = 44#8 ∧ ¬ Machine.addFits (200#8) (100#8) ∧ Machine.addFits (100#8) (155#8) := by
+    (12#8 - 40#8) = 228#8 ∧
+      (200#8 + 100#8) = 44#8 ∧
+      ¬ Machine.addFits (200#8) (100#8) ∧
+      Machine.addFits (100#8) (155#8) := by
   decide
 
-/-- The quadratic identity survives overflow: both sides agree modulo $2^8$. -/
+/-- The shift identity modulo $2^8$: the squares overflow, and both sides still agree. -/
 theorem ex_reg_sqshift :
-    (200#8 - 30#8) * (200#8 - 30#8) + (100#8 + 30#8) * (100#8 + 30#8) + 2#8 * 30#8 * (200#8 - 100#8 - 2#8 * 30#8) + 2#8 * 30#8 * 30#8 = 80#8 ∧ 200#8 * 200#8 + 100#8 * 100#8 = 80#8 := by
+    (200#8 - 30#8) * (200#8 - 30#8) + (100#8 + 30#8) * (100#8 + 30#8) +
+        2#8 * 30#8 * (200#8 - 100#8 - 2#8 * 30#8) + 2#8 * 30#8 * 30#8 = 80#8 ∧
+      200#8 * 200#8 + 100#8 * 100#8 = 80#8 := by
   decide
 
-/-- The parallelogram law in 8-bit registers. -/
+/-- The parallelogram law modulo $2^8$: the sum and the difference both wrap. -/
 theorem ex_reg_parallelogram :
-    (200#8 + 100#8) * (200#8 + 100#8) + (200#8 + 100#8) * (200#8 + 100#8) + 2#8 * (Machine.gapBV (200#8) (100#8) * Machine.gapBV (200#8) (100#8)) = 64#8 := by
+    (100#8 + 200#8) * (100#8 + 200#8) + (100#8 - 200#8) * (100#8 - 200#8) = 160#8 ∧
+      2#8 * (100#8 * 100#8) + 2#8 * (200#8 * 200#8) = 160#8 := by
   decide
 
-/-- The total overflows 8 bits, but the wrap-around checksum is conserved and no register overflows. -/
+/-- The total does not fit 8 bits, but every register does, and the wrap-around checksum is
+    unchanged. -/
 theorem ex_reg_checksum :
-    pop.map (fun i => (Machine.sweepBV (10#8) [(0, 1), (1, 2)] G0 i).toNat) = [225, 133, 132] ∧ Machine.regSum pop (Machine.sweepBV (10#8) [(0, 1), (1, 2)] G0) = 234#8 ∧ Machine.regSum pop G0 = 234#8 := by
+    pop.map (fun i => (Machine.sweepBV (10#8) [(0, 1), (1, 2)] G0 i).toNat) = [225, 133, 132] ∧
+      Machine.regSum pop (Machine.sweepBV (10#8) [(0, 1), (1, 2)] G0) = 234#8 ∧
+      Machine.regSum pop G0 = 234#8 := by
   decide
 
 /-- One sweep of the running example; the second sweep changes nothing (a fixed point). -/
 theorem ex_run_sweep :
-    pop.map (Abstract.sweep 10 sched F0) = [26, 26, 20] ∧ pop.map (Abstract.sweep 10 sched (Abstract.sweep 10 sched F0)) = [26, 26, 20] := by
+    pop.map (Abstract.sweep 10 sched F0) = [26, 26, 20] ∧
+      pop.map (Abstract.sweep 10 sched (Abstract.sweep 10 sched F0)) = [26, 26, 20] := by
   decide
 
-/-- Total conserved, quadratic and excess potentials drop ($E = Q - \lfloor S^2/n\rfloor = 2144 - 1728$). -/
+/-- Total conserved, quadratic and excess potentials drop ($E = Q - \lfloor S^2/n\rfloor = 2144 -
+    1728$). -/
 theorem ex_run_sums :
-    Abstract.sumOver pop F0 = 72 ∧ Abstract.sumOver pop (Abstract.sweep 10 sched F0) = 72 ∧ Abstract.sqSumOver pop F0 = 2144 ∧ Abstract.sqSumOver pop (Abstract.sweep 10 sched F0) = 1752 ∧ Abstract.excessPotential pop F0 = 416 ∧ Abstract.excessPotential pop (Abstract.sweep 10 sched F0) = 24 := by
+    Abstract.sumOver pop F0 = 72 ∧
+      Abstract.sumOver pop (Abstract.sweep 10 sched F0) = 72 ∧
+      Abstract.sqSumOver pop F0 = 2144 ∧
+      Abstract.sqSumOver pop (Abstract.sweep 10 sched F0) = 1752 ∧
+      Abstract.excessPotential pop F0 = 416 ∧
+      Abstract.excessPotential pop (Abstract.sweep 10 sched F0) = 24 := by
   decide
 
-/-- The result is balanced on every scheduled pair, as the fixed-point theorem predicts. -/
+/-- The result is balanced on every scheduled pair, as the fixed-point theorem says. -/
 theorem ex_run_balanced :
     ∀ e ∈ sched, Abstract.sweep 10 sched F0 e.1 ≤ Abstract.sweep 10 sched F0 e.2 + 1 := by
   decide
 
 /-- The same sweep in 8-bit registers gives the same numbers. -/
 theorem ex_run_registers :
-    pop.map (fun i => (Machine.sweepBV (10#8) sched R0 i).toNat) = [26, 26, 20] ∧ Machine.regSum pop (Machine.sweepBV (10#8) sched R0) = 72#8 := by
+    pop.map (fun i => (Machine.sweepBV (10#8) sched R0 i).toNat) = [26, 26, 20] ∧
+      Machine.regSum pop (Machine.sweepBV (10#8) sched R0) = 72#8 := by
   decide
 
 /-- Order matters for who ends where, but not for the profile. -/
 theorem ex_profile :
-    pop.map (Abstract.sweep 0 complete3 H0) = [1, 2, 1] ∧ pop.map (Abstract.sweep 0 complete3.reverse H0) = [1, 1, 2] := by
+    pop.map (Abstract.sweep 0 complete3 H0) = [1, 2, 1] ∧
+      pop.map (Abstract.sweep 0 complete3.reverse H0) = [1, 1, 2] := by
   decide
 
-/-- Any order: an adversarial rotation makes 2 productive steps, within the bound. -/
+/-- Moves that go round and round: 2 productive steps, within the bound of 5. -/
 theorem ex_mean :
-    Abstract.excessPotential pop H0 = 11 ∧ Abstract.productiveCount 0 (fun t => if t % 3 = 0 then (0, 1) else if t % 3 = 1 then (1, 2) else (2, 0)) H0 6 = 2 := by
+    Abstract.excessPotential pop H0 = 11 ∧
+      Abstract.productiveCount 0 (fun t => if t % 3 = 0 then (0, 1)
+        else if t % 3 = 1 then (1, 2) else (2, 0)) H0 6 = 2 := by
   decide
 
 /-- Exact averaging at doubled resolution. -/
@@ -165,17 +211,20 @@ theorem ex_averaging :
 
 /-- Integer states run as unsigned registers after subtracting the floor m. -/
 theorem ex_integers :
-    pop.map (Abstract.intSweep [(1, 0), (1, 2)] I0) = [-1, -1, 0] ∧ pop.map (Abstract.lift (-7) I0) = [0, 12, 7] := by
+    pop.map (Abstract.intSweep [(1, 0), (1, 2)] I0) = [-1, -1, 0] ∧
+      pop.map (Abstract.lift (-7) I0) = [0, 12, 7] := by
   decide
 
 /-- Grim trigger: defecting with two rounds left loses. -/
 theorem ex_game :
-    iteratedPayoff (grimDeviation 3 2) 5 4 0 = 24 ∧ iteratedPayoff (List.replicate 6 (Strategy.Care, Strategy.Care)) 5 4 0 = 30 := by
+    iteratedPayoff (grimDeviation 3 2) 5 4 0 = 24 ∧
+      iteratedPayoff (List.replicate 6 (Strategy.Care, Strategy.Care)) 5 4 0 = 30 := by
   decide
 
 /-- A byte as four base-4 digits and back. -/
 theorem ex_codec :
-    Codec.decodeNat 4 (Codec.encodeNat 4 4 180) = 180 ∧ Abstract.valueOf 4 (Abstract.digitsOf 4 4 180) = 180 := by
+    [3, 2, 1, 0].map (fun i : Fin 4 => (Codec.encodeNat 4 4 180 i).val) = [2, 3, 1, 0] ∧
+      Codec.decodeNat 4 (Codec.encodeNat 4 4 180) = 180 := by
   decide
 
 end CosmicCovenant.Examples

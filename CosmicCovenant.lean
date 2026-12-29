@@ -14,6 +14,8 @@ import CosmicCovenant.Abstract.Profile
 import CosmicCovenant.Abstract.Mean
 import CosmicCovenant.Abstract.Averaging
 import CosmicCovenant.Abstract.Integers
+import CosmicCovenant.Abstract.LogClock
+import CosmicCovenant.Abstract.Radix
 
 -- Part II: interpretation layer
 import CosmicCovenant.Protocol.Game
@@ -31,6 +33,7 @@ import CosmicCovenant.Representations.Examples
 import CosmicCovenant.Applications.Design
 -- Part V: Covenant Relay (store-and-forward messaging)
 import CosmicCovenant.Applications.Relay
+import CosmicCovenant.Applications.Timetable
 -- Part VI: rules for the kernel, messenger and witness in system/
 import CosmicCovenant.Applications.System
 -- Part VII: simultaneous moves on disjoint pairs
@@ -39,35 +42,51 @@ import CosmicCovenant.Applications.Parallel
 import CosmicCovenant.Applications.Commons
 -- Part IX: who pays for the floor (shortfall, reserve)
 import CosmicCovenant.Applications.Reserve
--- Part X: toppling on a grid (the Bak-Tang-Wiesenfeld sandpile)
+-- Part X: the Bak-Tang-Wiesenfeld sandpile on a square grid, the burning test, and any graph
 import CosmicCovenant.Applications.Sandpile
+import CosmicCovenant.Applications.SandpileRecurrence
+import CosmicCovenant.Applications.SandpileReturn
+import CosmicCovenant.Applications.SandpileGraph
 
 /-!
-# Cosmic Covenant Protocol (RFC-0001) — machine-checked formalization
+# Sharing whole units above a floor, and the sandpile
 
-Core Lean only (no Mathlib). Checked with Lean 4.14.0 and Lean 4.36.0.
+A library in core Lean 4, without Mathlib, checked with Lean 4.14.0 and Lean 4.36.0. Its main subject
+is one rule: who holds more gives half the difference, rounded down, to who holds less, but never so
+much that they fall below a floor. Amounts are whole numbers. The last part is about the
+Bak-Tang-Wiesenfeld sandpile.
 
-**Part I — abstract core** (`CosmicCovenant.Algebra`, `CosmicCovenant.Abstract.*`). Every
-substantive proof, phrased only in terms of mathematical objects: commutative monoids, sums
-over duplicate-free lists, functions `ι → ℕ`, a quadratic potential, iteration, lower bounds,
-residues modulo `2 ^ w`, positional digits, integers.
+* **Part I, the core** (`Algebra`, `Abstract`). The rule for any list of accounts, one move at a time.
+  It keeps the total, it takes nobody who is at or above the floor below it, and repeated sweeps
+  settle. If every pair is scheduled and the total covers the floor for everyone, the amounts end
+  within one unit of each other. `Radix` stands apart: for more than 65,536 numbers no base costs less
+  than base 3, if the cost is digits times symbols.
+* **Part II, the words of mutual aid** (`Protocol`). The same results for agents with a floor
+  (`Network`, `Outcomes`); shocks and reserves; a two-player game, which no theorem connects with the
+  rule (`Game`); the rule on fixed-width words (`FFI`); bytes in base 4 (`Codec`). `Compat` keeps
+  former names as deprecated aliases.
+* **Part III, base 10 and base 2** (`Representations`). Numerals in any base, the methods taught at
+  school for adding, subtracting and halving, and the same formulas on `w`-bit registers. `Examples`
+  holds the worked examples of the report, generated from `report/spec.py`.
+* **Parts IV to IX, uses of the rule** (`Applications`). Formulas for design and the least sanction in
+  the game (`Design`), a relay of messages with a limited number of copies (`Relay`) and what any such
+  relay can promise (`Timetable`), rules for the programs in `system/` (`System`), moves made at the
+  same time (`Parallel`), transfers that lose something on the way (`Commons`), and who pays for a
+  floor (`Reserve`).
+* **Part X, the sandpile** (`Sandpile`, `SandpileRecurrence`, `SandpileReturn`, `SandpileGraph`). Every
+  pile on a square grid settles, and in one way whatever the order; the piles that pass Dhar's burning
+  test are the recurrent ones; one added grain never gives the same pile back.
 
-**Part II — interpretation layer** (`CosmicCovenant.Protocol.*`). The RFC-0001 vocabulary
-(populations, mutual aid, dignity floor, sanctuary, shocks, machine words, byte codecs). Every
-definition abbreviates a Part I object and every theorem is a short corollary.
-`CosmicCovenant.Compat` keeps former names as deprecated aliases.
+**What is known.** Most of this is. Sharing whole units is studied as discrete load balancing (Ghosh
+and Muthukrishnan 1996; Rabani, Sinclair and Wanka 1998) and as quantized consensus (Kashyap, Başar
+and Srikant 2007). The sandpile is by Bak, Tang and Wiesenfeld (1987) and its burning test by Dhar
+(1990). The game is textbook material. Each file names the sources we know of. We claim no new
+mathematics, and our search was short.
 
-**Part III — human and machine arithmetic** (`CosmicCovenant.Representations.*`). The results
-translated back into base 10 and base 2: positional numerals in any base (`Numerals`), the
-column algorithms with carries, borrows and short division — pencil and paper in base 10,
-ripple-carry circuits in base 2 (`Columns`), and `w`-bit register programs equal to the ℕ
-formulas for every width, so no register overflows (`Machine`). `Examples` holds the worked
-examples of the companion report (`report/build/main.pdf`), generated from `report/spec.py`.
+**Who made this.** AI agents (Claude, made by Anthropic) wrote the proofs and the comments. No expert
+has checked yet that the comments say what the theorems say.
 
-**Part IV — design formulas** (`CosmicCovenant.Applications.Design`). Quantitative rules for
-builders: the exact dissipation law and lifetime traffic bound, the minimal deterring sanction,
-register sizing for exact totals, and single-change detection by the wrap-around checksum.
-
-Trust base: every declaration depends at most on `propext` and `Quot.sound`
-(checked at build time by `Tests.Audit`).
+**What the proofs rest on.** Every declaration depends at most on the axioms `propext` and
+`Quot.sound`; the build checks this (`Tests.Audit`). No theorem is about the C code in `c/` or the
+programs in `system/` and `commons/`; those are tested, or checked by other tools.
 -/

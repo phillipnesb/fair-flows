@@ -1,5 +1,73 @@
 # Verification record
 
+## Present state (December 2026)
+
+This section describes the library as it is now. Everything below it is a dated record: its counts,
+times, hashes and page numbers belong to earlier versions, and it has been left as it was written.
+
+- The library builds in Lean 4.14.0 and 4.36.0 without warnings. The axiom audit, which goes module by
+  module and covers private and generated declarations too, finds only `propext` and `Quot.sound`.
+- The current counts of theorems and tests are in `artifact.json`. The `report-sources` step of `verify.py` compares
+  its number of written theorems with the sources, comments left out. The audit counts more than are written, because Lean
+  generates some itself, and more of them in 4.36.0 than in 4.14.0.
+- `python3 verify.py` prints `VERIFIED` only if Lean ran and accepted the library. If a tool is missing it
+  says which step was skipped; with `--strict` a skipped step is a failure.
+- No expert has checked that the statements say what these pages say. AI agents wrote the proofs, the
+  code and this record. The mathematics is mostly known; the comments in the Lean files name sources.
+
+- *CBMC.* `c/ccp.c` has changed since the runs recorded below (`ccp_move` was added; sha256 `6fff467a...`). On
+  29 December 2026 the full tier of `verify.py` ran CBMC 6.11.0 on it: 4 harnesses, 41 properties, each reached,
+  VERIFICATION SUCCESSFUL, and an error planted in a copy was caught.
+- *The page `Review/Sandpile/Challenge.lean`.* On 29 December 2026 `lake comparator --paranoid` of Lean 4.36.0, in its
+  sandbox, accepted the library's proofs of the five claims with all six of its checkers. That Lean was called directly;
+  the form with `elan run` in the README was not tried, because elan was not installed there. No step of `verify.py`
+  runs the comparator.
+- The container of the `Dockerfile` has not been built. `START_HERE.md`, section 3, lists the cited sources that we did
+  not open.
+
+**Names that take other arguments since 2.0.0**
+
+A program that uses the library may have to change its calls to these. `Commons.lossy_ledger` and
+`Commons.lossy_total_le` no longer ask for `u ≠ v`. `Commons.lossy_pair_descent` states more: the squares fall by at least
+twice the square of what was sent. The lemmas `encounter_binary_spray` and `seqLt_asymm` lost a hypothesis they did not need.
+Other names were removed or now state something else; `CosmicCovenant/Compat.lean` keeps the former names that could be kept.
+
+**Statements below that no longer hold, or said too much**
+
+- *Sharing and the floor.* Earlier pages said that sharing alone cannot create a floor. That is false. On a complete
+  schedule, sharing brings everyone to the floor `c` exactly when the total is at least `n · c`
+  (`sweep_reaches_floor_iff`). If the total is less, someone stays below however it is shared. The shortfall is
+  the price if nobody is asked to give anything up (`topUp_ledger`, `shortfall_least`).
+- *The C code.* CBMC does not compare `c/ccp.c` with the Lean text. It compares it with `c/ccp_spec.h`, a
+  copy of the Lean definitions made in C by hand, for all 64-bit inputs. `difftest` compares the compiled
+  code with the Lean definitions themselves, on test cases. The three harnesses are now four. The "21
+  safety checks" of each counted checks of code that the harness never ran; `scripts/cbmc.sh` now drops
+  those, and first asks for an input that reaches each of the others.
+- *lean4checker* is not independent. It sends every declaration through Lean's own kernel a second time,
+  so it finds a declaration that was never checked, but not a bug in the kernel. The step
+  `other-checkers` of the full tier uses other programs as well; `lean4lean` and `nanoda` are not by the makers of Lean.
+- *The example values* of the report are not all computed by `report/mirror.py`; some are typed. It is a
+  transcription of the Lean definitions, so it catches slips and not a wrong definition. Of the printed
+  numerals only the binary ones are checked.
+- *The diameter law.* It is proved for every schedule, not only for paths, that the bound cannot be
+  lowered (`diameter_law_tight`; as an equivalence, `settled_gap_le_iff`). The primer no longer lists
+  this as open. Two other questions of its first version are answered too: moves at the same time on pairs that
+  share no account (`sweep_eq_allAtOnce`), and volume against moves (`two_runVolume_sq_le`). The questions it lists now
+  are others.
+- *The volume bound.* When `2 · V² = m · E(f)` is now characterised (`two_runVolume_sq_eq_iff`).
+  `runVolume_sq_eq_iff` now says directly that all productive steps moved the same amount. The names
+  `runVolume_weighted_slack` and `ex_runVolume_bound_attained` are gone.
+- *The burning test.* It is now proved, for every square grid, that a pile passes exactly when it is recurrent in
+  the usual sense, that is, when the sandpile Markov chain can return to it from wherever it can go
+  (`burning_iff_recurrent`, for piles that lie on the grid). The tests on small grids are no longer the only support. The theorem is
+  known (Dhar 1990; Majumdar and Dhar 1992).
+- *The order of topples.* Besides Dhar (1990), Björner, Lovász and Shor (1991) proved it for chip-firing on graphs.
+- *The simulations.* F1 to F5 are checked on 300 runs and F4 on 80 more; F6 to F9 are not checked on runs. The
+  spread met the diameter in 118 runs, but 110 of these were on complete networks and stars. The relay
+  rules are checked on the 1,672 messages that were carried; the other 728 of the 2,400 arrived without a relay.
+- *Smaller things.* The tiers have 10, 16 and 21 steps. Some proofs about the sandpile do use `omega`.
+- *GitHub.* The workflow does run on GitHub; the line that says it has not been executed there is old.
+
 Release 1.4.0 (30 November 2026) — 26 library modules (Part IV adds `Applications.Design`),
 429 written theorems (22 of them deprecated aliases), 56 kernel-evaluated examples plus the
 Part IV running-example checks, and 72 numeral checks. Generated single file:

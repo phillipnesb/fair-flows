@@ -17,11 +17,12 @@ AUTO = re.compile(r'^(eq_\d+|eq_def|proof_\d+|sizeOf_spec|inj|injEq|ofNat_toCtor
 MODULE_ORDER = ['Algebra', 'Abstract.Quadratic', 'Abstract.Iteration', 'Abstract.Sums',
     'Abstract.Shift', 'Abstract.Sweep', 'Abstract.Spread', 'Abstract.Relabel', 'Abstract.Residues',
     'Abstract.Digits', 'Abstract.Schedules', 'Abstract.Profile', 'Abstract.Mean',
-    'Abstract.Averaging', 'Abstract.Integers', 'Protocol.Game', 'Protocol.Network',
+    'Abstract.Averaging', 'Abstract.Integers', 'Abstract.LogClock', 'Abstract.Radix', 'Protocol.Game', 'Protocol.Network',
     'Protocol.Outcomes', 'Protocol.FFI', 'Protocol.Codec', 'Compat', 'Representations.Numerals',
     'Representations.Columns', 'Representations.Machine', 'Representations.Examples',
-    'Applications.Design', 'Applications.Relay', 'Applications.System', 'Applications.Parallel', 'Applications.Commons',
-    'Applications.Reserve', 'Applications.Sandpile']
+    'Applications.Design', 'Applications.Relay', 'Applications.Timetable', 'Applications.System', 'Applications.Parallel', 'Applications.Commons',
+    'Applications.Reserve', 'Applications.Sandpile', 'Applications.SandpileRecurrence',
+    'Applications.SandpileReturn', 'Applications.SandpileGraph']
 
 decls = [json.loads(l) for l in open(os.path.join(BUILD, 'decls.jsonl'))]
 thms = [d for d in decls if d['kind'] == 'thm' and not AUTO.match(d['name'].split('.')[-1])]

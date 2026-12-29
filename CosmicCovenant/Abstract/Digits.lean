@@ -1,5 +1,3 @@
-
-
 /-!
 # Positional digit sequences in radix `R`
 
@@ -11,8 +9,6 @@ the number a digit sequence represents. They are mutually inverse between `Fin K
 universe u
 
 namespace CosmicCovenant.Abstract
-
-
 
 /-- A `K`-digit sequence in radix `R`, least-significant digit first. -/
 abbrev Digits (R K : Nat) := Fin K → Fin R
@@ -30,7 +26,7 @@ def valueOf (R : Nat) : {K : Nat} → Digits R K → Nat
   | 0, _ => 0
   | _ + 1, w => (w 0).val + R * valueOf R (fun i => w i.succ)
 
-theorem valueOf_lt (R : Nat) [NeZero R] :
+theorem valueOf_lt (R : Nat) :
     {K : Nat} → (w : Digits R K) → valueOf R w < R ^ K
   | 0, _ => Nat.zero_lt_one
   | K + 1, w => by

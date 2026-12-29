@@ -1,5 +1,5 @@
 name = "cosmic-covenant"
-version = "1.7.0"
+version = "2.0.0"
 defaultTargets = ["CosmicCovenant", "Tests"]
 
 [leanOptions]
@@ -15,3 +15,7 @@ name = "Tests"
 name = "difftest"
 root = "DiffTest"
 moreLinkArgs = ["c/ccp.c", "-O2"]
+
+[[lean_lib]]
+name = "Review"
+globs = ["Review.+"]
